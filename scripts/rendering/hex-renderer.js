@@ -63,7 +63,6 @@ class HexRenderer {
         this.colorDying = options.colorDying || AppConfig.RENDER.COLOR_DYING;
 
         this.gridManager = null;
-        this._dirtyCells = new Set();
         this._isFirstRender = true;
 
         // Actividad — mismo esquema que GridRenderer: listas densas de celdas
@@ -115,15 +114,16 @@ class HexRenderer {
         }
     }
 
+    /**
+     * No-op: HexRenderer repinta siempre completo (ver render()), así que no
+     * registra celdas sucias. markAllDirty/markDirty/markDirtyIndex se
+     * conservan por ser la API común de renderers que usan automaton y motores.
+     */
     markAllDirty() {
-        if (!this.gridManager) return;
-        const total = this.gridManager.width * this.gridManager.height;
-        for (let i = 0; i < total; i++) this._dirtyCells.add(i);
     }
 
+    /** No-op: ver markAllDirty. */
     markDirty(col, row) {
-        if (!this.gridManager) return;
-        this._dirtyCells.add(col * this.gridManager.height + row);
     }
 
     getConfig(key) {
@@ -194,9 +194,8 @@ class HexRenderer {
             }
         }
 
-        const dirty = this._dirtyCells;
-
-        // Avanzar cooldown de nacimientos (compactando la lista in-place)
+        // Avanzar cooldown de nacimientos (compactando la lista in-place).
+        // Sin marcar dirty al expirar: render() siempre repinta completo.
         let w = 0;
         for (let r = 0; r < coolingLen; r++) {
             const idx = cooling[r];
@@ -208,7 +207,6 @@ class HexRenderer {
             ages[idx] = age + 1;
             if (age + 1 >= cooldown) {
                 inCooling[idx] = 0;
-                dirty.add(idx);
                 continue;
             }
             cooling[w++] = idx;
@@ -227,7 +225,6 @@ class HexRenderer {
             dAges[idx] = age + 1;
             if (age + 1 >= cooldown) {
                 inDying[idx] = 0;
-                dirty.add(idx);
                 continue;
             }
             dying[w++] = idx;
@@ -268,7 +265,6 @@ class HexRenderer {
         // _renderFull con offscreen blit es suficientemente eficiente.
         this._renderFull();
         this._isFirstRender = false;
-        this._dirtyCells.clear();
     }
 
     // ─── Render ───────────────────────────────────────────────────────────
@@ -302,25 +298,6 @@ class HexRenderer {
         if (this.showGrid) {
             if (this._gridDirty) this._buildGridOffscreen();
             if (this._gridOffscreen) ctx.drawImage(this._gridOffscreen, 0, 0);
-        }
-    }
-
-    _renderDirty() {
-        if (!this.ctx || !this._geom) return;
-
-        const ctx = this.ctx;
-        const {w, stepV, halfW} = this._geom;
-        const rows = this.gridManager.height;
-        const cols = this.gridManager.width;
-        const grid = this.gridManager.grid;
-
-        ctx.lineWidth = 0.6;
-
-        for (const idx of this._dirtyCells) {
-            const c = (idx / rows) | 0;
-            const r = idx % rows;
-            if (c >= cols || r >= rows) continue;
-            this._drawCellDirty(ctx, c, r, grid[c][r], w, stepV, halfW);
         }
     }
 
@@ -361,45 +338,6 @@ class HexRenderer {
         ctx.lineTo(cx + vx[5], cy + vy[5]);
         ctx.closePath();
         ctx.fill();
-    }
-
-    /**
-     * Fill + stroke para dirty render.
-     *
-     * El grid overlay (blitado en _renderFull) tiene líneas que se extienden
-     * mitad adentro / mitad afuera de cada celda. Un fill cubre solo el
-     * interior, dejando visible la mitad exterior como artefacto de borde.
-     * Solución: strokear siempre con colorDead primero para borrar ese artefacto;
-     * luego, si la grilla está activa, strokear con colorGrid para restaurarla.
-     */
-    _drawCellDirty(ctx, c, r, alive, w, stepV, halfW) {
-        const color = this._cellColor(c, r, alive);
-        ctx.fillStyle = color ?? this.colorDead;
-
-        const offset = (r & 1) ? halfW : 0;
-        const cx = c * w + offset + halfW;
-        const cy = r * stepV + this._geom.size;
-        const vx = this._vx, vy = this._vy;
-
-        ctx.beginPath();
-        ctx.moveTo(cx + vx[0], cy + vy[0]);
-        ctx.lineTo(cx + vx[1], cy + vy[1]);
-        ctx.lineTo(cx + vx[2], cy + vy[2]);
-        ctx.lineTo(cx + vx[3], cy + vy[3]);
-        ctx.lineTo(cx + vx[4], cy + vy[4]);
-        ctx.lineTo(cx + vx[5], cy + vy[5]);
-        ctx.closePath();
-        ctx.fill();
-
-        // Borrar artefacto de borde del overlay anterior (siempre, con colorDead)
-        ctx.strokeStyle = this.colorDead;
-        ctx.stroke();
-
-        // Restaurar línea de grilla encima si está activa
-        if (this.showGrid) {
-            ctx.strokeStyle = this.colorGrid;
-            ctx.stroke();
-        }
     }
 
     // ─── Offscreen canvas de grilla ───────────────────────────────────────
@@ -587,10 +525,8 @@ class HexRenderer {
     setColorProvider(fn) { /* no aplica */
     }
 
+    /** No-op: ver markAllDirty. */
     markDirtyIndex(idx) {
-        if (!this.gridManager) return;
-        const rows = this.gridManager.height;
-        this.markDirty((idx / rows) | 0, idx % rows);
     }
 
     destroy() {
@@ -603,7 +539,6 @@ class HexRenderer {
         this._inDying = null;
         this._coolingLen = 0;
         this._dyingLen = 0;
-        this._dirtyCells.clear();
         this.gridManager = null;
         this.ctx = null;
     }
