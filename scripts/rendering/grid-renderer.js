@@ -98,6 +98,9 @@ class GridRenderer {
 
         // Proveedor de color personalizado (LangtonEngine multi-color)
         this._colorProvider = null;
+        // Fuente de estado opcional del provider ({columns, palette}): habilita
+        // el path pixel por paleta, sin callback por celda. Ver setColorProvider.
+        this._stateSource = null;
 
         // ── Path ImageData (cellSize ≤ 3) ─────────────────────────────────────
         // Uint32Array comparte buffer con ImageData; putImageData = 1 call/frame.
@@ -408,10 +411,41 @@ class GridRenderer {
     // COLOR PROVIDER
     // =========================================
 
-    setColorProvider(fn) {
+    /**
+     * @param {Function|null} fn — (cellIndex) → color CSS | null (null = color base)
+     * @param {Object|null} [stateSource] — descripción equivalente a `fn` para los
+     *   motores que colorean como `palette[stateGrid[x][y]]`:
+     *   { columns: () => Uint8Array[] (column-major), palette: () => (string|null)[] }.
+     *   Con ella los paths pixel resuelven el color por lookup en una paleta uint32
+     *   (convertida 1 vez por frame) en lugar de invocar `fn` por celda. `fn` se
+     *   sigue usando en los paths fillRect.
+     */
+    setColorProvider(fn, stateSource = null) {
         this._colorProvider = fn || null;
+        this._stateSource = fn ? stateSource : null;
         this._colorCache.clear(); // Invalidar colores parseados del provider anterior
         this.markAllDirty();
+    }
+
+    /**
+     * Paleta uint32 de la fuente de estado para este frame, o null si no hay
+     * fuente o su grid aún no existe (→ path por callback, que da color base).
+     * Entradas null/ausentes quedan en 0 (alpha 0, imposible en un color parseado)
+     * = "sin color propio".
+     * @returns {{cols: Uint8Array[], pal32: Uint32Array}|null}
+     */
+    _resolveStatePalette() {
+        const src = this._stateSource;
+        if (!src) return null;
+        const cols = src.columns();
+        const palette = src.palette();
+        if (!cols || !palette) return null;
+        const pal32 = new Uint32Array(256);
+        const n = Math.min(palette.length, 256);
+        for (let i = 0; i < n; i++) {
+            if (palette[i]) pal32[i] = this._parseCssColor(palette[i]);
+        }
+        return {cols, pal32};
     }
 
     // =========================================
@@ -458,6 +492,7 @@ class GridRenderer {
         this.container = null;
         this._getCell = null;
         this._colorProvider = null;
+        this._stateSource = null;
         this._getGridWidth = null;
         this._getGridHeight = null;
         this._getGridColumns = null;
@@ -627,6 +662,16 @@ class GridRenderer {
             const custom = this._colorProvider(cellIndex);
             if (custom) return this._parseCssColor(custom);
         }
+        return this._baseColor32(cellIndex, isAlive);
+    }
+
+    /**
+     * Color uint32 sin provider: vivo/muerto con efecto de actividad.
+     * @param {number}  cellIndex — índice plano column-major
+     * @param {boolean} isAlive
+     * @returns {number} uint32 RGBA LE
+     */
+    _baseColor32(cellIndex, isAlive) {
         if (!this.config.showActivityEffect) {
             return isAlive ? this._alive32 : this._dead32;
         }
@@ -695,6 +740,31 @@ class GridRenderer {
 
         this._pixelBuf.fill(dead32);
 
+        const sp = this._resolveStatePalette();
+        if (sp) {
+            // Paleta por estado: lookup directo en columnas, sin callback por celda.
+            const {cols, pal32} = sp;
+            const gcols = this._getGridColumns ? this._getGridColumns() : null;
+            const buf = this._pixelBuf;
+            const rcs1 = this._rcs === 1;
+            for (let x = 0; x < gridWidth; x++) {
+                const sc = cols[x];
+                const gc = gcols ? gcols[x] : null;
+                const base = x * gridHeight;
+                for (let y = 0; y < gridHeight; y++) {
+                    let color32 = sc ? pal32[sc[y]] : 0;
+                    if (!color32) {
+                        color32 = this._baseColor32(base + y, gc ? gc[y] : this._getCell(x, y));
+                        if (color32 === dead32) continue;
+                    }
+                    if (rcs1) buf[y * gridWidth + x] = color32;
+                    else this._writeCellPixels(x, y, color32);
+                }
+            }
+            this.ctx.putImageData(this._imageData, 0, 0);
+            return;
+        }
+
         for (let x = 0; x < gridWidth; x++) {
             for (let y = 0; y < gridHeight; y++) {
                 const cellIndex = x * gridHeight + y;
@@ -749,10 +819,23 @@ class GridRenderer {
         let minGx = Infinity, minGy = Infinity;
         let maxGx = -1, maxGy = -1;
 
+        const sp = this._resolveStatePalette();
+        const cols = sp ? sp.cols : null;
+        const pal32 = sp ? sp.pal32 : null;
+        const gcols = this._getGridColumns ? this._getGridColumns() : null;
+
         for (const index of this._dirtyCells) {
             const x = (index / gridHeight) | 0;
-            const y = index % gridHeight;
-            this._writeCellPixels(x, y, this._getCellColor32(index, this._getCell(x, y)));
+            const y = index - x * gridHeight;
+            let color32;
+            if (sp) {
+                const sc = cols[x];
+                color32 = sc ? pal32[sc[y]] : 0;
+                if (!color32) color32 = this._baseColor32(index, gcols ? gcols[x][y] : this._getCell(x, y));
+            } else {
+                color32 = this._getCellColor32(index, gcols ? gcols[x][y] : this._getCell(x, y));
+            }
+            this._writeCellPixels(x, y, color32);
 
             if (x < minGx) minGx = x;
             if (x > maxGx) maxGx = x;

@@ -82,7 +82,10 @@ class WireWorldEngine {
         this.generation = 0;
         this._changedIndices = [];
 
-        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this));
+        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this), {
+            columns: () => this.stateGrid,
+            palette: () => WireWorldEngine.COLORS
+        });
         this._ctx.renderer.markAllDirty();
 
         this.isActive = true;

@@ -116,7 +116,10 @@ class LangtonEngine {
         this.generation = 0;
         this._changedIndices = [];
 
-        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this));
+        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this), {
+            columns: () => this.stateGrid,
+            palette: () => this.colorPalette
+        });
         this._ctx.renderer.markAllDirty();
         this.isActive = true;
 

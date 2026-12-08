@@ -108,7 +108,10 @@ class GenerationsEngine {
         this._population = pop;
 
         this._buildPalette();
-        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this));
+        this._ctx.renderer.setColorProvider(this._colorProvider.bind(this), {
+            columns: () => this.stateGrid,
+            palette: () => this._palette
+        });
         this._ctx.renderer.markAllDirty();
 
         this.generation = 0;

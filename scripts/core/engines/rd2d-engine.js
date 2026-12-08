@@ -35,6 +35,14 @@ class RD2DEngine {
         '#22c55e',  // 4 fronteras — verde
     ];
 
+    /**
+     * COLORS indexada por estado (0-15) en lugar de por nº de fronteras: la
+     * paleta por estado que consume el path pixel del renderer. Equivale a
+     * _colorProvider (estado 0 → null = fondo).
+     */
+    static STATE_PALETTE = Array.from({length: 16}, (_, s) =>
+        s ? (this.COLORS[this.countBorders(s)] ?? '#94a3b8') : null);
+
     constructor(automaton) {
         this.automaton = automaton;
         this.isActive = false;
@@ -78,7 +86,8 @@ class RD2DEngine {
         this._initStateGrid();
 
         this.automaton.renderer.setColorProvider(
-            (idx) => this._colorProvider(idx)
+            (idx) => this._colorProvider(idx),
+            {columns: () => this.stateGrid, palette: () => RD2DEngine.STATE_PALETTE}
         );
         console.debug(`🔵 RD-2D activado, ${this.gridWidth}×${this.gridHeight}`);
         return this;
