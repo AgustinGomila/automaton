@@ -103,6 +103,13 @@ class HexRenderer {
 
     // ─── API pública ──────────────────────────────────────────────────────
 
+    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
+    }
+
     setGridManager(gm) {
         this.gridManager = gm;
         this._rebuildPath();
@@ -264,13 +271,6 @@ class HexRenderer {
         }
         this._coolingLen = 0;
         this._dyingLen = 0;
-    }
-
-    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
-    static _growList(list) {
-        const grown = new Uint32Array(list.length * 2);
-        grown.set(list);
-        return grown;
     }
 
     resetActivity() {

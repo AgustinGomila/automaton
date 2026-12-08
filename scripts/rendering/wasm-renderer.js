@@ -145,8 +145,10 @@ class WasmRenderer {
         const palBase = align4(stateBase + gBytes);
         const totalBytes = palBase + 256 * 4 + 64;
         const pages = Math.ceil(totalBytes / 65536) + 1;
-        return {gw, gh, cs, cw, ch, pixBytes, gBytes, maxDirty, gridBase, actBase, dyBase,
-            dirtyBase, stateBase, palBase, totalBytes, pages};
+        return {
+            gw, gh, cs, cw, ch, pixBytes, gBytes, maxDirty, gridBase, actBase, dyBase,
+            dirtyBase, stateBase, palBase, totalBytes, pages
+        };
     }
 
     /**

@@ -16,6 +16,15 @@ class DirtySet {
     }
 
     /**
+     * Índices en orden de inserción. Vista sobre el buffer interno: válida
+     * hasta el próximo add() o clear().
+     * @returns {Uint32Array}
+     */
+    get indices() {
+        return this._list.subarray(0, this.size);
+    }
+
+    /**
      * Redimensiona para un grid de `capacity` celdas y vacía el conjunto.
      * @param {number} capacity
      */
@@ -47,15 +56,6 @@ class DirtySet {
         const flags = this._flags;
         for (let k = 0; k < this.size; k++) flags[list[k]] = 0;
         this.size = 0;
-    }
-
-    /**
-     * Índices en orden de inserción. Vista sobre el buffer interno: válida
-     * hasta el próximo add() o clear().
-     * @returns {Uint32Array}
-     */
-    get indices() {
-        return this._list.subarray(0, this.size);
     }
 }
 
