@@ -11,7 +11,9 @@
  * El hot-loop inline los 4 accesos de vecinos directamente en lugar de
  * llamar _getState() 4 veces por celda. Beneficios:
  *   - Elimina 4M calls/frame (1000×1000) con su overhead de V8 dispatch.
- *   - Cachea wrapEdges, gw, gh fuera del doble loop.
+ *   - Cachea wrapEdges, gw, gh y el grid binario fuera del doble loop.
+ *   - Espeja el grid binario de automaton (stats/WASM) y cuenta la población
+ *     en la misma pasada, en lugar de dos recorridos N² extra por paso.
  *   - Loop x-exterior / y-interior (column-major) coincide con el layout
  *     stateGrid[x][y], maximizando la localidad de caché del Uint8Array.
  *
@@ -47,6 +49,7 @@ class RD2DEngine {
         this.initialized = false;
         this._changedBuf = new Uint32Array(0);  // buffer pre-allocado, crece/recorta según necesidad
         this._changedCount = 0;
+        this._population = 0;
     }
 
     /** Nombre legible del estado para debugging. */
@@ -104,6 +107,7 @@ class RD2DEngine {
         this.initialized = false;
         this.generation = 0;
         this._changedCount = 0;
+        this._population = 0;
 
         if (this.stateGrid) {
             for (let x = 0; x < this.stateGrid.length; x++) {
@@ -178,18 +182,23 @@ class RD2DEngine {
                     if (this.stateGrid[x][y] !== 0) buf[this._changedCount++] = x * gh + y;
                 }
             }
+            this._population = this._changedCount;
             return true;
         }
 
         const gw = this.gridWidth;
         const gh = this.gridHeight;
         const wrap = this.automaton.wrapEdges;  // cachear fuera del loop
+        // Grid binario de automaton (stats/WASM/edición), cacheado: el getter
+        // atraviesa ctx → automaton → core.gridManager, prohibitivo por celda.
+        const grid = this.automaton.grid;
         const sg = this.stateGrid;
         const back = this._backStateGrid;
         const buf = this._ensureChangedBuf(gw, gh);
 
         this._changedCount = 0;
         let changed = false;
+        let pop = 0;
 
         if (wrap) {
             // ── Path toroidal: ternarios sin branching extra ──────────────
@@ -200,6 +209,7 @@ class RD2DEngine {
                 const colCurr = sg[x];
                 const colM = sg[xm];
                 const colP = sg[xp];
+                const colGrid = grid[x];
 
                 for (let y = 0; y < gh; y++) {
                     const ym = y === 0 ? gh - 1 : y - 1;
@@ -211,6 +221,9 @@ class RD2DEngine {
                         ^ colM[y];       // W
 
                     colBack[y] = ns;
+                    const alive = ns !== 0 ? 1 : 0;
+                    colGrid[y] = alive;
+                    pop += alive;
                     if (ns !== colCurr[y]) {
                         changed = true;
                         buf[this._changedCount++] = x * gh + y;
@@ -222,6 +235,7 @@ class RD2DEngine {
             for (let x = 0; x < gw; x++) {
                 const colBack = back[x];
                 const colCurr = sg[x];
+                const colGrid = grid[x];
 
                 for (let y = 0; y < gh; y++) {
                     const ns = (y > 0 ? colCurr[y - 1] : 0)   // N
@@ -230,6 +244,9 @@ class RD2DEngine {
                         ^ (x > 0 ? sg[x - 1][y] : 0);  // W
 
                     colBack[y] = ns;
+                    const alive = ns !== 0 ? 1 : 0;
+                    colGrid[y] = alive;
+                    pop += alive;
                     if (ns !== colCurr[y]) {
                         changed = true;
                         buf[this._changedCount++] = x * gh + y;
@@ -242,6 +259,7 @@ class RD2DEngine {
         this._backStateGrid = sg;
         this.stateGrid = back;
         this.generation++;
+        this._population = pop;
 
         // Marcar dirty TODA celda cuyo estado cambió, no solo las que cambian de
         // vivo↔muerto: el colorProvider colorea por nº de bordes (popcount 0-15),
@@ -253,12 +271,20 @@ class RD2DEngine {
             renderer.markDirtyIndex(buf[i]);
         }
 
-        this._syncToAutomatonGrid();
         return changed;
     }
 
     getChangedCells() {
         return this._changedBuf.subarray(0, this._changedCount);
+    }
+
+    /**
+     * Población (celdas con estado ≠ 0) tras el último step(), contada en el
+     * mismo hot-loop: evita el recuento N² del core en cada paso. Solo se lee
+     * en _describeStep justo después de step(); las ediciones recuentan vía core.
+     */
+    getPopulation() {
+        return this._population;
     }
 
     // ─── Desplazamiento toroidal (pan) ────────────────────────────────────
@@ -380,26 +406,6 @@ class RD2DEngine {
         }
         if (x < 0 || x >= gw || y < 0 || y >= gh) return 0;
         return this.stateGrid[x]?.[y] || 0;
-    }
-
-    /**
-     * Espeja el stateGrid (16 estados) al grid binario de automaton para stats/WASM.
-     * El marcado dirty para el renderer lo hace step() sobre `buf` (cubre también los
-     * cambios de color sin cambio de vivacidad), así que aquí solo se sincroniza el
-     * valor binario sin volver a marcar dirty.
-     */
-    _syncToAutomatonGrid() {
-        const gw = this.gridWidth;
-        const gh = this.gridHeight;
-        for (let x = 0; x < gw; x++) {
-            if (!this.automaton.grid[x]) continue;
-            for (let y = 0; y < gh; y++) {
-                const isAlive = this.stateGrid[x]?.[y] !== 0;
-                if (this.automaton.grid[x][y] !== (isAlive ? 1 : 0)) {
-                    this.automaton.grid[x][y] = isAlive ? 1 : 0;
-                }
-            }
-        }
     }
 
     _initializeDefaultSeed() {
