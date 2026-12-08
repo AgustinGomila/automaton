@@ -13,6 +13,9 @@ de 200² a 1000².
 - **Configuración de referencia**: 400×400, warm-up 20, 200 pasos medidos, misma semilla
   determinista en las corridas *antes* y *después*, ≥2 repeticiones.
 - **Criterio de aceptación**: mejora medible y reproducible en *step* y/o *gen/s*.
+- **Render en canvas**: se valida en el navegador (overlay de perf, tecla I). Un canvas
+  simulado en Node sirve para verificar qué se dibuja, no el costo de rasterización
+  (ver *Hex — un `Path2D` por color* en *Evaluadas y descartadas*).
 
 ## Contexto
 
@@ -225,6 +228,83 @@ cambios, `resetActivity`).
 | 800×425                                          | 10.3 ms | 5.7 ms   | **1.8×**  |
 | 1600×850                                         | ~59 ms  | 24–25 ms | **~2.4×** |
 
+### 2026-12 (II) — WASM con paleta, dirty tracking y render de Hex
+
+Segunda tanda sobre los pendientes de la primera. Misma metodología (Node sobre una copia
+de `scripts/`, paridad A/B antes de medir), salvo el render de Hex: el costo de rasterizar
+en canvas **solo se puede medir en el navegador** (overlay de perf, tecla I). En Node el
+canvas es simulado y la paridad confirma *qué* se dibuja, no *cuánto cuesta*.
+
+#### WASM con paleta de estados (`grid-fill.wat`, `wasm-renderer.js`, `grid-renderer.js`)
+
+La fuente WAT que citaba `wasm-renderer.js` nunca estuvo en el repo: se recuperó del
+binario (wabt) y se versiona en `scripts/rendering/grid-fill.wat`.
+
+- `fill_full`/`fill_dirty` aceptan `state` + `pal`: con paleta, la celda toma
+  `pal[state[i]]` si es ≠ 0 y si no el color base. RD-2D, Langton, WireWorld y
+  Generations pasan a WASM.
+- Color **inline** en ambos exports y fast path `cs = 1`: una llamada por celda
+  duplicaba el costo (V8 no inlinea WASM de forma fiable). Sin paleta, el módulo nuevo es
+  más rápido que el original (`fill_full` 1600×850: ~8.2 → ~6.4 ms).
+- **Bug corregido:** `dirtyBase = pixBytes + 3·gw·gh` no estaba alineado a 4 si `gw·gh`
+  no era múltiplo de 4 → el `Uint32Array` lanzaba, `_init()` lo atrapaba y **WASM quedaba
+  desactivado en silencio en ~50% de los tamaños de grid** (autofit). Offsets alineados.
+- **Framebuffer único** JS/WASM: el render completo usa WASM; el dirty usa WASM solo desde
+  `RENDER.WASM_DIRTY_MIN_FRACTION` (5%), porque `fill_dirty` sincroniza grid, actividad y
+  estado completos (O(N)) y con pocas celdas JS es más rápido. Cruce medido: ~3.7% con
+  celdas dispersas, >7% con celdas agrupadas.
+
+**Paridad:** módulo nuevo sin paleta vs. anterior (540 casos, píxeles + bbox); WASM vs. JS
+con paleta, píxeles idénticos en 3200 frames.
+
+| 1600×850, render completo | JS      | WASM    | Mejora   |
+|---------------------------|---------|---------|----------|
+| RD-2D                     | ~9.2 ms | ~4.9 ms | **1.9×** |
+| WireWorld                 | ~8.6 ms | ~4.8 ms | **1.8×** |
+
+#### Dirty tracking — `DirtySet` en lugar de `Set` (`utils/dirty-set.js`, `grid-renderer.js`)
+
+Lista densa `Uint32Array` + flag `Uint8Array` por celda: `add`/`has` O(1), `clear`
+O(size), recorrido secuencial. `WasmRenderer.fillDirty` copia los índices con `set()`.
+
+| 1600×850                                    | `Set`        | `DirtySet`  |
+|---------------------------------------------|--------------|-------------|
+| 92k marcas (add + recorrido + clear)        | 6.5 ms       | 0.6 ms      |
+| Frame RD-2D (step + actividad + render)     | 11.7–18.1 ms | 8.3–11.4 ms |
+
+#### Hex — renderer sin dirty tracking
+
+`HexRenderer.render()` siempre repinta completo (el render parcial dejaba artefactos de
+borde): el `Set` de dirty solo se escribía (~157k `add` por paso). `markDirty*` quedan como
+no-ops; `_renderDirty()`/`_drawCellDirty()` eran código muerto. Paso Hex 1600×850:
+26–29 → 13.8 ms.
+
+#### Hex — worker eliminado
+
+`HexEngine` creaba y sincronizaba un `HexWorkerManager`, pero el batch siempre avanza Hex
+con `_stepSync()` en el hilo principal: el worker nunca recibía un `step`. Medido en el
+navegador, step ~2.4 ms vs. render ~19–26 ms: integrarlo no compensaba. Eliminados
+`hex-worker.js` y `hex-worker-manager.js`.
+
+#### Hex — path pixel con hexágonos chicos (`hex-renderer.js`)
+
+Con radio ≤ `RENDER.HEX_PIXEL_PATH_MAX_SIZE` (3) se pinta por píxeles: mapa píxel→celda
+precalculado por geometría (teselación exacta odd-r; el ancho √3·size no es entero, así que
+no sirve una plantilla única), color por celda con una LUT sin ramas y un único
+`putImageData`. Sin antialiasing. **Verificado** contra búsqueda exhaustiva de hexágonos y
+color por píxel en Node; **medido** en el navegador:
+
+| Hex, pantalla completa, zoom 1x, 10x | Antes (vectorial) | Después (pixel) |
+|--------------------------------------|-------------------|-----------------|
+| render                               | ~19–26 ms         | **~2.3 ms**     |
+| fps                                  | 21–34             | **61**          |
+
+#### Fix — colores de actividad pegados (Hex y Triangle)
+
+Con >20% de cambios ambos renderers saltean el efecto de actividad, pero vaciaban las
+listas/`Set` sin restaurar las edades: esas celdas quedaban con *born/dying* fijo. Ahora
+vuelven a la edad `cooldown`. Con cambios oscilantes: celdas pegadas en 372/400 pasos → 0.
+
 ---
 
 ## Evaluadas y descartadas
@@ -259,21 +339,22 @@ No es un cuello de botella — el bucle de 200 iteraciones es despreciable frent
 frame. Optimizarlo añade churn sin ganancia observable, igual que el caso #3 de Hex. El
 acceso a propiedades de un objeto monomórfico pequeño ya es óptimo en V8.
 
+### 2026-12 — Hex: un `Path2D` por color (un `fill()` por color)
+
+**Hipótesis:** reemplazar el `beginPath` + `fill()` por celda de `_renderFull()` por hasta
+tres `Path2D` (vivas, born, dying) con un único `fill()` cada uno.
+
+**Resultado:** **mucho peor.** Medido en el navegador a pantalla completa: render
+~19–26 ms → **~265 ms** (4 fps). Rasterizar un path con cientos de miles de subpaths es
+mucho más lento en Chrome que muchos `fill()` pequeños. La paridad con un `ctx`/`Path2D`
+simulado en Node había pasado: confirmaba el dibujo, no el costo. **Revertido** (7e99561);
+lo resolvió el path pixel.
+
 ## Pendientes (plan priorizado)
 
-- **Hex — worker sin uso en el batch.** `HexEngine.activate()` crea y sincroniza
-  `HexWorkerManager` en grids ≥100×100, pero `_describeHexStep` llama a `_stepSync()`
-  directo: el worker nunca avanza la simulación. Decidir entre usarlo (pipeline como la ruta
-  estándar) o no crearlo.
-- **Hex — salto de actividad con >20% de cambios.** Vacía las listas sin restaurar las
-  edades: las celdas que estaban enfriando quedan con su color *born/dying* hasta volver a
-  cambiar. Conservado tal cual en 2026-12 (cambio de rendimiento, no de comportamiento).
-- **Dirty tracking con `Set`.** `GridRenderer._dirtyCells` y `HexRenderer._dirtyCells`
-  reciben un `add` por celda cambiada (Hex 1600×850: ~157k/paso; `HexRenderer.markAllDirty`
-  inserta todo el grid). Candidato al mismo esquema lista + flags.
-- **Path WASM con paleta de estados.** Los modos con `colorProvider` siguen en el path JS;
-  extender `fill_full`/`fill_dirty` con un lookup de paleta los llevaría a WASM.
-
+- **Triangle — mismos patrones que GridRenderer/Hex.** `TriangleRenderer` usa `Set` para
+  dirty y actividad (`_dirtyCells`, `_coolingCells`, `_dyingCells`). Candidato al esquema
+  `DirtySet` + listas, si Triangle en grids grandes llegara a ser cuello de botella.
 - **Tier 3 (menor)** — `triangle-engine._stepSync`: reemplazar `% w`/`% h` por ternarios
   en el path wrap (el patrón ya probado en `generations-engine`). Prioridad baja: en la app
   real el path síncrono de Triangle solo corre por debajo del umbral de worker

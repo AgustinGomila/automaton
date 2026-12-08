@@ -51,8 +51,11 @@ completa del grid e internacionalización ES/EN.
 - **Dirty rendering**: solo re-renderiza las celdas modificadas
 - **ImageData + Uint32Array**: renderizado por pixel buffer — reemplaza N× fillRect por 1× putImageData
 - **Dirty bounding box**: putImageData con dirty-rect, transfiriendo solo la región modificada al framebuffer
-- **Módulo WASM** (`wasm-renderer.js`): fill_full y fill_dirty compilados en WebAssembly, con memoria compartida con
-  ImageData (zero-copy). Activo en Conway, Wolfram, ETA y Generations; fallback JS para Langton, WireWorld y RD-2D
+- **Módulo WASM** (`wasm-renderer.js`, fuente en `grid-fill.wat`): fill_full y fill_dirty compilados en WebAssembly,
+  con memoria compartida con ImageData (zero-copy). Activo en todos los modos del grid rectangular; los que colorean
+  por estado (RD-2D, Langton, WireWorld, Generations) resuelven su paleta dentro de WASM
+- **Hexagonal por píxeles**: con hexágonos chicos, mapa píxel→celda precalculado y 1× putImageData en lugar de un
+  path vectorial por celda
 - **Ulam-Warburton — frontier tracking O(perímetro)**: en lugar de escanear N² celdas por paso, mantiene un
   `Set<number>` de candidatos actualizado incrementalmente. A 1000×1000 el paso es equivalente al de 400×400
 - **RD-2D — vecinos inline**: el hot-loop calcula los 4 vecinos XOR directamente sin llamadas a `_getState()`,
