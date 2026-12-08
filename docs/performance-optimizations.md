@@ -124,6 +124,107 @@ neutralizar el warm-up del JIT):**
 
 > Acumulado vs. la versión original con `Set`: **~322 → ~547 gen/s (+70%)**.
 
+### 2026-12 — Modos especiales a 9x/10x en pantalla completa
+
+**Síntoma:** RD-2D (y en menor medida el resto de los modos especiales) se reproducía
+entrecortado a 9x/10x con zoom 1x en pantalla completa; bajando a 8x o subiendo el zoom
+desaparecía. Los modos especiales corren en el hilo principal con N fijo por frame
+(7x–10x: 2/4/8/16 pasos), así que todo costo por paso se multiplicaba por N, y con zoom
+mayor el grid (autofit) es más chico.
+
+**Medición:** micro-benchmark Node sobre una copia de `scripts/` (fuera del repo, con
+`{"type":"module"}`), grid **1600×850** (≈ pantalla completa a zoom 1x) y 800×425. Cada
+cambio se validó con paridad A/B contra la versión anterior antes de medir.
+
+#### RD-2D — sin recorridos N² extra por paso (`rd2d-engine.js`)
+
+`step()` terminaba con `_syncToAutomatonGrid()`: un recorrido N² que leía
+`this.automaton.grid` **por celda**, atravesando la cadena de getters
+`ctx → automaton → core?.gridManager?.grid` (~38 de los ~44 ms del paso). Además
+`updateStats()` recontaba la población con otro N².
+
+**Cambio:** el hot-loop del XOR escribe el grid binario y cuenta la población en la misma
+pasada (grid cacheado fuera del doble bucle); `getPopulation()` la reporta a
+`_describeStep`, como Generations. **Paridad:** 8 escenarios × 600 gens.
+
+| Grid     | Antes (ms/paso) | Después (ms/paso) | Mejora  |
+|----------|-----------------|-------------------|---------|
+| 1600×850 | 43.5–48.6       | 5.9–8.0           | **~7×** |
+| 800×425  | 11.6–14.0       | 1.6–2.8           | **~6×** |
+
+#### Batch de modos especiales — stats una vez por frame (`automaton.js`)
+
+`_advanceEngineMode()` llamaba a `updateStats()` en cada paso: recuento N² del core + evento
+`STATS_UPDATED` (display y, si visible, redibujo del gráfico de población). En los motores
+de paso casi gratis era la mayor parte del costo (1600×850):
+
+| Modo           | Paso     | Recuento | % del costo |
+|----------------|----------|----------|-------------|
+| Langton        | 0.002 ms | 0.99 ms  | ~100%       |
+| Wolfram        | 0.16 ms  | 1.18 ms  | 88%         |
+| Ulam-Warburton | 0.47 ms  | 1.03 ms  | 69%         |
+| WireWorld      | 5.07 ms  | 1.09 ms  | 18%         |
+
+**Cambio:** en el batch solo se invalida el baseline de población (O(1), para que
+`checkLimits()` siga siendo correcto con límite por población) y se emite un único
+`updateStats()` al final, como la ruta worker. A 7x–10x el gráfico de población recibe una
+muestra por frame en lugar de una por generación.
+
+#### Batch de modos especiales — tope por tiempo (`automaton.js`, `config.js`)
+
+Sin worker no hay paralelismo: pasos y render comparten el frame. En la banda de máxima
+velocidad el batch corta cuando un paso más (al costo medio del batch) no entra en
+`AppConfig.WORKER.MAIN_THREAD_FRAME_MS` (12 ms) menos el costo de stats + render (EMA).
+Siempre al menos un paso; cada nivel usa `min(N_nivel, lo que entra)`. El overlay de perf
+mide ahora el batch completo y reporta los pasos reales en *N/frame*.
+
+**Compromiso:** en grids grandes se gana cadencia a costa de gen/s (RD-2D 1600×850 a 10x:
+~140 gen/s a ~9 fps → ~60 gen/s a ~60 fps) y 7x–10x convergen, como en la ruta worker.
+
+#### Efecto de actividad — listas en typed arrays (`grid-renderer.js`)
+
+`updateActivityAges()` hacía un `add` y un `delete` sobre dos `Set` por celda cambiada,
+más un `getCell()` vía core. **Cambio:** listas densas `Uint32Array` (crecen al doble) +
+flags de pertenencia `Uint8Array`; las entradas de celdas que cambian antes de expirar
+quedan obsoletas y se descartan en el barrido (edad ≥ cooldown) sin marcar dirty, igual que
+el `delete` anterior. Estado leído de `getGridColumns()`. **Paridad:** 1600 llamadas.
+
+| RD-2D 1600×850 (cambios/paso) | Antes   | Después | Mejora  |
+|-------------------------------|---------|---------|---------|
+| ~7k                           | 1.05 ms | 0.37 ms | **~3×** |
+| ~45k                          | 9.38 ms | 2.76 ms | **~3×** |
+
+#### Render por paleta de estados (`grid-renderer.js` + motores con `colorProvider`)
+
+RD-2D, Langton, WireWorld y Generations colorean como `palette[stateGrid[x][y]]`, pero el
+path pixel lo resolvía con un callback por celda (división/módulo, `?.`, lookup del string
+CSS en un `Map`, `getCell()`); con `colorProvider` el path WASM está desactivado.
+**Cambio:** `setColorProvider(fn, {columns, palette})` — la paleta se convierte a
+`Uint32Array` una vez por frame y se leen las columnas de estado directo. El callback se
+conserva para los paths `fillRect`. **Paridad:** buffer de píxeles idéntico en 1920 frames
+(4 motores × 1/2 px por celda × actividad on/off).
+
+| 1600×850                  | Antes   | Después | Mejora   |
+|---------------------------|---------|---------|----------|
+| RD-2D render completo     | 20.5 ms | 9.5 ms  | **2.2×** |
+| WireWorld render completo | 29.9 ms | 8.6 ms  | **3.5×** |
+| RD-2D render dirty (~92k) | 3.4 ms  | 1.9 ms  | **1.8×** |
+
+#### Hex — step column-major, índices empaquetados, actividad sin `Set`
+
+`_describeHexStep` corre siempre `_stepSync()` en el hilo principal (no pasa por `step()` ni
+por el worker). **Cambios:** loop column-major acorde al layout `grid[c][r]` (el row-major
+saltaba de array en cada celda) con población inline (`getPopulation()`, antes
+`countPopulation()` N² por paso); `_changedCells` empaquetadas `(c << 16) | r` (ver #3 en
+*Evaluadas y descartadas*); `HexRenderer.updateActivityAges` con el mismo esquema de listas.
+**Paridad:** motor + renderer, 3000 pasos (pares/impares, wrap/bounded, pasos con >20% de
+cambios, `resetActivity`).
+
+| Paso Hex completo (step + actividad + población) | Antes   | Después  | Mejora    |
+|--------------------------------------------------|---------|----------|-----------|
+| 800×425                                          | 10.3 ms | 5.7 ms   | **1.8×**  |
+| 1600×850                                         | ~59 ms  | 24–25 ms | **~2.4×** |
+
 ---
 
 ## Evaluadas y descartadas
@@ -141,6 +242,12 @@ app real los grids hex ≥100×100 usan el Worker, por lo que el path síncrono 
 corre para grids grandes. **Revertido** — el cambio añadía churn (hex-engine + hex-renderer)
 sin beneficio. Confirma el valor del criterio "solo se conserva lo que mejora el benchmark".
 
+> **Reabierta y aplicada (2026-12).** Dos premisas cambiaron: (1) el batch de modos
+> especiales corre Hex siempre por `_stepSync()` en el hilo principal, también en grids
+> grandes; (2) con el loop pasado a column-major el cómputo de vecinos dejó de dominar.
+> Re-medido en 1600×850 (~157k cambios/paso): objetos ~15.9 ms vs. empaquetado ~10.4 ms
+> por step (**−35%**). Mismo criterio, otra conclusión con datos nuevos.
+
 ### 2026-08 — Tier 3: `langton-engine._DIRS` — objetos `{dx,dy}` → `Int8Array`
 
 **Hipótesis:** el acceso `d.dx`/`d.dy` por hormiga en `step()` tenía overhead evitable
@@ -153,6 +260,19 @@ frame. Optimizarlo añade churn sin ganancia observable, igual que el caso #3 de
 acceso a propiedades de un objeto monomórfico pequeño ya es óptimo en V8.
 
 ## Pendientes (plan priorizado)
+
+- **Hex — worker sin uso en el batch.** `HexEngine.activate()` crea y sincroniza
+  `HexWorkerManager` en grids ≥100×100, pero `_describeHexStep` llama a `_stepSync()`
+  directo: el worker nunca avanza la simulación. Decidir entre usarlo (pipeline como la ruta
+  estándar) o no crearlo.
+- **Hex — salto de actividad con >20% de cambios.** Vacía las listas sin restaurar las
+  edades: las celdas que estaban enfriando quedan con su color *born/dying* hasta volver a
+  cambiar. Conservado tal cual en 2026-12 (cambio de rendimiento, no de comportamiento).
+- **Dirty tracking con `Set`.** `GridRenderer._dirtyCells` y `HexRenderer._dirtyCells`
+  reciben un `add` por celda cambiada (Hex 1600×850: ~157k/paso; `HexRenderer.markAllDirty`
+  inserta todo el grid). Candidato al mismo esquema lista + flags.
+- **Path WASM con paleta de estados.** Los modos con `colorProvider` siguen en el path JS;
+  extender `fill_full`/`fill_dirty` con un lookup de paleta los llevaría a WASM.
 
 - **Tier 3 (menor)** — `triangle-engine._stepSync`: reemplazar `% w`/`% h` por ternarios
   en el path wrap (el patrón ya probado en `generations-engine`). Prioridad baja: en la app
