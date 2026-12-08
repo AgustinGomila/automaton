@@ -509,8 +509,12 @@ class CellularAutomaton {
      * (generación, stats, actividad, dirty) SIN renderizar ni medir tiempo.
      * Permite batchear N pasos por frame (stepsPerFrame) emitiendo un único
      * render() al final. Devuelve el descriptor del paso, o null si no hubo paso.
+     *
+     * @param {boolean} [deferStats=false] — no emitir stats en este paso: el
+     *   llamador hace un único updateStats() al final del batch. Evita un
+     *   recuento N² de población (y el evento/redibujo asociado) por paso.
      */
-    _advanceEngineMode() {
+    _advanceEngineMode(deferStats = false) {
         const desc = this._engineManager.stepActive();
         if (!desc) return null;
 
@@ -521,7 +525,13 @@ class CellularAutomaton {
         }
 
         this.generation = desc.generation;
-        this.updateStats(desc.population);
+        if (deferStats) {
+            // El motor mutó grid[][]: invalidar el baseline para que checkLimits()
+            // (límite por población) recuente sobre el estado actual.
+            this.core.invalidatePopulation();
+        } else {
+            this.updateStats(desc.population);
+        }
 
         const cc = desc.changedCells;
         if (!desc.skipActivity) this.renderer.updateActivityAges(cc);
@@ -710,17 +720,20 @@ class CellularAutomaton {
             // con la ruta estándar). checkLimits() por iteración replica el guard
             // de nextGeneration(); los motores marcan dirty dentro de su step(),
             // así que las marcas se acumulan y el render final las pinta todas.
+            // Stats una sola vez por frame (como la ruta worker): un recuento de
+            // población por paso dominaba el costo de Langton/Wolfram/UW.
             let stepT0 = 0, stepT1 = 0, lastDesc = null;
             for (let i = 0; i < stepsPerFrame; i++) {
                 if (!this.isRunning) break;
                 if (this.checkLimits()) break;
                 stepT0 = performance.now();
-                const desc = this._advanceEngineMode();
+                const desc = this._advanceEngineMode(true);
                 stepT1 = performance.now();
                 if (!desc) break;
                 lastDesc = desc;
             }
             if (lastDesc) {
+                this.updateStats(lastDesc.population);
                 this.render();
                 this._debugTiming(lastDesc.label, stepT0, stepT1, performance.now());
             }
