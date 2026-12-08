@@ -193,7 +193,8 @@ Triangle and Hexagonal modes use `Promise.all([...])` to load all their modules 
 ```
 automaton/
 ├── index.html                          # Main entry point, UI structure
-├── main.css                            # Global styles
+├── styles/
+│   └── main.css                        # Global styles
 │
 └── scripts/
     ├── main.js                         # ESM bootstrap: loads data, instantiates modules
@@ -217,9 +218,7 @@ automaton/
     │   ├── cellular-automaton.js       # CA core: applies B/S rules, double buffer
     │   ├── grid-manager.js             # Uint8Array[] grid, serialization, toroidal shift
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann with configurable radius
-    │   ├── hex-engine.js               # Hexagonal Life-like (6 neighbors, odd-r)
     │   ├── hex-grid-manager.js         # Pointy-top hexagonal grid
-    │   ├── triangle-engine.js          # ETA engine with worker support
     │   ├── triangle-grid-manager.js    # Triangular grid with neighborhood logic
     │   └── engines/
     │       ├── rule-engine.js          # B/S rule engine with Moore r1 fastpath
@@ -229,7 +228,9 @@ automaton/
     │       ├── ulam-warburton-engine.js # UW fractal, O(perimeter) frontier tracking
     │       ├── langton-engine.js       # Multi-agent multi-color Langton's Ant
     │       ├── wireworld-engine.js     # WireWorld 4 states
-    │       └── generations-engine.js  # Multi-state Generations
+    │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
+    │       ├── triangle-engine.js      # ETA engine with worker support
+    │       └── generations-engine.js   # Multi-state Generations
     │
     ├── rendering/
     │   ├── grid-renderer.js            # Canvas 2D, dirty rendering, activity effect
@@ -265,6 +266,7 @@ automaton/
         ├── rule-neighborhood-controller.js # B/S selector and neighborhood grid
         ├── effects-controller.js       # Colors, activity effect, influence area
         ├── responsive-controller.js    # Mobile/desktop adaptation
+        ├── population-chart.js         # Population chart overlay (P key)
         ├── welcome-modal.js            # Welcome modal
         ├── rle-codec.js                # RLE codec
         └── mcl-codec.js                # MCL codec (WireWorld)

@@ -194,7 +194,8 @@ módulos (engine, grid manager, worker manager, renderer).
 ```
 automaton/
 ├── index.html                          # Entrada principal, estructura UI
-├── main.css                            # Estilos globales
+├── styles/
+│   └── main.css                        # Estilos globales
 │
 └── scripts/
     ├── main.js                         # Bootstrap ESM: carga datos, instancia módulos
@@ -218,9 +219,7 @@ automaton/
     │   ├── cellular-automaton.js       # Core CA: aplica reglas B/S, doble buffer
     │   ├── grid-manager.js             # Grid Uint8Array[], serialización, shift toroidal
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann con radio configurable
-    │   ├── hex-engine.js               # Motor hexagonal Life-like (6 vecinos, odd-r)
     │   ├── hex-grid-manager.js         # Grid hexagonal pointy-top
-    │   ├── triangle-engine.js          # Motor ETA con soporte de worker
     │   ├── triangle-grid-manager.js    # Grid triangular con lógica de vecindad
     │   └── engines/
     │       ├── rule-engine.js          # Motor de reglas B/S con fastpath Moore r1
@@ -230,7 +229,9 @@ automaton/
     │       ├── ulam-warburton-engine.js # UW fractal, frontier tracking O(perímetro)
     │       ├── langton-engine.js       # Langton multi-agente multi-color
     │       ├── wireworld-engine.js     # WireWorld 4 estados
-    │       └── generations-engine.js  # Generations multiestado
+    │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
+    │       ├── triangle-engine.js      # Motor ETA con soporte de worker
+    │       └── generations-engine.js   # Generations multiestado
     │
     ├── rendering/
     │   ├── grid-renderer.js            # Canvas 2D, dirty rendering, activity effect
@@ -266,6 +267,7 @@ automaton/
         ├── rule-neighborhood-controller.js # Selector B/S y grilla visual de vecindad
         ├── effects-controller.js       # Colores, activity effect, área de influencia
         ├── responsive-controller.js    # Adaptación móvil/escritorio
+        ├── population-chart.js         # Overlay del gráfico de población (tecla P)
         ├── welcome-modal.js            # Modal de bienvenida
         ├── rle-codec.js                # Codec RLE
         └── mcl-codec.js                # Codec MCL (WireWorld)
