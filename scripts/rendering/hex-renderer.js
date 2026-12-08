@@ -66,12 +66,17 @@ class HexRenderer {
         this._dirtyCells = new Set();
         this._isFirstRender = true;
 
-        // Actividad — idéntico a GridRenderer
+        // Actividad — mismo esquema que GridRenderer: listas densas de celdas
+        // enfriando + flags de pertenencia (ver GridRenderer._initActivityBuffers)
         this._activityCooldown = AppConfig.RENDER.ACTIVITY_COOLDOWN;
         this._activityAges = null;   // Uint8Array — edad de nacimiento
         this._dyingAges = null;   // Uint8Array — edad de muerte
-        this._coolingCells = new Set();
-        this._dyingCells = new Set();
+        this._inCooling = null;   // Uint8Array — flag: está en _coolingList
+        this._inDying = null;
+        this._coolingList = new Uint32Array(1024);
+        this._dyingList = new Uint32Array(1024);
+        this._coolingLen = 0;
+        this._dyingLen = 0;
 
         // Geometría cacheada
         this._hexPath = null;
@@ -141,7 +146,7 @@ class HexRenderer {
 
     /**
      * Avanza contadores de actividad para celdas que cambiaron de estado.
-     * Recibe Array<{x, y}> desde HexEngine._stepSync / _onWorkerResult.
+     * Recibe índices empaquetados (col << 16) | row desde HexEngine.
      */
     updateActivityAges(changedCells) {
         if (!this.gridManager || !this._activityAges || !changedCells?.length) return;
@@ -152,52 +157,103 @@ class HexRenderer {
         const grid = this.gridManager.grid;
 
         // Si más del 20% del grid cambió, el tracking de actividad es costoso
-        // (sets O(N)) y visualmente poco significativo — saltearlo este frame.
+        // y visualmente poco significativo — saltearlo este frame.
         if (changedCells.length > total * 0.2) {
-            this._coolingCells.clear();
-            this._dyingCells.clear();
+            this._dropActivityLists();
             return;
         }
 
-        for (const {x, y} of changedCells) {
+        const ages = this._activityAges;
+        const dAges = this._dyingAges;
+        const inCooling = this._inCooling;
+        const inDying = this._inDying;
+        let cooling = this._coolingList, coolingLen = this._coolingLen;
+        let dying = this._dyingList, dyingLen = this._dyingLen;
+
+        for (let i = 0; i < changedCells.length; i++) {
+            const p = changedCells[i];
+            const x = p >>> 16;
+            const y = p & 0xFFFF;
             const idx = x * rows + y;
             if (grid[x]?.[y]) {
-                this._activityAges[idx] = 0;
-                this._coolingCells.add(idx);
-                this._dyingAges[idx] = cooldown;
-                this._dyingCells.delete(idx);
+                ages[idx] = 0;
+                dAges[idx] = cooldown;     // su entrada en _dyingList queda obsoleta
+                if (!inCooling[idx]) {
+                    if (coolingLen === cooling.length) cooling = this._coolingList = HexRenderer._growList(cooling);
+                    cooling[coolingLen++] = idx;
+                    inCooling[idx] = 1;
+                }
             } else {
-                this._dyingAges[idx] = 0;
-                this._dyingCells.add(idx);
-                this._activityAges[idx] = cooldown;
-                this._coolingCells.delete(idx);
+                dAges[idx] = 0;
+                ages[idx] = cooldown;      // su entrada en _coolingList queda obsoleta
+                if (!inDying[idx]) {
+                    if (dyingLen === dying.length) dying = this._dyingList = HexRenderer._growList(dying);
+                    dying[dyingLen++] = idx;
+                    inDying[idx] = 1;
+                }
             }
         }
 
-        // Avanzar cooldown de nacimientos
-        for (const idx of this._coolingCells) {
-            this._activityAges[idx]++;
-            if (this._activityAges[idx] >= cooldown) {
-                this._coolingCells.delete(idx);
-                this._dirtyCells.add(idx);
+        const dirty = this._dirtyCells;
+
+        // Avanzar cooldown de nacimientos (compactando la lista in-place)
+        let w = 0;
+        for (let r = 0; r < coolingLen; r++) {
+            const idx = cooling[r];
+            const age = ages[idx];
+            if (age >= cooldown) {         // obsoleta: murió antes de expirar
+                inCooling[idx] = 0;
+                continue;
             }
+            ages[idx] = age + 1;
+            if (age + 1 >= cooldown) {
+                inCooling[idx] = 0;
+                dirty.add(idx);
+                continue;
+            }
+            cooling[w++] = idx;
         }
+        this._coolingLen = w;
 
         // Avanzar cooldown de muertes
-        for (const idx of this._dyingCells) {
-            this._dyingAges[idx]++;
-            if (this._dyingAges[idx] >= cooldown) {
-                this._dyingCells.delete(idx);
-                this._dirtyCells.add(idx);
+        w = 0;
+        for (let r = 0; r < dyingLen; r++) {
+            const idx = dying[r];
+            const age = dAges[idx];
+            if (age >= cooldown) {         // obsoleta: renació antes de expirar
+                inDying[idx] = 0;
+                continue;
             }
+            dAges[idx] = age + 1;
+            if (age + 1 >= cooldown) {
+                inDying[idx] = 0;
+                dirty.add(idx);
+                continue;
+            }
+            dying[w++] = idx;
         }
+        this._dyingLen = w;
+    }
+
+    /** Vacía las listas de actividad en O(lista) (sin tocar las edades). */
+    _dropActivityLists() {
+        for (let i = 0; i < this._coolingLen; i++) this._inCooling[this._coolingList[i]] = 0;
+        for (let i = 0; i < this._dyingLen; i++) this._inDying[this._dyingList[i]] = 0;
+        this._coolingLen = 0;
+        this._dyingLen = 0;
+    }
+
+    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
     }
 
     resetActivity() {
         if (this._activityAges) this._activityAges.fill(this._activityCooldown);
         if (this._dyingAges) this._dyingAges.fill(this._activityCooldown);
-        this._coolingCells.clear();
-        this._dyingCells.clear();
+        if (this._inCooling) this._dropActivityLists();
         this.markAllDirty();
     }
 
@@ -486,8 +542,10 @@ class HexRenderer {
         const cooldown = this._activityCooldown;
         this._activityAges = new Uint8Array(total).fill(cooldown);
         this._dyingAges = new Uint8Array(total).fill(cooldown);
-        this._coolingCells.clear();
-        this._dyingCells.clear();
+        this._inCooling = new Uint8Array(total);
+        this._inDying = new Uint8Array(total);
+        this._coolingLen = 0;
+        this._dyingLen = 0;
     }
 
     // ─── Interfaz pública ─────────────────────────────────────────────────
@@ -541,8 +599,10 @@ class HexRenderer {
         this._gridOffscreenCtx = null;
         this._activityAges = null;
         this._dyingAges = null;
-        this._coolingCells.clear();
-        this._dyingCells.clear();
+        this._inCooling = null;
+        this._inDying = null;
+        this._coolingLen = 0;
+        this._dyingLen = 0;
         this._dirtyCells.clear();
         this.gridManager = null;
         this.ctx = null;

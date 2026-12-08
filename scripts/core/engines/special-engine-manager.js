@@ -143,7 +143,7 @@ class SpecialEngineManager {
         const engine = this.hexEngine;
         engine._stepSync();
         engine.automaton.renderer.updateActivityAges?.(engine._changedCells);
-        const population = engine.gridManager.countPopulation();
+        const population = engine.getPopulation();
         return {
             continued: true,
             label: 'Hexagonal',

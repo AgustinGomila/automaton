@@ -53,8 +53,10 @@ class HexEngine {
         this.gridManager = null;
         this._newGrid = null;   // back-buffer para _stepSync
 
-        // Celdas modificadas en el último paso
+        // Celdas modificadas en el último paso, empaquetadas (c << 16) | r
+        // (sin un objeto {x, y} por celda: con ~150k cambios/paso era ~35% del paso)
         this._changedCells = [];
+        this._population = 0;
 
         // Worker
         this.useWorker = true;
@@ -173,61 +175,65 @@ class HexEngine {
         // Limpiar buffer de celdas cambiadas antes de computar la generación
         this._changedCells.length = 0;
 
+        const changed = this._changedCells;
+        let pop = 0;
+
         // ── Vecinos inlineados — mismo patrón que nextGenerationMoore ────────
-        // Sin loop interno, sin módulo doble: condicionales ternarios para wrap
-        // y columnas precacheadas (colL, col, colR) por iteración de columna.
+        // Loop column-major (c exterior / r interior) = layout grid[c][r]: las
+        // tres columnas (colL, col, colR) se hoistean una vez por columna y se
+        // recorren secuencialmente. El orden row-major anterior saltaba de array
+        // en cada celda (cache-hostil). La población se cuenta en la misma pasada.
         //
         // Odd-r offset (pointy-top): los vecinos dependen de la paridad de r.
         //   Fila par:   E=colR[r], NE=col[rU], NW=colL[rU], W=colL[r], SW=colL[rD], SE=col[rD]
         //   Fila impar: E=colR[r], NE=colR[rU], NW=col[rU], W=colL[r], SW=col[rD], SE=colR[rD]
 
         if (wrap) {
-            for (let r = 0; r < rows; r++) {
-                const rU = r === 0 ? rows - 1 : r - 1;
-                const rD = r === rows - 1 ? 0 : r + 1;
-                const isOdd = (r & 1) === 1;
+            for (let c = 0; c < cols; c++) {
+                const cL = c === 0 ? cols - 1 : c - 1;
+                const cR = c === cols - 1 ? 0 : c + 1;
+                const col = cur[c];
+                const colL = cur[cL];
+                const colR = cur[cR];
+                const ncol = next[c];
 
-                for (let c = 0; c < cols; c++) {
-                    const cL = c === 0 ? cols - 1 : c - 1;
-                    const cR = c === cols - 1 ? 0 : c + 1;
-                    const col = cur[c];
-                    const colL = cur[cL];
-                    const colR = cur[cR];
+                for (let r = 0; r < rows; r++) {
+                    const rU = r === 0 ? rows - 1 : r - 1;
+                    const rD = r === rows - 1 ? 0 : r + 1;
 
                     // 6 vecinos inlineados según paridad — sin loop interno, sin módulo
-                    const n = isOdd
+                    const n = (r & 1) === 1
                         ? colR[r] + colR[rU] + col[rU] + colL[r] + col[rD] + colR[rD]
                         : colR[r] + col[rU] + colL[rU] + colL[r] + colL[rD] + col[rD];
 
                     const state = col[r];
                     const newState = state ? sT[n] : bT[n];
-                    next[c][r] = newState;
+                    ncol[r] = newState;
+                    pop += newState;
 
                     if (newState !== state) {
-                        this._changedCells.push({x: c, y: r});
+                        changed.push((c << 16) | r);
                     }
                 }
             }
         } else {
-            // ── Bounded: verificación de bordes con flags precalculados por fila
-            for (let r = 0; r < rows; r++) {
-                const rU = r - 1;
-                const rD = r + 1;
-                const hasU = rU >= 0;
-                const hasD = rD < rows;
-                const isOdd = (r & 1) === 1;
+            // ── Bounded: flags de borde horizontales por columna, verticales por fila
+            for (let c = 0; c < cols; c++) {
+                const hasL = c > 0;
+                const hasR = c < cols - 1;
+                const col = cur[c];
+                const colL = hasL ? cur[c - 1] : null;
+                const colR = hasR ? cur[c + 1] : null;
+                const ncol = next[c];
 
-                for (let c = 0; c < cols; c++) {
-                    const cL = c - 1;
-                    const cR = c + 1;
-                    const hasL = cL >= 0;
-                    const hasR = cR < cols;
-                    const col = cur[c];
-                    const colL = hasL ? cur[cL] : null;
-                    const colR = hasR ? cur[cR] : null;
+                for (let r = 0; r < rows; r++) {
+                    const rU = r - 1;
+                    const rD = r + 1;
+                    const hasU = rU >= 0;
+                    const hasD = rD < rows;
 
                     let n;
-                    if (isOdd) {
+                    if ((r & 1) === 1) {
                         n = (hasR ? colR[r] : 0)
                             + (hasR && hasU ? colR[rU] : 0)
                             + (hasU ? col[rU] : 0)
@@ -245,10 +251,11 @@ class HexEngine {
 
                     const state = col[r];
                     const newState = state ? sT[n] : bT[n];
-                    next[c][r] = newState;
+                    ncol[r] = newState;
+                    pop += newState;
 
                     if (newState !== state) {
-                        this._changedCells.push({x: c, y: r});
+                        changed.push((c << 16) | r);
                     }
                 }
             }
@@ -262,8 +269,17 @@ class HexEngine {
         }
 
         this.generation++;
+        this._population = pop;
         this._syncToAutomaton();
         return true;
+    }
+
+    /**
+     * Población tras el último _stepSync(), contada en su hot-loop. Solo se lee
+     * en _describeHexStep justo después del paso; los caminos de edición recuentan.
+     */
+    getPopulation() {
+        return this._population;
     }
 
     // ─── Worker result ────────────────────────────────────────────────────
@@ -286,7 +302,7 @@ class HexEngine {
         if (changedCellsBuffer && result.changedCount > 0) {
             const arr = new Int32Array(changedCellsBuffer);
             for (let i = 0; i < result.changedCount; i++) {
-                this._changedCells.push({x: arr[i * 2], y: arr[i * 2 + 1]});
+                this._changedCells.push((arr[i * 2] << 16) | arr[i * 2 + 1]);
             }
         }
 
@@ -320,8 +336,10 @@ class HexEngine {
         // gridManager propio — sin depender de automaton.grid que tiene dimensiones
         // rectangulares distintas y causa que columnas fuera de su rango no se redibujen.
         const renderer = this.automaton.renderer;
-        for (const {x, y} of this._changedCells) {
-            renderer.markDirty(x, y);
+        const changed = this._changedCells;
+        for (let i = 0; i < changed.length; i++) {
+            const p = changed[i];
+            renderer.markDirty(p >>> 16, p & 0xFFFF);
         }
 
         // Mantener automaton.grid sincronizado para compatibilidad con el sistema de stats.
