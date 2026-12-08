@@ -643,6 +643,8 @@ class UIController {
         const index = Math.min(Math.max(Math.floor((value - 1) / 2), 0), speedTexts.length - 1);
         const display = document.getElementById('speedValue');
         if (display) display.textContent = `${speedTexts[index]} (${value}/10)`;
+        const level = document.getElementById('speedLevel');
+        if (level) level.textContent = `${value}x`;
     }
 
     updateGridSizeDisplay() {

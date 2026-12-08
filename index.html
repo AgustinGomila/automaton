@@ -120,7 +120,9 @@
                                                     data-i18n="generations.states.label">Estados</span>):
                                                 <span class="value-display" id="generationsStatesDisplay">2</span>
                                             </label>
-                                            <input id="generationsStates" max="16" min="2" oninput="document.getElementById('generationsStatesDisplay').textContent=this.value" step="1"
+                                            <input id="generationsStates" max="16" min="2"
+                                                   oninput="document.getElementById('generationsStatesDisplay').textContent=this.value"
+                                                   step="1"
                                                    type="range"
                                                    value="2">
                                             <div class="range-ticks">
@@ -493,16 +495,20 @@
                                             </select>
                                         </div>
                                         <div class="wolfram-presets">
-                                            <button class="btn-preset" data-i18n="wolfram.preset.30" data-i18n-attr="title"
+                                            <button class="btn-preset" data-i18n="wolfram.preset.30"
+                                                    data-i18n-attr="title"
                                                     data-rule="30" title="30 (Caos)">30
                                             </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.90" data-i18n-attr="title"
+                                            <button class="btn-preset" data-i18n="wolfram.preset.90"
+                                                    data-i18n-attr="title"
                                                     data-rule="90" title="90 (Sierpiński)">90
                                             </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.110" data-i18n-attr="title"
+                                            <button class="btn-preset" data-i18n="wolfram.preset.110"
+                                                    data-i18n-attr="title"
                                                     data-rule="110" title="110 (Universal)">110
                                             </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.184" data-i18n-attr="title"
+                                            <button class="btn-preset" data-i18n="wolfram.preset.184"
+                                                    data-i18n-attr="title"
                                                     data-rule="184" title="184 (Tráfico)">184
                                             </button>
                                         </div>
@@ -682,7 +688,8 @@
                                         </label>
                                     </div>
                                     <p data-i18n="uw.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 0;">Nace con exactamente 1 vecino ortogonal</p>
+                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 0;">Nace con
+                                        exactamente 1 vecino ortogonal</p>
                                 </div>
                             </div>
 
@@ -709,7 +716,9 @@
                                                 <i class="fas fa-code"></i>
                                                 <span data-i18n="langton.rule">Regla (L/R/N/U):</span>
                                             </label>
-                                            <input id="langtonRule" maxlength="16" style="width:100%; padding:4px 8px; background:var(--bg-secondary); border:1px solid var(--border); color:var(--text); border-radius:4px; font-family:monospace; text-transform:uppercase; letter-spacing:2px;" type="text"
+                                            <input id="langtonRule" maxlength="16"
+                                                   style="width:100%; padding:4px 8px; background:var(--bg-secondary); border:1px solid var(--border); color:var(--text); border-radius:4px; font-family:monospace; text-transform:uppercase; letter-spacing:2px;"
+                                                   type="text"
                                                    value="RL">
                                         </div>
 
@@ -743,14 +752,17 @@
                                                 <span data-i18n="langton.antCount">Hormigas:</span>
                                                 <span class="value-display" id="langtonAntCountDisplay">0</span>
                                             </label>
-                                            <input id="langtonAntCount" max="8" min="0" oninput="document.getElementById('langtonAntCountDisplay').textContent=this.value" step="1" type="range"
+                                            <input id="langtonAntCount" max="8" min="0"
+                                                   oninput="document.getElementById('langtonAntCountDisplay').textContent=this.value"
+                                                   step="1" type="range"
                                                    value="0">
                                             <div class="range-ticks"><span>0</span><span>8</span></div>
                                         </div>
                                     </div>
 
                                     <p data-i18n="langton.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Agente con reglas de giro por color de celda</p>
+                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Agente con
+                                        reglas de giro por color de celda</p>
                                 </div>
                             </div>
 
@@ -775,7 +787,8 @@
                                     </div>
 
                                     <p data-i18n="wireworld.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">4 estados: vacío, conductor, cabeza y cola de
+                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">4 estados:
+                                        vacío, conductor, cabeza y cola de
                                         electrón</p>
                                 </div>
                             </div>
@@ -872,6 +885,7 @@
                                 title="Más lento">
                             <i class="fas fa-minus"></i>
                         </button>
+                        <span class="speed-level" id="speedLevel">5x</span>
                         <button class="btn-speed" data-i18n="tooltip.speed.faster" data-i18n-attr="title" id="speedUp"
                                 title="Más rápido">
                             <i class="fas fa-plus"></i>

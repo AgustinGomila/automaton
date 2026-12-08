@@ -886,6 +886,17 @@ canvas {
     color: white;
 }
 
+.speed-level {
+    min-width: 3ch;
+    align-self: center;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--light-text);
+    user-select: none;
+}
+
 /* ============================================================
    CONTROL DE ALEATORIEDAD
    ============================================================ */
