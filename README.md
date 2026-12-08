@@ -128,7 +128,7 @@ El proyecto usa ES Modules nativos del navegador. El punto de entrada es `script
 (`<script type="module">`). No hay bundler — el navegador resuelve el grafo de imports
 directamente. Esto requiere servir los archivos desde un servidor HTTP (no funciona desde `file://`).
 
-Los tres workers (`automaton-worker.js`, `triangle-worker.js`, `hex-worker.js`) permanecen como
+Los dos workers (`automaton-worker.js`, `triangle-worker.js`) permanecen como
 scripts clásicos — corren en contextos Worker independientes donde no necesitan importar módulos del
 hilo principal.
 
@@ -185,7 +185,7 @@ El navegador cachea el módulo — activaciones posteriores del mismo modo no pr
 petición de red adicional.
 
 Los modos Triangle y Hexagonal usan `Promise.all([...])` para cargar en paralelo todos sus
-módulos (engine, grid manager, worker manager, renderer).
+módulos (engine, grid manager, renderer y, en Triangle, el worker manager).
 
 ---
 
@@ -211,9 +211,7 @@ automaton/
     │       ├── automaton-worker.js     # Worker estándar (script clásico, sin ESM)
     │       ├── grid-worker-manager.js  # Gestor del worker estándar
     │       ├── triangle-worker.js      # Worker ETA (script clásico, sin ESM)
-    │       ├── triangle-worker-manager.js
-    │       ├── hex-worker.js           # Worker hexagonal (script clásico, sin ESM)
-    │       └── hex-worker-manager.js
+    │       └── triangle-worker-manager.js
     │
     ├── core/
     │   ├── cellular-automaton.js       # Core CA: aplica reglas B/S, doble buffer
@@ -293,7 +291,7 @@ npx serve .
 > Los módulos ES no funcionan desde `file://`. Es necesario un servidor HTTP.
 
 El servidor debe servir los archivos `.js` con `Content-Type: application/javascript`.
-Los paths de los workers en `GridWorkerManager`, `TriangleWorkerManager` y `HexWorkerManager`
+Los paths de los workers en `GridWorkerManager` y `TriangleWorkerManager`
 son relativos al documento HTML (no al módulo que los instancia) — mantener esta convención.
 
 ---

@@ -314,12 +314,10 @@ class SpecialEngineManager {
         } else if (engineName === SpecialEngineManager.MODES.HEXAGONAL) {
             const [
                 {HexGridManager},
-                {HexWorkerManager},
                 {HexEngine},
                 {HexRenderer}
             ] = await Promise.all([
                 import('../hex-grid-manager.js'),
-                import('../../infrastructure/workers/hex-worker-manager.js'),
                 import('../engines/hex-engine.js'),
                 import('../../rendering/hex-renderer.js')
             ]);

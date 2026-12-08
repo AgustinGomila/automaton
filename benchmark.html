@@ -1204,7 +1204,6 @@
                 };
 
                 const engine = new HexEngine(automaton);
-                engine.useWorker = false;
                 engine.activate({birth: [2], survival: [1, 2, 3, 4], wrap: true});
                 engine.gridManager.resize(gw, gh);
                 engine._newGrid = Array.from({length: gw}, () => new Uint8Array(gh));
@@ -1270,7 +1269,6 @@
                 };
 
                 const engine = new HexEngine(automaton);
-                engine.useWorker = false;
                 engine.activate({birth: [2], survival: [3, 4], wrap: true});
                 engine.gridManager.resize(gw, gh);
                 engine._newGrid = Array.from({length: gw}, () => new Uint8Array(gh));

@@ -1,7 +1,4 @@
-import {AppConfig} from '../../utils/config.js';
-import {eventBus, Events} from '../../infrastructure/event-bus.js';
 import {HexGridManager} from '../hex-grid-manager.js';
-import {HexWorkerManager} from '../../infrastructure/workers/hex-worker-manager.js';
 
 /**
  * HexEngine — Motor de autómata celular hexagonal.
@@ -17,11 +14,13 @@ import {HexWorkerManager} from '../../infrastructure/workers/hex-worker-manager.
  *   B36/S23  — HighLife hexagonal
  *
  * ─── Arquitectura ──────────────────────────────────────────────────────────
- * Idéntica a TriangleEngine:
  *   - HexGridManager  — estructura de datos del grid
- *   - HexWorkerManager — offload del step al Worker
- *   - _stepSync()     — fallback síncrono en el hilo principal
+ *   - _stepSync()     — paso en el hilo principal (lo invoca el batch de modos
+ *                       especiales vía SpecialEngineManager._describeHexStep)
  *   - _syncToAutomaton() — mantiene automaton.grid[] sincronizado para el renderer
+ *
+ * Sin Web Worker: en pantalla completa el render domina el frame (step ~2.4 ms
+ * vs. render ~19–26 ms medidos), así que mover el paso a otro hilo no aporta.
  *
  * ─── Vecindad (odd-r offset) ───────────────────────────────────────────────
  *   fila par:   E[+1,0], NE[0,-1], NW[-1,-1], W[-1,0], SW[-1,+1], SE[0,+1]
@@ -57,12 +56,6 @@ class HexEngine {
         // (sin un objeto {x, y} por celda: con ~150k cambios/paso era ~35% del paso)
         this._changedCells = [];
         this._population = 0;
-
-        // Worker
-        this.useWorker = true;
-        this.workerThreshold = AppConfig.WORKER.TRIANGLE_THRESHOLD; // reutiliza el umbral ETA
-        this._workerManager = null;
-        this._pendingStep = false;
     }
 
     // ─── Ciclo de vida ────────────────────────────────────────────────────
@@ -96,55 +89,24 @@ class HexEngine {
         this._changedCells.length = 0;
         this.isActive = true;
 
-        // Worker: activar si el grid supera el umbral
-        const shouldUseWorker = this.useWorker &&
-            (cols * rows >= this.workerThreshold * this.workerThreshold);
-
-        if (shouldUseWorker) {
-            if (!this._workerManager) {
-                this._workerManager = new HexWorkerManager({
-                    workerPath: 'scripts/infrastructure/workers/hex-worker.js',
-                    onResult: (raw) => this._onWorkerResult(raw),
-                    onReady: () => console.debug('⬡ HexWorkerManager: listo'),
-                    onError: () => {
-                        console.warn('⬡ HexWorkerManager: error — modo síncrono');
-                        this.useWorker = false;
-                        this._workerManager?.destroy();
-                        this._workerManager = null;
-                    },
-                });
-                this._workerManager.init();
-            }
-            this._workerManager.sync(this.gridManager, this.birth, this.survival, this.wrapEdges);
-        } else if (this._workerManager) {
-            this._workerManager.destroy();
-            this._workerManager = null;
-        }
-
         console.debug(`⬡ HexEngine activado: B${this.birth.join('')}/S${this.survival.join('')} [${cols}×${rows}]`);
         return this;
     }
 
     deactivate() {
         this.isActive = false;
-        this._workerManager?.destroy();
-        this._workerManager = null;
         console.debug('⬡ HexEngine desactivado');
     }
 
     // ─── Paso de simulación ───────────────────────────────────────────────
 
     /**
-     * Avanza una generación. Async por compatibilidad con el warm-up del worker.
-     * @returns {Promise<boolean>|boolean}
+     * Avanza una generación en el hilo principal. El batch de modos especiales
+     * llama directamente a _stepSync() (SpecialEngineManager._describeHexStep).
+     * @returns {boolean}
      */
-    async step() {
+    step() {
         if (!this.isActive || !this.gridManager) return false;
-
-        if (this._workerManager?.isProcessing) {
-            this._pendingStep = true;
-            return true;
-        }
 
         // La inicialización del grid la gestiona el controlador (activateHexMode).
         // No se llama _initializeFromAutomaton aquí porque leería automaton.grid
@@ -154,13 +116,11 @@ class HexEngine {
             this.initialized = true;
         }
 
-        if (this._workerManager?.step()) return true;
-
         return this._stepSync();
     }
 
     /**
-     * Paso síncrono en el hilo principal (fallback sin worker).
+     * Paso síncrono en el hilo principal.
      * Tablas Uint8Array[7] — sin Set.has() en el inner loop.
      */
     _stepSync() {
@@ -282,49 +242,6 @@ class HexEngine {
         return this._population;
     }
 
-    // ─── Worker result ────────────────────────────────────────────────────
-
-    _onWorkerResult({result, gridBuffer, changedCellsBuffer}) {
-        if (!this.isActive) return;
-
-        if (gridBuffer) {
-            const flat = new Uint8Array(gridBuffer);
-            const cols = this.gridManager.width;
-            const rows = this.gridManager.height;
-            for (let c = 0; c < cols; c++) {
-                const col = this.gridManager.grid[c];
-                const offset = c * rows;
-                for (let r = 0; r < rows; r++) col[r] = flat[offset + r];
-            }
-        }
-
-        this._changedCells.length = 0;
-        if (changedCellsBuffer && result.changedCount > 0) {
-            const arr = new Int32Array(changedCellsBuffer);
-            for (let i = 0; i < result.changedCount; i++) {
-                this._changedCells.push((arr[i * 2] << 16) | arr[i * 2 + 1]);
-            }
-        }
-
-        this.generation = result.generation;
-        this._syncToAutomaton();
-
-        if (this.automaton) {
-            this.automaton.renderer.updateActivityAges(this._changedCells);
-            this.automaton.render();
-
-            const population = this.gridManager.countPopulation();
-            const totalCells = this.gridManager.width * this.gridManager.height;
-            const density = (population / totalCells * 100).toFixed(1);
-            eventBus.emit(Events.STATS_UPDATED, {generation: this.generation, population, density});
-        }
-
-        if (this._pendingStep) {
-            this._pendingStep = false;
-            this.step();
-        }
-    }
-
     // ─── Sincronización con automaton.grid[] ─────────────────────────────
 
     /**
@@ -404,7 +321,6 @@ class HexEngine {
             generation: this.generation,
             population: pop,
             density: total ? (pop / total * 100).toFixed(1) : '0.0',
-            useWorker: !!this._workerManager,
         };
     }
 
@@ -416,11 +332,6 @@ class HexEngine {
         this.birth = birth.filter(n => n >= 0 && n <= 6);
         this.survival = survival.filter(n => n >= 0 && n <= 6);
         this._buildLookupTables();
-
-        // Re-sincronizar el worker con la nueva regla
-        if (this._workerManager) {
-            this._workerManager.sync(this.gridManager, this.birth, this.survival, this.wrapEdges);
-        }
     }
 }
 
