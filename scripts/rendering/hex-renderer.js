@@ -4,10 +4,11 @@ import {HexGridManager} from '../core/hex-grid-manager.js';
 /**
  * HexRenderer — Renderer Canvas 2D para grids hexagonales (pointy-top, odd-r).
  *
- * Estrategia de render:
- *   - Full render cuando la fracción de celdas sucias supera el 30%.
- *   - Dirty render para actualizaciones parciales — redibuja solo las celdas cambiadas.
- *   - Path2D cacheado por cellSize — reconstruido solo al cambiar el zoom.
+ * Estrategia de render (siempre completo, ver render()):
+ *   - Hexágonos chicos (radio ≤ RENDER.HEX_PIXEL_PATH_MAX_SIZE): path pixel —
+ *     mapa píxel→celda precalculado por geometría, color por celda y un único
+ *     putImageData. Sin antialiasing.
+ *   - Hexágonos grandes: path vectorial, un fill() por celda viva.
  *
  * Efecto de actividad (showActivityEffect):
  *   born  (0→1): colorBorn   durante ACTIVITY_COOLDOWN generaciones
@@ -76,6 +77,16 @@ class HexRenderer {
         this._dyingList = new Uint32Array(1024);
         this._coolingLen = 0;
         this._dyingLen = 0;
+
+        // Path pixel (hexágonos chicos): mapa píxel→celda, colores por celda y
+        // framebuffer. Se reconstruyen al cambiar canvas, radio o dimensiones.
+        this._pixMap = null;       // Int32Array(canvas px) — índice de celda; N = fondo
+        this._pixMapKey = '';
+        this._cellColor32 = null;  // Uint32Array(N + 1) — color por celda; [N] = fondo
+        this._imageData = null;
+        this._pix32 = null;        // Uint32Array sobre el buffer de _imageData
+        this._color32Cache = new Map();
+        this._colorLut = new Uint32Array(8);
 
         // Geometría cacheada
         this._hexPath = null;
@@ -286,6 +297,10 @@ class HexRenderer {
 
     _renderFull() {
         if (!this.ctx || !this._geom) return;
+        if (this._usePixelPath()) {
+            this._renderFullPixel();
+            return;
+        }
 
         const ctx = this.ctx;
         const {w, stepV, halfW} = this._geom;
@@ -314,6 +329,148 @@ class HexRenderer {
             if (this._gridDirty) this._buildGridOffscreen();
             if (this._gridOffscreen) ctx.drawImage(this._gridOffscreen, 0, 0);
         }
+    }
+
+    // ─── Path pixel (hexágonos chicos) ────────────────────────────────────
+
+    _usePixelPath() {
+        return this._geom.size <= AppConfig.RENDER.HEX_PIXEL_PATH_MAX_SIZE
+            && this.canvas.width * this.canvas.height <= AppConfig.RENDER.HEX_PIXEL_PATH_MAX_CANVAS_PIXELS;
+    }
+
+    /**
+     * Render completo por píxeles: color de cada celda (vivo/born/dying/fondo)
+     * en una pasada sobre el grid y luego cada píxel toma el color de su celda
+     * vía _pixMap. Costo O(celdas + píxeles), sin una llamada de canvas por
+     * celda; la grilla se blitea encima como en el path vectorial.
+     */
+    _renderFullPixel() {
+        this._ensurePixelMap();
+        const rows = this.gridManager.height;
+        const cols = this.gridManager.width;
+        const grid = this.gridManager.grid;
+        const colors = this._cellColor32;
+        const dead32 = this._cssToU32(this.colorDead);
+        const alive32 = this._cssToU32(this.colorAlive);
+        const act = this.showActivityEffect;
+        const born32 = act ? this._cssToU32(this.colorBorn) : alive32;
+        const dying32 = act ? this._cssToU32(this.colorDying) : dead32;
+        const cooldown = this._activityCooldown;
+        const ages = this._activityAges;
+        const dAges = this._dyingAges;
+
+        // 1. Color por celda (índice plano c * rows + r); colors[N] = fondo.
+        //    Sin ramas: LUT indexada por vivo | born<<1 | dying<<2 (las celdas
+        //    vivas/muertas al azar hacían impredecibles las ramas: 4.9 → 3.2 ms).
+        const lut = this._colorLut;
+        for (let k = 0; k < 8; k++) {
+            lut[k] = (k & 1)
+                ? (act && (k & 2) ? born32 : alive32)
+                : (act && (k & 4) ? dying32 : dead32);
+        }
+        for (let c = 0; c < cols; c++) {
+            const col = grid[c];
+            const base = c * rows;
+            for (let r = 0; r < rows; r++) {
+                const i = base + r;
+                colors[i] = lut[col[r] | ((ages[i] < cooldown) << 1) | ((dAges[i] < cooldown) << 2)];
+            }
+        }
+        colors[cols * rows] = dead32;
+
+        // 2. Píxeles
+        const map = this._pixMap;
+        const pix = this._pix32;
+        for (let p = 0, n = map.length; p < n; p++) pix[p] = colors[map[p]];
+        this.ctx.putImageData(this._imageData, 0, 0);
+
+        // 3. Grilla — blit del offscreen
+        if (this.showGrid) {
+            if (this._gridDirty) this._buildGridOffscreen();
+            if (this._gridOffscreen) this.ctx.drawImage(this._gridOffscreen, 0, 0);
+        }
+    }
+
+    /**
+     * Construye (si cambió la geometría) el mapa píxel→celda: cada píxel apunta
+     * a la celda cuyo hexágono contiene su centro (x+0.5, y+0.5), o a N (fondo)
+     * si no cae en ninguno (márgenes del canvas). Es la teselación exacta de la
+     * malla odd-r: el ancho √3·size no es entero, así que no sirve una plantilla
+     * única por celda. O(píxeles × 4 candidatos), solo al cambiar canvas/zoom.
+     */
+    _ensurePixelMap() {
+        const W = this.canvas.width, H = this.canvas.height;
+        const cols = this.gridManager.width, rows = this.gridManager.height;
+        const {size, w, stepV, halfW} = this._geom;
+        const key = `${W}x${H}|${size}|${cols}x${rows}`;
+        if (key === this._pixMapKey) return;
+
+        const n = cols * rows;
+        const map = new Int32Array(W * H);
+        // Hexágono pointy-top de radio s centrado en (cx, cy) contiene (x, y) sii
+        //   |dx| ≤ halfW  y  |dx|/√3 + |dy| ≤ size  (con tolerancia para bordes)
+        const invSqrt3 = 1 / Math.sqrt(3);
+        const eps = 1e-9;
+        for (let y = 0; y < H; y++) {
+            const py = y + 0.5;
+            // Filas candidatas: la del centro más cercano y la siguiente hacia arriba
+            const r0 = Math.floor((py - size) / stepV);
+            const rowBase = y * W;
+            for (let x = 0; x < W; x++) {
+                const px = x + 0.5;
+                let cell = n;
+                for (let r = r0; r <= r0 + 1 && cell === n; r++) {
+                    if (r < 0 || r >= rows) continue;
+                    const cy = r * stepV + size;
+                    const ady = Math.abs(py - cy);
+                    if (ady > size + eps) continue;
+                    const x0 = (r & 1) ? w : halfW;               // centro de la col 0
+                    const c0 = Math.floor((px - x0) / w + 0.5);   // columna más cercana
+                    for (let c = c0 - 1; c <= c0 + 1; c++) {
+                        if (c < 0 || c >= cols) continue;
+                        const adx = Math.abs(px - (x0 + c * w));
+                        if (adx <= halfW + eps && adx * invSqrt3 + ady <= size + eps) {
+                            cell = c * rows + r;
+                            break;
+                        }
+                    }
+                }
+                map[rowBase + x] = cell;
+            }
+        }
+
+        this._pixMap = map;
+        this._pixMapKey = key;
+        this._cellColor32 = new Uint32Array(n + 1);
+        this._imageData = new ImageData(W, H);
+        this._pix32 = new Uint32Array(this._imageData.data.buffer);
+    }
+
+    /**
+     * Color CSS → uint32 RGBA little-endian (cacheado). Normaliza vía
+     * ctx.fillStyle, que devuelve '#rrggbb' o 'rgba(r, g, b, a)'.
+     * @param {string} css
+     * @returns {number}
+     */
+    _cssToU32(css) {
+        let v = this._color32Cache.get(css);
+        if (v !== undefined) return v;
+        this.ctx.fillStyle = css;
+        const norm = String(this.ctx.fillStyle);
+        let r = 0, g = 0, b = 0;
+        if (norm[0] === '#') {
+            r = parseInt(norm.slice(1, 3), 16);
+            g = parseInt(norm.slice(3, 5), 16);
+            b = parseInt(norm.slice(5, 7), 16);
+        } else {
+            const m = norm.match(/[\d.]+/g) || [];
+            r = +m[0] | 0;
+            g = +m[1] | 0;
+            b = +m[2] | 0;
+        }
+        v = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0;
+        this._color32Cache.set(css, v);
+        return v;
     }
 
     // ─── Helpers de color y dibujado ──────────────────────────────────────
@@ -554,6 +711,11 @@ class HexRenderer {
         this._inDying = null;
         this._coolingLen = 0;
         this._dyingLen = 0;
+        this._pixMap = null;
+        this._pixMapKey = '';
+        this._cellColor32 = null;
+        this._imageData = null;
+        this._pix32 = null;
         this.gridManager = null;
         this.ctx = null;
     }

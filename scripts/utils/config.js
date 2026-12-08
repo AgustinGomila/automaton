@@ -85,6 +85,22 @@ export const AppConfig = Object.freeze({
         PIXEL_PATH_MAX_CANVAS_PIXELS: 32_000_000,
 
         /**
+         * Radio de hexágono (px) máximo para que HexRenderer pinte por píxeles
+         * (mapa píxel→celda + 1 putImageData) en lugar de un path vectorial por
+         * celda. Con hexágonos chicos el costo por fill() domina: a radio 1 en
+         * pantalla completa el render vectorial medía ~19–26 ms. Sin antialiasing:
+         * bordes nítidos como el grid rectangular.
+         */
+        HEX_PIXEL_PATH_MAX_SIZE: 3,
+
+        /**
+         * Tope de píxeles del canvas hexagonal para el path pixel: el mapa
+         * píxel→celda (Int32) y el buffer RGBA ocupan 4 B/px cada uno.
+         * 8M px ≈ 64 MB entre ambos. Por encima se usa el path vectorial.
+         */
+        HEX_PIXEL_PATH_MAX_CANVAS_PIXELS: 8_000_000,
+
+        /**
          * Frames de cooldown del efecto de actividad.
          * Controla cuántos frames permanece visible el color born/dying.
          */
