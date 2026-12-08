@@ -264,8 +264,8 @@ class WasmRenderer {
 
     /**
      * Render diferencial vía WASM.
-     * Copia el Set de índices sucios al buffer WASM y llama fill_dirty.
-     * @param {Set<number>} dirtyCells
+     * Copia los índices sucios al buffer WASM (copia nativa) y llama fill_dirty.
+     * @param {Uint32Array} dirtyIndices — DirtySet.indices
      * @param {number}  dead32
      * @param {number}  alive32
      * @param {number}  born32
@@ -275,13 +275,9 @@ class WasmRenderer {
      * @param {boolean} [usePalette=false] — colorear con pal[state[i]] (syncState + setPalette)
      * @returns {{px, py, pw, ph}} — dirty rect en píxeles para putImageData
      */
-    fillDirty(dirtyCells, dead32, alive32, born32, dying32, showActivity, cooldown, usePalette = false) {
-        // Volcar Set → Uint32Array en memoria WASM
-        let i = 0;
-        for (const idx of dirtyCells) {
-            this._dirtyArr[i++] = idx;
-        }
-        const count = i;
+    fillDirty(dirtyIndices, dead32, alive32, born32, dying32, showActivity, cooldown, usePalette = false) {
+        this._dirtyArr.set(dirtyIndices);
+        const count = dirtyIndices.length;
 
         const bbox = this._instance.exports.fill_dirty(
             this.dirtyBase, count,

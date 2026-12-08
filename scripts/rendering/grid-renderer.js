@@ -1,4 +1,5 @@
 import {AppConfig} from '../utils/config.js';
+import {DirtySet} from '../utils/dirty-set.js';
 import {WasmRenderer} from './wasm-renderer.js';
 
 /**
@@ -72,8 +73,8 @@ class GridRenderer {
          */
         this._rcs = this._computeRenderCellSize();
 
-        // Dirty rendering
-        this._dirtyCells = new Set();
+        // Dirty rendering: índices planos de celdas a repintar (lista + flags, sin hashing)
+        this._dirtyCells = new DirtySet(this.config.gridWidth * this.config.gridHeight);
         this._fullDirtyPending = false;
 
         // Efecto de actividad: listas densas (typed arrays) de celdas enfriando
@@ -296,7 +297,7 @@ class GridRenderer {
         }
 
         this._initActivityBuffers();
-        this._dirtyCells.clear();
+        this._dirtyCells.reset(this.config.gridWidth * this.config.gridHeight);
         this._fullDirtyPending = false;
         this._subtleGridCache = null;  // Fuerza reconstrucción del overlay
 
@@ -827,7 +828,7 @@ class GridRenderer {
             }
             const usePalette = this._syncWasmPalette();
             const {px, py, pw, ph} = this._wasmR.fillDirty(
-                this._dirtyCells,
+                this._dirtyCells.indices,
                 this._dead32, this._alive32, this._born32, this._dying32,
                 this.config.showActivityEffect, this._activityCooldown, usePalette
             );
@@ -846,8 +847,10 @@ class GridRenderer {
         const cols = sp ? sp.cols : null;
         const pal32 = sp ? sp.pal32 : null;
         const gcols = this._getGridColumns ? this._getGridColumns() : null;
+        const dirty = this._dirtyCells.indices;
 
-        for (const index of this._dirtyCells) {
+        for (let k = 0; k < dirty.length; k++) {
+            const index = dirty[k];
             const x = (index / gridHeight) | 0;
             const y = index - x * gridHeight;
             let color32;
@@ -926,16 +929,20 @@ class GridRenderer {
         const gridHeight = this.config.gridHeight;
         const rcs = this._rcs;
 
+        const dirty = this._dirtyCells.indices;
+
         // ── Pasada 1: borrar todas las celdas sucias con colorDead ──────────
         this.ctx.fillStyle = this.colorDead;
-        for (const index of this._dirtyCells) {
+        for (let k = 0; k < dirty.length; k++) {
+            const index = dirty[k];
             const x = (index / gridHeight) | 0;
             const y = index % gridHeight;
             this.ctx.fillRect(x * rcs, y * rcs, rcs, rcs);
         }
 
         // ── Pasada 2: dibujar contenido de celda encima ─────────────────────
-        for (const index of this._dirtyCells) {
+        for (let k = 0; k < dirty.length; k++) {
+            const index = dirty[k];
             const x = (index / gridHeight) | 0;
             const y = index % gridHeight;
             this._renderCell(x, y);
