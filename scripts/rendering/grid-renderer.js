@@ -147,6 +147,13 @@ class GridRenderer {
         return this._dirtyCells.size;
     }
 
+    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
+    }
+
     /**
      * Edades de actividad + listas de celdas en enfriamiento.
      *
@@ -167,13 +174,6 @@ class GridRenderer {
         this._dyingList = new Uint32Array(1024);
         this._coolingLen = 0;
         this._dyingLen = 0;
-    }
-
-    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
-    static _growList(list) {
-        const grown = new Uint32Array(list.length * 2);
-        grown.set(list);
-        return grown;
     }
 
     // =========================================
@@ -558,16 +558,36 @@ class GridRenderer {
         } else {
             this._wasmR = new WasmRenderer(gridWidth, gridHeight, rcs);
         }
-        if (!this._wasmR.available) this._wasmR = null;
+        if (!this._wasmR.available) {
+            this._wasmR = null;
+            return;
+        }
+        // Framebuffer único: los paths JS escriben sobre el pixel buffer WASM,
+        // así cada frame puede elegir JS o WASM sin desincronizar la imagen.
+        this._pixelBuf = this._wasmR.pixelBuf32;
+        this._imageData = this._wasmR.imageData;
+        this._pixelBuf.fill(this._parseCssColor(this.colorDead));
     }
 
     /**
-     * True si el path WASM está activo para este frame.
-     * Se desactiva automáticamente cuando colorProvider está presente
-     * (Langton multi-color, WireWorld, RD2D) porque requieren callbacks JS.
+     * True si el path WASM está activo para este frame. Con colorProvider solo
+     * si viene con fuente de estado (paleta resuelta dentro de WASM); un
+     * provider sin ella requiere callbacks JS por celda.
      */
     _useWasm() {
-        return this._wasmR !== null && !this._colorProvider;
+        return this._wasmR !== null && (!this._colorProvider || this._stateSource !== null);
+    }
+
+    /**
+     * Sube estado y paleta del provider a la memoria WASM.
+     * @returns {boolean} true si el frame debe colorear por paleta
+     */
+    _syncWasmPalette() {
+        const sp = this._colorProvider ? this._resolveStatePalette() : null;
+        if (!sp) return false;
+        this._wasmR.syncState(sp.cols);
+        this._wasmR.setPalette(sp.pal32);
+        return true;
     }
 
     // =========================================
@@ -726,15 +746,16 @@ class GridRenderer {
             if (this.config.showActivityEffect) {
                 this._wasmR.syncActivity(this._activityAges, this._dyingAges);
             }
+            const usePalette = this._syncWasmPalette();
             this._wasmR.fillFull(
                 this._dead32, this._alive32, this._born32, this._dying32,
-                this.config.showActivityEffect, this._activityCooldown
+                this.config.showActivityEffect, this._activityCooldown, usePalette
             );
-            this.ctx.putImageData(this._wasmR.imageData, 0, 0);
+            this.ctx.putImageData(this._imageData, 0, 0);
             return;
         }
 
-        // ── Path JS (fallback: colorProvider activo o WASM no disponible) ───
+        // ── Path JS (fallback: colorProvider sin fuente de estado o WASM no disponible) ───
         const {gridWidth, gridHeight} = this.config;
         const dead32 = this._dead32;
 
@@ -797,22 +818,24 @@ class GridRenderer {
     _renderDirtyCellsPixel() {
         this._syncBaseColors32();
 
-        if (this._useWasm()) {
+        const total = this.config.gridWidth * this.config.gridHeight;
+        if (this._useWasm() && this._dirtyCells.size >= total * AppConfig.RENDER.WASM_DIRTY_MIN_FRACTION) {
             // ── Path WASM: dirty indices → WASM → pixels + dirty rect ─────────
             this._wasmR.syncGrid(this._getGridColumns());
             if (this.config.showActivityEffect) {
                 this._wasmR.syncActivity(this._activityAges, this._dyingAges);
             }
+            const usePalette = this._syncWasmPalette();
             const {px, py, pw, ph} = this._wasmR.fillDirty(
                 this._dirtyCells,
                 this._dead32, this._alive32, this._born32, this._dying32,
-                this.config.showActivityEffect, this._activityCooldown
+                this.config.showActivityEffect, this._activityCooldown, usePalette
             );
-            this.ctx.putImageData(this._wasmR.imageData, 0, 0, px, py, pw, ph);
+            this.ctx.putImageData(this._imageData, 0, 0, px, py, pw, ph);
             return;
         }
 
-        // ── Path JS con dirty bounding box (fallback) ────────────────────────
+        // ── Path JS con dirty bounding box (pocas celdas sucias o sin WASM) ──
         const gridHeight = this.config.gridHeight;
         const rcs = this._rcs;
 

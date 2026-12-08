@@ -57,6 +57,17 @@ export const AppConfig = Object.freeze({
         FULL_RENDER_THRESHOLD: 0.15,
 
         /**
+         * Fracción mínima de celdas sucias (0-1) para que el render dirty use
+         * WASM. fill_dirty exige sincronizar grid, actividad y estado completos
+         * (copias O(N)); con pocas celdas sucias no se amortizan y el path JS,
+         * que escribe el mismo framebuffer, es más rápido. Cruce medido en
+         * 1600×850: ~3.7% con celdas dispersas (sopa de Conway), >7% con celdas
+         * agrupadas (RD-2D, mejor localidad para JS); cerca del cruce la
+         * diferencia es ~0.3 ms, lejos WASM gana por varios ms.
+         */
+        WASM_DIRTY_MIN_FRACTION: 0.05,
+
+        /**
          * cellSize máximo para usar el path ImageData/WASM (putImageData,
          * 1 transferencia/frame). Cubre todo el rango de zoom: el kernel pinta
          * bloques sólidos de cellSize×cellSize sin borde, igual a cualquier zoom.
