@@ -113,6 +113,15 @@ export const AppConfig = Object.freeze({
          */
         TARGET_FRAME_MS: 16,
 
+        /**
+         * Presupuesto de frame (ms) para el batch de pasos de los modos
+         * especiales, que corren en el hilo principal: pasos + render deben
+         * entrar acá para sostener ~60fps. Menor que TARGET_FRAME_MS porque sin
+         * worker no hay paralelismo, y se deja margen para composición y GC
+         * dentro del vsync de ~16.7 ms.
+         */
+        MAIN_THREAD_FRAME_MS: 12,
+
         /** Tope de pasos/frame del N adaptativo (evita batches enormes en grids chicos). */
         MAX_ADAPTIVE_STEPS: 64,
 

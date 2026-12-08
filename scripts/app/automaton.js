@@ -89,6 +89,9 @@ class CellularAutomaton {
         // N adaptativo (float, suavizado): pasos/frame elegidos para ~60fps en la
         // banda de máxima velocidad. Arranca conservador y sube al medir el costo.
         this._adaptiveN = 1;
+        // Costo (EMA) de stats + render del batch de modos especiales: lo que
+        // se descuenta del presupuesto de frame antes de decidir cuántos pasos.
+        this._specialRenderMs = 0;
 
         // === WORKERS ===
         this._workerManager = new GridWorkerManager({
@@ -653,7 +656,10 @@ class CellularAutomaton {
         return this.specialMode.name;
     }
 
-    _debugTiming(mode, t0, tStep, tRender) {
+    /**
+     * @param {number} [nPerFrame] — pasos de este frame (default: N del worker)
+     */
+    _debugTiming(mode, t0, tStep, tRender, nPerFrame = this._workerN) {
         const stepMs = tStep - t0;
         const renderMs = tRender - tStep;
         const totalMs = tRender - t0;
@@ -669,7 +675,7 @@ class CellularAutomaton {
                 // round-trip (N generaciones), así que fps y jitter delatan la
                 // traba percibida aunque gen/s sea alto.
                 fps: 0, frameMs: 0, frameJitterMs: 0, frameMaxMs: 0,
-                nPerFrame: this._workerN,
+                nPerFrame,
                 _frameCount: 0, _lastFrameTs: tRender, _frameMaxAccum: 0
             };
         } else {
@@ -685,7 +691,7 @@ class CellularAutomaton {
                 alpha * Math.abs(frameMs - this._perf.frameMs) + (1 - alpha) * this._perf.frameJitterMs;
             this._perf._frameCount++;
             if (frameMs > this._perf._frameMaxAccum) this._perf._frameMaxAccum = frameMs;
-            this._perf.nPerFrame = this._workerN;
+            this._perf.nPerFrame = nPerFrame;
         }
 
         if (tRender - this._perf.lastSecond >= 1000) {
@@ -722,20 +728,34 @@ class CellularAutomaton {
             // así que las marcas se acumulan y el render final las pinta todas.
             // Stats una sola vez por frame (como la ruta worker): un recuento de
             // población por paso dominaba el costo de Langton/Wolfram/UW.
-            let stepT0 = 0, stepT1 = 0, lastDesc = null;
+            //
+            // Tope por tiempo en la banda de máxima velocidad: sin worker, pasos
+            // y render comparten el frame, así que N fijo en grids grandes daba
+            // frames de cientos de ms (reproducción entrecortada). Cada nivel usa
+            // min(N_nivel, lo que entra en MAIN_THREAD_FRAME_MS − render): en grids
+            // chicos 7-10 conservan su N; en grandes convergen hacia ~60fps.
+            const budgeted = stepsPerFrame > 1 && this._isMaxSpeed();
+            const stepBudget = AppConfig.WORKER.MAIN_THREAD_FRAME_MS - this._specialRenderMs;
+            const tBatch = performance.now();
+            let tSteps = tBatch, steps = 0, lastDesc = null;
             for (let i = 0; i < stepsPerFrame; i++) {
                 if (!this.isRunning) break;
                 if (this.checkLimits()) break;
-                stepT0 = performance.now();
                 const desc = this._advanceEngineMode(true);
-                stepT1 = performance.now();
                 if (!desc) break;
                 lastDesc = desc;
+                steps++;
+                tSteps = performance.now();
+                // Cortar si un paso más (al costo medio del batch) no entra.
+                if (budgeted && (tSteps - tBatch) * (steps + 1) / steps > stepBudget) break;
             }
             if (lastDesc) {
                 this.updateStats(lastDesc.population);
                 this.render();
-                this._debugTiming(lastDesc.label, stepT0, stepT1, performance.now());
+                const tEnd = performance.now();
+                const alpha = AppConfig.WORKER.ADAPTIVE_ALPHA;
+                this._specialRenderMs = alpha * (tEnd - tSteps) + (1 - alpha) * this._specialRenderMs;
+                this._debugTiming(lastDesc.label, tBatch, tSteps, tEnd, steps);
             }
             return;
         }
