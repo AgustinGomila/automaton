@@ -157,7 +157,8 @@ class HexRenderer {
         const grid = this.gridManager.grid;
 
         // Si más del 20% del grid cambió, el tracking de actividad es costoso
-        // y visualmente poco significativo — saltearlo este frame.
+        // (~18 ms/paso en 1600×850) y visualmente poco significativo: el efecto
+        // se pausa este frame y las celdas que enfriaban vuelven a su color base.
         if (changedCells.length > total * 0.2) {
             this._dropActivityLists();
             return;
@@ -232,10 +233,24 @@ class HexRenderer {
         this._dyingLen = w;
     }
 
-    /** Vacía las listas de actividad en O(lista) (sin tocar las edades). */
+    /**
+     * Vacía las listas de actividad en O(lista) devolviendo sus celdas a la
+     * edad `cooldown` (sin efecto). Vaciarlas sin restaurar las edades dejaba
+     * esas celdas con edad < cooldown que ya nunca avanzaba: color born/dying
+     * fijo hasta que la celda volviera a cambiar.
+     */
     _dropActivityLists() {
-        for (let i = 0; i < this._coolingLen; i++) this._inCooling[this._coolingList[i]] = 0;
-        for (let i = 0; i < this._dyingLen; i++) this._inDying[this._dyingList[i]] = 0;
+        const cooldown = this._activityCooldown;
+        for (let i = 0; i < this._coolingLen; i++) {
+            const idx = this._coolingList[i];
+            this._activityAges[idx] = cooldown;
+            this._inCooling[idx] = 0;
+        }
+        for (let i = 0; i < this._dyingLen; i++) {
+            const idx = this._dyingList[i];
+            this._dyingAges[idx] = cooldown;
+            this._inDying[idx] = 0;
+        }
         this._coolingLen = 0;
         this._dyingLen = 0;
     }

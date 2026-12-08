@@ -373,7 +373,17 @@ class TriangleRenderer {
 
         // Si más del 20% del grid cambió, el tracking de actividad es costoso
         // (sets O(N)) y visualmente poco significativo — saltearlo este frame.
+        // Las celdas que enfriaban vuelven a su edad base y se repintan: vaciar
+        // los Set sin restaurarlas dejaba su color born/dying fijo.
         if (changedCells.length > total * 0.2) {
+            for (const idx of this._coolingCells) {
+                this._activityAges[idx] = cooldown;
+                this._dirtyCells.add((((idx / rows) | 0) << 16) | (idx % rows));
+            }
+            for (const idx of this._dyingCells) {
+                this._dyingAges[idx] = cooldown;
+                this._dirtyCells.add((((idx / rows) | 0) << 16) | (idx % rows));
+            }
             this._coolingCells.clear();
             this._dyingCells.clear();
             return;
