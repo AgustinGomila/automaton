@@ -76,9 +76,8 @@ class GridRenderer {
         this._dirtyCells = new Set();
         this._fullDirtyPending = false;
 
-        // Efecto de actividad
-        this._coolingCells = new Set();
-        this._dyingCells = new Set();
+        // Efecto de actividad: listas densas (typed arrays) de celdas enfriando
+        // tras nacer/morir + flag de pertenencia por celda. Ver _initActivityBuffers.
         this._activityCooldown = AppConfig.RENDER.ACTIVITY_COOLDOWN;
         this._initActivityBuffers();
 
@@ -145,10 +144,33 @@ class GridRenderer {
         return this._dirtyCells.size;
     }
 
+    /**
+     * Edades de actividad + listas de celdas en enfriamiento.
+     *
+     * Invariante: una celda enfría (nacimiento) sii _activityAges[i] < cooldown;
+     * ídem muerte con _dyingAges. Las listas (_coolingList/_dyingList) contienen
+     * esas celdas SIN duplicados (flags _inCooling/_inDying) y pueden arrastrar
+     * entradas obsoletas — celdas que cambiaron de estado antes de expirar —, que
+     * se descartan en el próximo barrido al ver su edad ≥ cooldown. Reemplaza dos
+     * Set: sin hashing ni allocations por celda cambiada en el hot-path.
+     */
     _initActivityBuffers() {
         const total = this.config.gridWidth * this.config.gridHeight;
         this._activityAges = new Uint8Array(total).fill(this._activityCooldown);
         this._dyingAges = new Uint8Array(total).fill(this._activityCooldown);
+        this._inCooling = new Uint8Array(total);
+        this._inDying = new Uint8Array(total);
+        this._coolingList = new Uint32Array(1024);
+        this._dyingList = new Uint32Array(1024);
+        this._coolingLen = 0;
+        this._dyingLen = 0;
+    }
+
+    /** Duplica la capacidad de una lista de actividad conservando su contenido. */
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
     }
 
     // =========================================
@@ -272,8 +294,6 @@ class GridRenderer {
 
         this._initActivityBuffers();
         this._dirtyCells.clear();
-        this._coolingCells.clear();
-        this._dyingCells.clear();
         this._fullDirtyPending = false;
         this._subtleGridCache = null;  // Fuerza reconstrucción del overlay
 
@@ -301,46 +321,84 @@ class GridRenderer {
         const cooldown = this._activityCooldown;
         const gridHeight = this.config.gridHeight;
         const count = changedCount !== undefined ? changedCount : changedBuffer.length;
+        const ages = this._activityAges;
+        const dAges = this._dyingAges;
+        const inCooling = this._inCooling;
+        const inDying = this._inDying;
+        // Lectura directa de columnas: evita getCell() → core → gridManager por celda.
+        const cols = this._getGridColumns ? this._getGridColumns() : null;
+        let cooling = this._coolingList, coolingLen = this._coolingLen;
+        let dying = this._dyingList, dyingLen = this._dyingLen;
 
         for (let i = 0; i < count; i++) {
             const index = changedBuffer[i];
             const x = (index / gridHeight) | 0;
-            const y = index % gridHeight;
-            if (this._getCell(x, y)) {
-                this._activityAges[index] = 0;
-                this._coolingCells.add(index);
-                this._dyingAges[index] = cooldown;
-                this._dyingCells.delete(index);
+            const y = index - x * gridHeight;
+            if (cols ? cols[x][y] : this._getCell(x, y)) {
+                ages[index] = 0;
+                dAges[index] = cooldown;   // su entrada en _dyingList queda obsoleta
+                if (!inCooling[index]) {
+                    if (coolingLen === cooling.length) cooling = this._coolingList = GridRenderer._growList(cooling);
+                    cooling[coolingLen++] = index;
+                    inCooling[index] = 1;
+                }
             } else {
-                this._dyingAges[index] = 0;
-                this._dyingCells.add(index);
-                this._activityAges[index] = cooldown;
-                this._coolingCells.delete(index);
+                dAges[index] = 0;
+                ages[index] = cooldown;    // su entrada en _coolingList queda obsoleta
+                if (!inDying[index]) {
+                    if (dyingLen === dying.length) dying = this._dyingList = GridRenderer._growList(dying);
+                    dying[dyingLen++] = index;
+                    inDying[index] = 1;
+                }
             }
         }
 
-        // Avanzar cooldown de nacimientos
-        for (const index of this._coolingCells) {
-            this._activityAges[index]++;
-            if (this._activityAges[index] >= cooldown) {
-                this._coolingCells.delete(index);
-                if (!this._fullDirtyPending) this._dirtyCells.add(index);
+        const dirty = this._fullDirtyPending ? null : this._dirtyCells;
+
+        // Avanzar cooldown de nacimientos (compactando la lista in-place)
+        let w = 0;
+        for (let r = 0; r < coolingLen; r++) {
+            const index = cooling[r];
+            const age = ages[index];
+            if (age >= cooldown) {         // obsoleta: murió antes de expirar
+                inCooling[index] = 0;
+                continue;
             }
+            ages[index] = age + 1;
+            if (age + 1 >= cooldown) {     // expiró: repintar con el color base
+                inCooling[index] = 0;
+                if (dirty) dirty.add(index);
+                continue;
+            }
+            cooling[w++] = index;
         }
+        this._coolingLen = w;
 
         // Avanzar cooldown de muertes
-        for (const index of this._dyingCells) {
-            this._dyingAges[index]++;
-            if (this._dyingAges[index] >= cooldown) {
-                this._dyingCells.delete(index);
-                if (!this._fullDirtyPending) this._dirtyCells.add(index);
+        w = 0;
+        for (let r = 0; r < dyingLen; r++) {
+            const index = dying[r];
+            const age = dAges[index];
+            if (age >= cooldown) {         // obsoleta: renació antes de expirar
+                inDying[index] = 0;
+                continue;
             }
+            dAges[index] = age + 1;
+            if (age + 1 >= cooldown) {
+                inDying[index] = 0;
+                if (dirty) dirty.add(index);
+                continue;
+            }
+            dying[w++] = index;
         }
+        this._dyingLen = w;
     }
 
     resetActivity() {
-        this._coolingCells.clear();
-        this._dyingCells.clear();
+        this._coolingLen = 0;
+        this._dyingLen = 0;
+        this._inCooling.fill(0);
+        this._inDying.fill(0);
         this._activityAges.fill(this._activityCooldown);
         this._dyingAges.fill(this._activityCooldown);
         this.markAllDirty();
@@ -385,11 +443,15 @@ class GridRenderer {
     destroy() {
         this._destroyGridOverlay();
         this._dirtyCells.clear();
-        this._coolingCells.clear();
-        this._dyingCells.clear();
         this._subtleGridCache = null;
         this._activityAges = null;
         this._dyingAges = null;
+        this._inCooling = null;
+        this._inDying = null;
+        this._coolingList = null;
+        this._dyingList = null;
+        this._coolingLen = 0;
+        this._dyingLen = 0;
         this._fullDirtyPending = false;
         this.ctx = null;
         this.canvas = null;
