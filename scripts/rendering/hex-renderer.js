@@ -297,50 +297,16 @@ class HexRenderer {
         ctx.fillStyle = this.colorDead;
         ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-        // 2. Celdas agrupadas por color: un Path2D por color (vivas, recién
-        //    nacidas, moribundas) y un fill() por path. Antes era beginPath +
-        //    fill + cambio de fillStyle por celda: cientos de miles de fills por
-        //    frame en pantalla completa (render ~19–26 ms vs. step ~2.4 ms).
-        //    Los hexágonos no se solapan, así que el orden de pintado no importa.
-        const act = this.showActivityEffect;
-        const cooldown = this._activityCooldown;
-        const ages = this._activityAges;
-        const dAges = this._dyingAges;
-        const vx = this._vx, vy = this._vy;
-        const size = this._geom.size;
-        const pAlive = new Path2D();
-        const pBorn = act ? new Path2D() : null;
-        const pDying = act ? new Path2D() : null;
-
+        // 2. Celdas — solo fill, sin stroke individual
         for (let c = 0; c < cols; c++) {
             const col = grid[c];
-            const base = c * rows;
-            const x0 = c * w + halfW;
             for (let r = 0; r < rows; r++) {
-                let p;
-                if (col[r]) p = act && ages[base + r] < cooldown ? pBorn : pAlive;
-                else if (act && dAges[base + r] < cooldown) p = pDying;
-                else continue;
-
-                const cx = (r & 1) ? x0 + halfW : x0;
-                const cy = r * stepV + size;
-                p.moveTo(cx + vx[0], cy + vy[0]);
-                p.lineTo(cx + vx[1], cy + vy[1]);
-                p.lineTo(cx + vx[2], cy + vy[2]);
-                p.lineTo(cx + vx[3], cy + vy[3]);
-                p.lineTo(cx + vx[4], cy + vy[4]);
-                p.lineTo(cx + vx[5], cy + vy[5]);
-                p.closePath();
+                const color = this._cellColor(c, r, col[r]);
+                if (color) {
+                    ctx.fillStyle = color;
+                    this._fillCell(ctx, c, r, w, stepV, halfW);
+                }
             }
-        }
-
-        ctx.fillStyle = this.colorAlive;
-        ctx.fill(pAlive);
-        if (act) {
-            ctx.fillStyle = this.colorBorn;
-            ctx.fill(pBorn);
-            ctx.fillStyle = this.colorDying;
-            ctx.fill(pDying);
         }
 
         // 3. Grilla — blit del offscreen, O(1) por frame
@@ -348,6 +314,45 @@ class HexRenderer {
             if (this._gridDirty) this._buildGridOffscreen();
             if (this._gridOffscreen) ctx.drawImage(this._gridOffscreen, 0, 0);
         }
+    }
+
+    // ─── Helpers de color y dibujado ──────────────────────────────────────
+
+    /**
+     * Color de relleno según estado de actividad.
+     * Retorna null para celdas muertas sin efecto dying activo.
+     */
+    _cellColor(c, r, alive) {
+        if (!this.showActivityEffect) {
+            return alive ? this.colorAlive : null;
+        }
+        const idx = c * this.gridManager.height + r;
+        const cooldown = this._activityCooldown;
+        if (alive) {
+            return this._activityAges[idx] < cooldown ? this.colorBorn : this.colorAlive;
+        }
+        return this._dyingAges[idx] < cooldown ? this.colorDying : null;
+    }
+
+    /**
+     * Fill sin stroke — usado en _renderFull.
+     * Evita save/translate/restore: coordenadas absolutas via _vx/_vy.
+     */
+    _fillCell(ctx, c, r, w, stepV, halfW) {
+        const offset = (r & 1) ? halfW : 0;
+        const cx = c * w + offset + halfW;
+        const cy = r * stepV + this._geom.size;
+        const vx = this._vx, vy = this._vy;
+
+        ctx.beginPath();
+        ctx.moveTo(cx + vx[0], cy + vy[0]);
+        ctx.lineTo(cx + vx[1], cy + vy[1]);
+        ctx.lineTo(cx + vx[2], cy + vy[2]);
+        ctx.lineTo(cx + vx[3], cy + vy[3]);
+        ctx.lineTo(cx + vx[4], cy + vy[4]);
+        ctx.lineTo(cx + vx[5], cy + vy[5]);
+        ctx.closePath();
+        ctx.fill();
     }
 
     // ─── Offscreen canvas de grilla ───────────────────────────────────────
