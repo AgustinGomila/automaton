@@ -924,8 +924,7 @@
     }
 
     /**
-     * Triangular (ETA): paso síncrono — en la app los grids ≥ TRIANGLE_THRESHOLD
-     * lo delegan al worker — como _describeTriangleStep().
+     * Triangular (ETA): paso en el hilo principal, como _describeTriangleStep().
      *
      * Render: igual que SpecialEngineManager, TriangleWebGL2Renderer sobre un
      * canvas que ya tiene contexto 2D (#canvas lo recibe de GridRenderer al
@@ -958,7 +957,6 @@
                     render: () => renderer.render(),
                 };
                 const engine = new TriangleEngine(ctx);
-                engine.useWorker = false;
                 engine.activate({rule, wrap: true});
                 renderer.setGridManager(engine.gridManager);
                 // = randomizeActiveEngine() de Triangle (un grid vacío no evoluciona)

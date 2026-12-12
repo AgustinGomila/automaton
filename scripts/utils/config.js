@@ -122,7 +122,6 @@ export const AppConfig = Object.freeze({
          * Por debajo de este valor el step corre en el hilo principal.
          */
         THRESHOLD: 600,
-        TRIANGLE_THRESHOLD: 100,
 
         /**
          * Intervalo (ms) de AnimationLoop que marca la banda de "máxima

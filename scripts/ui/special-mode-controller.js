@@ -251,13 +251,6 @@ class SpecialModeController {
                     this.automaton.triangleEngine.destroboscope = checked;
                     // Notificar al renderer (desactiva actividad celular bajo destroboscope)
                     this.automaton.renderer?.setConfig('destroboscope', checked);
-                    // Re-sincronizar el worker para que reciba el flag actualizado
-                    this.automaton.triangleEngine._workerManager?.sync(
-                        this.automaton.triangleEngine.gridManager,
-                        this.automaton.triangleEngine.ruleNumber,
-                        this.automaton.triangleEngine.wrapEdges,
-                        checked
-                    );
                     this._ui.updateTwinRuleInfo();
                 }
             });

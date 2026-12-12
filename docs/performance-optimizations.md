@@ -452,6 +452,15 @@ dejaba 164k–506k celdas desactualizadas en 8 pasos). Poblaciones del benchmark
 | frame    | 47.6 ms | **16.7 ms** |
 | fps      | 22      | **60**      |
 
+#### Triangle — worker eliminado
+
+`TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,
+`_onWorkerResult`) detrás de `useWorker`, que nunca se activaba: Triangle siempre corrió
+en el hilo principal. Con el paso a ~6 ms a pantalla completa, activarlo sumaría por
+resultado la copia del grid completo a columnas, un resync y un recuento de población,
+sin ganancia esperable — el mismo caso que el worker de Hex. Eliminados ambos archivos,
+el código del worker en el motor, `WORKER.TRIANGLE_THRESHOLD` y el `step()` asíncrono.
+
 ---
 
 ## Evaluadas y descartadas
@@ -499,14 +508,5 @@ lo resolvió el path pixel.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — worker sin uso.** `useWorker` nunca se activa: `TriangleWorkerManager`,
-  `triangle-worker.js` y `_onWorkerResult` no se ejecutan. Decidir entre activarlo (y
-  medir el costo de copiar el grid completo por resultado) o eliminarlo, como se hizo con
-  el de Hex. (`TriangleRenderer` con sus `Set` queda solo como fallback sin WebGL2.)
-- **Triangle — render a pantalla completa.** ~8 ms con 2.1M triángulos: `_fillInstances`
+- **Triangle — render a pantalla completa.** ~4–8 ms con 2.1M triángulos: `_fillInstances`
   recorre todo el grid en JS cada frame. Medir antes de optimizar.
-- **Tier 3 (menor)** — `triangle-engine._stepSync`: reemplazar `% w`/`% h` por ternarios
-  en el path wrap (el patrón ya probado en `generations-engine`). Prioridad baja: en la app
-  real el path síncrono de Triangle solo corre por debajo del umbral de worker
-  (`TRIANGLE_THRESHOLD = 100`), es decir grids pequeños donde el trabajo total ya es mínimo;
-  para grids grandes el cómputo lo hace `triangle-worker.js`. Medir antes de aplicar.

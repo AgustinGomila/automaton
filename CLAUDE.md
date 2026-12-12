@@ -46,7 +46,8 @@ calientes recorren por columna.
   pipelineado con N pasos/frame adaptativo.
 - *Modos especiales*: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor
   (`generation`, `population`, `changedCells`, `continued`…). Corren en el hilo principal en lotes con tope de tiempo
-  (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Solo Triangle tiene worker propio.
+  (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Ninguno tiene worker propio (los de Hex y Triangle se
+  eliminaron: el paso en el hilo principal medía menos que el costo de copiar el grid por resultado).
 
 **Motores especiales** (`core/engines/*`): `special-engine-manager.js` los carga con `import()` dinámico al
 activarlos y gestiona su ciclo de vida. Dos familias:
@@ -69,8 +70,9 @@ con el porqué de cada valor.
 
 ## Convenciones
 
-- **Workers:** `automaton-worker.js` y `triangle-worker.js` son scripts clásicos (sin `import`). Sus rutas en
-  `GridWorkerManager`/`TriangleWorkerManager` son relativas al documento HTML, no al módulo.
+- **Worker:** `automaton-worker.js` es un script clásico (sin `import`); copia a mano funciones del core (p. ej. el
+  conteo de vecinos de `neighborhood-calculator.js`), mantenerlas sincronizadas. Su ruta en `GridWorkerManager` es
+  relativa al documento HTML, no al módulo.
 - **i18n:** todo texto de UI se agrega en ambos diccionarios de `ui/i18n.js` (es y en); en `index.html` se referencia
   con `data-i18n`.
 - **Documentación bilingüe:** `README.md` (es) y `README_en.md` (en) se mantienen en espejo — controles, atajos,

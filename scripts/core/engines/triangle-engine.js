@@ -1,11 +1,8 @@
-import {AppConfig} from '../../utils/config.js';
-import {eventBus, Events} from '../../infrastructure/event-bus.js';
 import {TriangleGridManager} from '../triangle-grid-manager.js';
-import {TriangleWorkerManager} from '../../infrastructure/workers/triangle-worker-manager.js';
 
 /**
  * TriangleEngine - Motor de Autómatas Triangulares Elementales (ETA)
- * Versión con soporte de Web Worker para rendimiento
+ * El paso corre en el hilo principal (_stepSync), en el batch de modos especiales.
  *
  * Basado en la investigación de Paul Cousin:
  * "Triangular Automata: The 256 Elementary Cellular Automata of the 2D Plane" (2024)
@@ -34,11 +31,6 @@ class TriangleEngine {
 
         this.initialized = false;
 
-        // Worker: gestionado por TriangleWorkerManager (composición)
-        this._workerManager = null;
-        this.useWorker = false;
-        this.workerThreshold = AppConfig.WORKER.TRIANGLE_THRESHOLD;
-        this._pendingStep = false;
     }
 
     activate(options = {}) {
@@ -67,32 +59,6 @@ class TriangleEngine {
         this._buildRuleTable();
         this._buildTwinRuleTable();
         this.generation = 0;
-
-        // Crear/sincronizar el worker manager si corresponde
-        const shouldUseWorker = this.useWorker &&
-            (this.gridManager.width * this.gridManager.height >= this.workerThreshold * this.workerThreshold);
-
-        if (shouldUseWorker) {
-            if (!this._workerManager) {
-                this._workerManager = new TriangleWorkerManager({
-                    workerPath: 'scripts/infrastructure/workers/triangle-worker.js',
-                    onResult: (raw) => this._onWorkerResult(raw),
-                    onReady: () => console.debug('🔺 TriangleWorkerManager: listo'),
-                    onError: () => {
-                        console.warn('🔺 TriangleWorkerManager: error — usando modo síncrono');
-                        this.useWorker = false;
-                        this._workerManager?.destroy();
-                        this._workerManager = null;
-                    }
-                });
-                this._workerManager.init();
-            }
-            this._workerManager.sync(this.gridManager, this.ruleNumber, this.wrapEdges);
-        } else if (this._workerManager) {
-            // Ya no supera el umbral: liberar worker
-            this._workerManager.destroy();
-            this._workerManager = null;
-        }
 
         return this;
     }
@@ -171,109 +137,19 @@ class TriangleEngine {
             this.automaton.renderer.resize(rectWidth);
         }
 
-        // Sincronizar worker con nuevas dimensiones
-        if (this._workerManager?.isReady) {
-            this._workerManager.sync(this.gridManager, this.ruleNumber, this.wrapEdges);
-        }
-
         // Sincronizar con grid principal
         this._syncToAutomaton();
     }
 
-    // ========== WORKER RESULT HANDLER ==========
-
-    /**
-     * Callback invocado por TriangleWorkerManager cuando el worker completa un paso.
-     * Deserializa los buffers, sincroniza el grid y dispara el render.
-     *
-     * @param {Object} raw
-     * @param {Object}      raw.result               - {generation, hasChanges, changedCount}
-     * @param {ArrayBuffer} raw.gridBuffer            - Grid plano serializado (Transferable)
-     * @param {ArrayBuffer} raw.changedCellsBuffer    - Pares [q,r] de celdas modificadas
-     */
-    _onWorkerResult({result, gridBuffer, changedCellsBuffer}) {
-        if (!this.isActive) return;
-
-        // Deserializar grid
-        if (gridBuffer) {
-            const flatGrid = new Uint8Array(gridBuffer);
-            const width = this.gridManager.width;
-            const height = this.gridManager.height;
-
-            for (let q = 0; q < width; q++) {
-                const col = this.gridManager.grid[q];
-                const offset = q * height;
-                for (let r = 0; r < height; r++) {
-                    col[r] = flatGrid[offset + r];
-                }
-            }
-        }
-
-        // Deserializar celdas modificadas — empaquetadas (q << 16) | r, el mismo
-        // formato que _stepSync (renderers, _describeTriangleStep y sync lo esperan)
-        let n = 0;
-        if (changedCellsBuffer && result.changedCount > 0) {
-            const arr = new Int32Array(changedCellsBuffer);
-            const buf = this._ensureChangedBuf(this.gridManager.width, this.gridManager.height);
-            for (let i = 0; i < result.changedCount; i++) {
-                buf[n++] = (arr[i * 2] << 16) | arr[i * 2 + 1];
-            }
-        }
-        this._changedCells = this._changedBuf.subarray(0, n);
-
-        this.generation = result.generation;
-        this._syncToAutomaton();
-
-        if (this.automaton) {
-            this.automaton.renderer.updateActivityAges(this._changedCells);
-            this.automaton.render();
-
-            const population = this.gridManager?.countPopulation() ?? 0;
-            const totalCells = this.gridManager.width * this.gridManager.height;
-            const density = (population / totalCells * 100).toFixed(1);
-            eventBus.emit(Events.STATS_UPDATED, {generation: this.generation, population, density});
-        }
-
-        // Si hubo un paso pendiente mientras el worker estaba ocupado, ejecutarlo ahora
-        if (this._pendingStep) {
-            this._pendingStep = false;
-            this.step();
-        }
-    }
-
-    async step() {
+    step() {
         if (!this.isActive || !this.gridManager) return false;
-
-        // Si el worker está procesando, encolar un paso pendiente
-        if (this._workerManager?.isProcessing) {
-            this._pendingStep = true;
-            return true;
-        }
 
         if (!this.initialized) {
             this._initializeFromAutomaton();
             this.initialized = true;
-
-            // Warm-up del worker antes del primer paso offloaded
-            if (this._workerManager) {
-                const warmedUp = await this._workerManager.warmup();
-                if (!warmedUp) {
-                    console.warn('🔺 TriangleWorkerManager: warm-up fallido — modo síncrono');
-                    this._workerManager.destroy();
-                    this._workerManager = null;
-                    this.useWorker = false;
-                }
-            }
-
             return true;
         }
 
-        // Intentar offload al worker
-        if (this._workerManager?.step()) {
-            return true;
-        }
-
-        // Fallback: cálculo síncrono en el hilo principal
         return this._stepSync();
     }
 
@@ -504,9 +380,7 @@ class TriangleEngine {
             generation: this.generation,
             rule: this.ruleNumber,
             destroboscope: this.destroboscope,
-            population: this.gridManager?.countPopulation() ?? 0,
-            useWorker: this.useWorker,
-            workerReady: this._workerManager?.isReady ?? false
+            population: this.gridManager?.countPopulation() ?? 0
         };
     }
 
@@ -520,10 +394,6 @@ class TriangleEngine {
 
         if (clearGrid && this.gridManager) {
             this.gridManager.clear();
-        }
-
-        if (this._workerManager?.isReady) {
-            this._workerManager.sync(this.gridManager, this.ruleNumber, this.wrapEdges);
         }
 
         console.debug('🔺 Triangle Engine reset');
@@ -542,18 +412,10 @@ class TriangleEngine {
         this._changedCells = this._changedBuf.subarray(0, 0);
         this.initialized = false;
 
-        if (this._workerManager?.isReady) {
-            this._workerManager.sync(this.gridManager, this.ruleNumber, this.wrapEdges);
-        }
-
         console.debug('🔺 TriangleEngine: Grid limpiado');
     }
 
     deactivate() {
-        this._workerManager?.destroy();
-        this._workerManager = null;
-        this._pendingStep = false;
-
         this.isActive = false;
         this.gridManager = null;
         this._newGrid = null;

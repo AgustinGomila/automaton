@@ -70,7 +70,7 @@ completa del grid e internacionalización ES/EN.
 - **Vecindades de radio > 1**: Moore de cualquier radio cuenta vecinos con una suma de caja deslizante, O(N) sin
   importar el radio; Von Neumann y las vecindades custom suman columnas desplazadas sin módulos (Conway r3 ~35× más
   rápido)
-- Worker propio y renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
+- Renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
 - Grid de hasta 2000×2000 celdas
 - 10 niveles de velocidad con control de pasos por frame
 
@@ -146,9 +146,8 @@ El proyecto usa ES Modules nativos del navegador. El punto de entrada es `script
 (`<script type="module">`). No hay bundler — el navegador resuelve el grafo de imports
 directamente. Esto requiere servir los archivos desde un servidor HTTP (no funciona desde `file://`).
 
-Los dos workers (`automaton-worker.js`, `triangle-worker.js`) permanecen como
-scripts clásicos — corren en contextos Worker independientes donde no necesitan importar módulos del
-hilo principal.
+El worker (`automaton-worker.js`) permanece como script clásico — corre en un contexto Worker independiente
+donde no necesita importar módulos del hilo principal.
 
 ### Capas
 
@@ -198,7 +197,7 @@ calientes recorren por columna.
   frame se ajustan solos para sostener ~60 fps.
 - **Modos especiales**: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor del paso
   (generación, población, celdas cambiadas, si continúa). Corren en el hilo principal en lotes con tope de tiempo
-  (`WORKER.MAIN_THREAD_FRAME_MS`); solo Triangle tiene worker propio.
+  (`WORKER.MAIN_THREAD_FRAME_MS`).
 
 Los motores multiestado del grid rectangular (RD-2D, Langton, WireWorld, Generations) mantienen un `stateGrid` propio
 sincronizado con el grid binario y colorean vía `renderer.setColorProvider(fn, {columns, palette})`. Triangle y
@@ -237,7 +236,7 @@ El navegador cachea el módulo — activaciones posteriores del mismo modo no pr
 petición de red adicional.
 
 Los modos Triangle y Hexagonal usan `Promise.all([...])` para cargar en paralelo todos sus
-módulos (engine, grid manager, renderer y, en Triangle, el worker manager).
+módulos (engine, grid manager y renderer).
 
 ---
 
@@ -269,9 +268,7 @@ automaton/
     │   ├── event-bus.js                # EventBus singleton con on() / once() / emit()
     │   └── workers/
     │       ├── automaton-worker.js     # Worker estándar (script clásico, sin ESM)
-    │       ├── grid-worker-manager.js  # Gestor del worker estándar
-    │       ├── triangle-worker.js      # Worker ETA (script clásico, sin ESM)
-    │       └── triangle-worker-manager.js
+    │       └── grid-worker-manager.js  # Gestor del worker estándar
     │
     ├── core/
     │   ├── cellular-automaton.js       # Core CA: aplica reglas B/S, doble buffer
@@ -288,7 +285,7 @@ automaton/
     │       ├── langton-engine.js       # Langton multi-agente multi-color
     │       ├── wireworld-engine.js     # WireWorld 4 estados
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
-    │       ├── triangle-engine.js      # Motor ETA con soporte de worker
+    │       ├── triangle-engine.js      # Motor ETA, paso por columna
     │       └── generations-engine.js   # Generations multiestado
     │
     ├── rendering/
@@ -352,8 +349,8 @@ npx serve .
 > Los módulos ES no funcionan desde `file://`. Es necesario un servidor HTTP.
 
 El servidor debe servir los archivos `.js` con `Content-Type: application/javascript`.
-Los paths de los workers en `GridWorkerManager` y `TriangleWorkerManager`
-son relativos al documento HTML (no al módulo que los instancia) — mantener esta convención.
+El path del worker en `GridWorkerManager` es relativo al documento HTML (no al módulo que lo instancia) —
+mantener esta convención.
 
 ---
 

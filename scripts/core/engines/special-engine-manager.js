@@ -247,13 +247,11 @@ class SpecialEngineManager {
         } else if (engineName === SpecialEngineManager.MODES.TRIANGLE) {
             const [
                 {TriangleGridManager},
-                {TriangleWorkerManager},
                 {TriangleEngine},
                 {TriangleRenderer},
                 {TriangleWebGL2Renderer}
             ] = await Promise.all([
                 import('../triangle-grid-manager.js'),
-                import('../../infrastructure/workers/triangle-worker-manager.js'),
                 import('../engines/triangle-engine.js'),
                 import('../../rendering/triangle-renderer.js'),
                 import('../../rendering/triangle-webgl2-renderer.js')
