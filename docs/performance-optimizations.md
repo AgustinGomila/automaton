@@ -452,6 +452,28 @@ dejaba 164k–506k celdas desactualizadas en 8 pasos). Poblaciones del benchmark
 | frame    | 47.6 ms | **16.7 ms** |
 | fps      | 22      | **60**      |
 
+#### Fix — Triangle con zoom alto: canvas WebGL solo del área visible
+
+El canvas WebGL cubría todo el grid: a zoom 11 con pantalla completa, ~16 000×6 800 px.
+WebGL acota el drawing buffer (~33M px; 11138×4773 pedía 53M y obtenía 7546×4396) y el
+renderer fijaba el `viewport` al tamaño del canvas, no al del buffer real: los triángulos
+salían estirados (~1.6× en la captura), escalonados y corridos respecto de la grilla (un
+canvas 2D, sin ese tope). Con el grid de pantalla completa (2990×713 triángulos) el tope
+se cruza entre 6x y 7x: desde ahí la imagen ya no coincidía con la geometría y el zoom con
+la rueda parecía perder el punto bajo el puntero (el ancla, medida sobre `#canvas`, era
+correcta).
+
+**Cambio:** el canvas WebGL y la grilla overlay cubren solo la región de `#canvas` visible
+en su contenedor con scroll (re-encuadre en `scroll` y con `ResizeObserver`); el shader
+resta el desplazamiento y `_fillInstances` recorre solo las columnas y filas visibles.
+`viewport` = `drawingBufferWidth/Height`. Contexto con `antialias: true` (MSAA): bordes
+suaves como con Canvas 2D.
+
+**Verificado** (Chrome headless): el canvas WebGL mide el área visible (~1018×515) a
+cualquier zoom, con drawing buffer igual; a zoom 11 con scroll, 10 191 triángulos con color
+idéntico al grid y misma celda bajo el mouse; contra `TriangleRenderer`, centroides
+idénticos y menos píxeles de borde distintos (MSAA).
+
 #### Triangle — worker eliminado
 
 `TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,

@@ -13,7 +13,13 @@ const COLOR_DYING = 2;
  * arrancar) y un canvas no puede cambiar de tipo de contexto, así que WebGL2
  * dibuja en un canvas superpuesto con pointer-events:none, como las grillas
  * overlay. #canvas conserva tamaño, layout y eventos del mouse (getCellFromMouse
- * mide sobre él); este canvas solo copia su geometría y posición.
+ * mide sobre él).
+ *
+ * Viewport visible: el canvas WebGL (y la grilla overlay) cubre solo la parte de
+ * #canvas visible en su contenedor con scroll, y el shader resta ese
+ * desplazamiento. Con zoom alto #canvas mide decenas de millones de píxeles y
+ * WebGL acota el drawing buffer (~33M px): un canvas WebGL de ese tamaño se
+ * pintaba a menor resolución, estirado y corrido respecto de la grilla.
  *
  * Instancing: una instancia por triángulo visible (vivo, o muerto en cooldown
  * de muerte), un uint32 cada una = (q·rows + r)·4 + color. El vertex shader
@@ -77,6 +83,20 @@ class TriangleWebGL2Renderer {
         this.instanceBuffer = null;
         this._uniforms = null;
 
+        // Región visible de #canvas (px geométricos) y su contenedor con scroll
+        this._view = {x: 0, y: 0, w: 0, h: 0};
+        this._scrollEl = null;
+        this._resizeObserver = null;
+        this._viewRaf = 0;
+        this._onViewportChange = () => {
+            if (this._updateViewport() && !this._viewRaf) {
+                this._viewRaf = requestAnimationFrame(() => {
+                    this._viewRaf = 0;
+                    this.render();
+                });
+            }
+        };
+
         this._fallbackRenderer = null;
         this._useFallback = !this._initWebGL2();
         if (this._useFallback) {
@@ -96,7 +116,7 @@ class TriangleWebGL2Renderer {
         let gl = null;
         try {
             gl = glCanvas.getContext('webgl2', {
-                alpha: false, antialias: false, depth: false, stencil: false,
+                alpha: false, antialias: true, depth: false, stencil: false,
                 preserveDrawingBuffer: false
             });
         } catch (e) {
@@ -123,6 +143,15 @@ class TriangleWebGL2Renderer {
         this._glCanvas = glCanvas;
         this.canvas.insertAdjacentElement('afterend', glCanvas);
 
+        // Re-encuadrar el viewport al hacer scroll o cambiar el tamaño del contenedor
+        // (ventana, paneles): con la simulación en pausa no hay otro render que lo haga
+        this._scrollEl = TriangleWebGL2Renderer._scrollParent(this.canvas);
+        if (this._scrollEl) {
+            this._scrollEl.addEventListener('scroll', this._onViewportChange, {passive: true});
+            this._resizeObserver = new ResizeObserver(this._onViewportChange);
+            this._resizeObserver.observe(this._scrollEl);
+        }
+
         console.debug('✅ TriangleWebGL2Renderer: WebGL2 inicializado');
         return true;
     }
@@ -137,7 +166,8 @@ class TriangleWebGL2Renderer {
         layout(location = 0) in vec2 a_corner;
         layout(location = 1) in uint a_cell;
 
-        uniform vec2 u_canvasSize;
+        uniform vec2 u_canvasSize;   // tamaño del viewport visible
+        uniform vec2 u_offset;       // esquina del viewport en px geométricos
         uniform float u_cellSize;
         uniform uint u_rows;
         uniform vec3 u_colors[3];
@@ -154,7 +184,7 @@ class TriangleWebGL2Renderer {
 
             float h = u_cellSize * 0.8660254037844386;
             vec2 px = vec2((float(q) * 0.5 + c.x) * u_cellSize, (float(r) + c.y) * h);
-            vec2 clip = px / u_canvasSize * 2.0 - 1.0;
+            vec2 clip = (px - u_offset) / u_canvasSize * 2.0 - 1.0;
             gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
 
             v_color = u_colors[a_cell & 3u];
@@ -187,6 +217,7 @@ class TriangleWebGL2Renderer {
         this.program = program;
         this._uniforms = {
             canvasSize: gl.getUniformLocation(program, 'u_canvasSize'),
+            offset: gl.getUniformLocation(program, 'u_offset'),
             cellSize: gl.getUniformLocation(program, 'u_cellSize'),
             rows: gl.getUniformLocation(program, 'u_rows'),
             colors: gl.getUniformLocation(program, 'u_colors'),
@@ -247,6 +278,12 @@ class TriangleWebGL2Renderer {
         this._gpuCapacity = 0;
         this._glCanvas?.remove();
         this._glCanvas = null;
+        this._scrollEl?.removeEventListener('scroll', this._onViewportChange);
+        this._scrollEl = null;
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
+        if (this._viewRaf) cancelAnimationFrame(this._viewRaf);
+        this._viewRaf = 0;
     }
 
     // =========================================
@@ -351,21 +388,64 @@ class TriangleWebGL2Renderer {
             this.container.style.height = (hgt + 20) + 'px';
         }
 
-        const gc = this._glCanvas;
-        gc.width = w;
-        gc.height = hgt;
-        this._alignToCanvas(gc);
-        this.gl.viewport(0, 0, w, hgt);
-
-        this._gridDirty = true;
+        this._updateViewport(true);
     }
 
-    /** Superpone un canvas sobre #canvas (mismo tamaño CSS y posición). */
-    _alignToCanvas(el) {
-        el.style.width = this.canvas.style.width;
-        el.style.height = this.canvas.style.height;
-        el.style.left = this.canvas.offsetLeft + 'px';
-        el.style.top = this.canvas.offsetTop + 'px';
+    /**
+     * Recalcula la región de #canvas visible en su contenedor con scroll y
+     * ajusta a ella el canvas WebGL y la grilla. Sin contenedor (canvas fuera
+     * del DOM, p. ej. benchmark) la región es el canvas completo.
+     * @param {boolean} [force] — re-aplicar aunque la región no haya cambiado
+     * @returns {boolean} true si cambió
+     */
+    _updateViewport(force = false) {
+        const cw = this.canvas.width;
+        const ch = this.canvas.height;
+        let x = 0, y = 0, w = cw, h = ch;
+
+        if (this._scrollEl) {
+            const c = this.canvas.getBoundingClientRect();
+            const s = this._scrollEl.getBoundingClientRect();
+            const left = s.left + this._scrollEl.clientLeft;
+            const top = s.top + this._scrollEl.clientTop;
+            x = Math.max(0, Math.floor(left - c.left));
+            y = Math.max(0, Math.floor(top - c.top));
+            w = Math.max(0, Math.min(cw, Math.ceil(left + this._scrollEl.clientWidth - c.left)) - x);
+            h = Math.max(0, Math.min(ch, Math.ceil(top + this._scrollEl.clientHeight - c.top)) - y);
+        }
+
+        const v = this._view;
+        if (!force && v.x === x && v.y === y && v.w === w && v.h === h) return false;
+        v.x = x;
+        v.y = y;
+        v.w = w;
+        v.h = h;
+
+        const gc = this._glCanvas;
+        gc.width = Math.max(1, w);
+        gc.height = Math.max(1, h);
+        this._placeOverCanvas(gc);
+        this.gl.viewport(0, 0, this.gl.drawingBufferWidth, this.gl.drawingBufferHeight);
+        this._gridDirty = true;
+        return true;
+    }
+
+    /** Ubica un canvas sobre la región visible de #canvas (mismo origen que #canvas). */
+    _placeOverCanvas(el) {
+        const v = this._view;
+        el.style.width = v.w + 'px';
+        el.style.height = v.h + 'px';
+        el.style.left = (this.canvas.offsetLeft + v.x) + 'px';
+        el.style.top = (this.canvas.offsetTop + v.y) + 'px';
+    }
+
+    /** Primer ancestro con scroll (overflow auto/scroll), o null. */
+    static _scrollParent(el) {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+            const o = getComputedStyle(p);
+            if (/(auto|scroll)/.test(o.overflow + o.overflowX + o.overflowY)) return p;
+        }
+        return null;
     }
 
     // =========================================
@@ -382,6 +462,7 @@ class TriangleWebGL2Renderer {
 
         const gl = this.gl;
         if (gl.isContextLost()) return;
+        this._updateViewport();
 
         const n = this._fillInstances();
 
@@ -399,6 +480,7 @@ class TriangleWebGL2Renderer {
             gl.useProgram(this.program);
             gl.bindVertexArray(this.vao);
             gl.uniform2f(u.canvasSize, this._glCanvas.width, this._glCanvas.height);
+            gl.uniform2f(u.offset, this._view.x, this._view.y);
             gl.uniform1f(u.cellSize, this.cellSize);
             gl.uniform1ui(u.rows, this.gridManager.height);
             gl.uniform3fv(u.colors, colors);
@@ -414,22 +496,31 @@ class TriangleWebGL2Renderer {
 
     /**
      * Llena _instances con los triángulos visibles, recorriendo por columna
-     * (layout grid[q][r]; las edades usan el mismo índice q·rows + r).
+     * (layout grid[q][r]; las edades usan el mismo índice q·rows + r). Solo las
+     * columnas y filas que tocan el viewport: con zoom alto es una fracción del grid.
      * @returns {number} nº de instancias
      */
     _fillInstances() {
         const gm = this.gridManager;
-        const cols = gm.width;
         const rows = gm.height;
         const grid = gm.grid;
         const out = this._instances;
         let n = 0;
 
+        // (q, r) ocupa x ∈ [q·cs/2, q·cs/2 + cs], y ∈ [r·h, (r+1)·h]
+        const v = this._view;
+        const half = this.cellSize / 2;
+        const h = this.cellSize * Math.sqrt(3) / 2;
+        const q0 = Math.max(0, Math.floor((v.x - this.cellSize) / half));
+        const q1 = Math.min(gm.width, Math.ceil((v.x + v.w) / half) + 1);
+        const r0 = Math.max(0, Math.floor(v.y / h));
+        const r1 = Math.min(rows, Math.ceil((v.y + v.h) / h) + 1);
+
         if (!this.showActivityEffect || this.destroboscope) {
-            for (let q = 0; q < cols; q++) {
+            for (let q = q0; q < q1; q++) {
                 const col = grid[q];
                 const base = q * rows;
-                for (let r = 0; r < rows; r++) {
+                for (let r = r0; r < r1; r++) {
                     if (col[r]) out[n++] = (base + r) * 4;   // + COLOR_ALIVE
                 }
             }
@@ -439,10 +530,10 @@ class TriangleWebGL2Renderer {
         const ages = this._activityAges;
         const dAges = this._dyingAges;
         const cooldown = this._activityCooldown;
-        for (let q = 0; q < cols; q++) {
+        for (let q = q0; q < q1; q++) {
             const col = grid[q];
             const base = q * rows;
-            for (let r = 0; r < rows; r++) {
+            for (let r = r0; r < r1; r++) {
                 const i = base + r;
                 if (col[r]) {
                     out[n++] = i * 4 + (ages[i] < cooldown ? COLOR_BORN : COLOR_ALIVE);
@@ -500,50 +591,59 @@ class TriangleWebGL2Renderer {
         }
 
         const oc = this._overlayCanvas;
-        oc.width = this._glCanvas.width;
-        oc.height = this._glCanvas.height;
-        this._alignToCanvas(oc);
-        TriangleWebGL2Renderer._strokeGrid(this._overlayCtx, oc.width, oc.height,
+        const v = this._view;
+        oc.width = Math.max(1, v.w);
+        oc.height = Math.max(1, v.h);
+        this._placeOverCanvas(oc);
+        TriangleWebGL2Renderer._strokeGrid(this._overlayCtx, v, this.canvas.width, this.canvas.height,
             this.cellSize, this.gridManager.height, this.colorGrid);
     }
 
     /**
-     * Aristas reales del grid triangular: misma geometría que
-     * TriangleRenderer._buildGridOffscreen() (horizontales + diagonales k impar).
+     * Aristas reales del grid triangular dentro del viewport `v` (coordenadas de
+     * #canvas, cw×ch): misma geometría que TriangleRenderer._buildGridOffscreen()
+     * (horizontales + diagonales k impar), solo las líneas que cruzan el viewport.
      */
-    static _strokeGrid(ctx, cw, ch, size, rows, color) {
+    static _strokeGrid(ctx, v, cw, ch, size, rows, color) {
         const h = size * Math.sqrt(3) / 2;
         const w = size / 2;
         const SQRT3 = Math.sqrt(3);
+        const x0 = v.x, x1 = v.x + v.w, y0 = v.y, y1 = v.y + v.h;
+        const odd = (k) => (k % 2 !== 0 ? k : k + 1);
 
-        ctx.clearRect(0, 0, cw, ch);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, v.w, v.h);
+        ctx.setTransform(1, 0, 0, 1, -x0, -y0);
         ctx.strokeStyle = color;
         ctx.lineWidth = 0.5;
         ctx.beginPath();
 
-        for (let r = 0; r <= rows; r++) {
+        // Horizontales y = r·h
+        for (let r = Math.max(0, Math.floor(y0 / h)); r <= rows; r++) {
             const y = r * h;
-            if (y > ch) break;
-            ctx.moveTo(0, y);
-            ctx.lineTo(cw, y);
+            if (y > Math.min(y1, ch)) break;
+            ctx.moveTo(x0, y);
+            ctx.lineTo(x1, y);
         }
 
-        const kMax = Math.ceil((cw + ch / SQRT3) / w);
-        for (let k = 1; k <= kMax; k += 2) {
+        // Diagonales ↙ x + y/√3 = k·w (k impar): cruzan el viewport si k·w ∈ [x0 + y0/√3, x1 + y1/√3]
+        for (let k = odd(Math.max(1, Math.floor((x0 + y0 / SQRT3) / w))); k * w <= x1 + y1 / SQRT3; k += 2) {
             const xi = k * w;
-            ctx.moveTo(xi, 0);
-            ctx.lineTo(xi - ch / SQRT3, ch);
+            ctx.moveTo(xi - y0 / SQRT3, y0);
+            ctx.lineTo(xi - y1 / SQRT3, y1);
         }
 
-        const kMin = Math.ceil(-ch / SQRT3 / w);
-        const kEnd = Math.floor(cw / w);
-        for (let k = (kMin % 2 !== 0) ? kMin : kMin + 1; k <= kEnd; k += 2) {
+        // Diagonales ↘ x − y/√3 = k·w (k impar): k·w ∈ [x0 − y1/√3, x1 − y0/√3], acotado a la geometría
+        const kMin = Math.max(Math.ceil(-ch / SQRT3 / w), Math.floor((x0 - y1 / SQRT3) / w));
+        const kEnd = Math.min(Math.floor(cw / w), Math.ceil((x1 - y0 / SQRT3) / w));
+        for (let k = odd(kMin); k <= kEnd; k += 2) {
             const xi = k * w;
-            ctx.moveTo(xi, 0);
-            ctx.lineTo(xi + ch / SQRT3, ch);
+            ctx.moveTo(xi + y0 / SQRT3, y0);
+            ctx.lineTo(xi + y1 / SQRT3, y1);
         }
 
         ctx.stroke();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
     _destroyOverlay() {
