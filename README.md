@@ -48,22 +48,31 @@ completa del grid e internacionalización ES/EN.
 
 ### Rendimiento
 
-- **Dirty rendering**: solo re-renderiza las celdas modificadas
+- **Dirty rendering**: solo re-renderiza las celdas modificadas, registradas en un `DirtySet` (lista densa
+  `Uint32Array` + flag por celda, sin hashing); con más del 15% de celdas cambiadas pasa a render completo
 - **ImageData + Uint32Array**: renderizado por pixel buffer — reemplaza N× fillRect por 1× putImageData
 - **Dirty bounding box**: putImageData con dirty-rect, transfiriendo solo la región modificada al framebuffer
 - **Módulo WASM** (`wasm-renderer.js`, fuente en `grid-fill.wat`): fill_full y fill_dirty compilados en WebAssembly,
   con memoria compartida con ImageData (zero-copy). Activo en todos los modos del grid rectangular; los que colorean
-  por estado (RD-2D, Langton, WireWorld, Generations) resuelven su paleta dentro de WASM
+  por estado (RD-2D, Langton, WireWorld, Generations) resuelven su paleta dentro de WASM. El render completo siempre
+  usa WASM; el dirty, a partir del 5% de celdas sucias (por debajo JS es más rápido)
 - **Hexagonal por píxeles**: con hexágonos chicos, mapa píxel→celda precalculado y 1× putImageData en lugar de un
   path vectorial por celda
+- **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
+- **Worker pipelineado**: en modo estándar, los grids con lado ≥ 600 celdas calculan en un Web Worker; a máxima
+  velocidad encadena lotes y ajusta los pasos por frame (N adaptativo) para sostener ~60 fps
+- **Modos especiales por lotes**: avanzan N pasos por frame en el hilo principal con un único render y stats una vez
+  por frame, con tope de tiempo para que el lote entre en el frame
 - **Ulam-Warburton — frontier tracking O(perímetro)**: en lugar de escanear N² celdas por paso, mantiene un
   `Set<number>` de candidatos actualizado incrementalmente. A 1000×1000 el paso es equivalente al de 400×400
-- **RD-2D — vecinos inline**: el hot-loop calcula los 4 vecinos XOR directamente sin llamadas a `_getState()`,
-  con loop column-major y `wrapEdges` cacheado fuera del doble bucle
-- Worker en hilo separado para grids grandes (modo estándar y triangular)
-- Renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
+- **RD-2D — una sola pasada por paso**: el hot-loop calcula los 4 vecinos XOR inline, escribe el grid binario y
+  cuenta la población en el mismo recorrido column-major
+- Worker propio y renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
 - Grid de hasta 2000×2000 celdas
 - 10 niveles de velocidad con control de pasos por frame
+
+El detalle de cada optimización, con sus mediciones y las descartadas, está en
+[`docs/performance-optimizations.md`](docs/performance-optimizations.md).
 
 ### UI
 
@@ -71,7 +80,7 @@ completa del grid e internacionalización ES/EN.
 - Internacionalización ES/EN con cambio en caliente
 - Notificaciones temporales no bloqueantes
 - Indicador de modo activo con detalles de regla
-- Overlay de rendimiento (tecla I): gen/s, step ms, render ms
+- Overlay de rendimiento (tecla I): gen/s, pasos por frame, fps, jitter, step ms, render ms
 - Overlay de gráfico de población (tecla P): evolución de células por generación, con downsampling de toda la corrida
 
 ---
@@ -80,38 +89,39 @@ completa del grid e internacionalización ES/EN.
 
 ### Ratón y Teclado en el Canvas
 
-| Acción                           | Resultado                                 |
-|----------------------------------|-------------------------------------------|
-| Clic izquierdo                   | Dibuja celda o coloca patrón seleccionado |
-| Clic derecho                     | Rota el patrón seleccionado 90°           |
-| Arrastrar                        | Dibuja libremente                         |
-| Shift + Arrastrar                | Selecciona área rectangular               |
-| Alt + Arrastrar                  | Pan (desplaza la vista toroidalmente)     |
-| Alt + Rueda                      | Zoom centrado en el puntero               |
-| Ctrl + Clic en selección         | Mueve el área                             |
-| Ctrl + Shift + Clic en selección | Copia el área                             |
-| Escape                           | Cancela selección o patrón activo         |
-| Delete                           | Borra el contenido de la selección        |
-| R                                | Rota el patrón seleccionado               |
+| Acción                                | Resultado                                          |
+|---------------------------------------|----------------------------------------------------|
+| Clic izquierdo                        | Dibuja celda o coloca patrón seleccionado          |
+| Clic derecho                          | Rota el patrón seleccionado 90°                    |
+| Arrastrar                             | Dibuja libremente                                  |
+| Ctrl + Clic / Arrastrar               | Borra celdas                                       |
+| Shift + Arrastrar                     | Selecciona área rectangular                        |
+| Alt + Arrastrar                       | Pan (desplaza la vista toroidalmente)              |
+| Alt + Rueda                           | Zoom centrado en el puntero                        |
+| Ctrl + Arrastrar la selección         | Mueve el área                                      |
+| Ctrl + Shift + Arrastrar la selección | Copia el área                                      |
+| Escape                                | Cancela selección, patrón activo o bote de pintura |
+| Delete                                | Borra el contenido de la selección                 |
+| R                                     | Rota el patrón seleccionado                        |
 
 ### Atajos Globales
 
-| Tecla     | Acción                      |
-|-----------|-----------------------------|
-| Espacio   | Ejecutar / Pausar           |
-| S         | Paso siguiente              |
-| +         | Aumentar velocidad          |
-| -         | Reducir velocidad           |
-| Z         | Deshacer                    |
-| Shift + Z | Rehacer                     |
-| A         | Aleatorio                   |
-| B         | Bote de pintura             |
-| I         | Overlay de rendimiento      |
-| P         | Gráfico de población        |
-| C         | Limpiar                     |
-| G         | Mostrar / Ocultar grilla    |
-| H         | Mostrar / Ocultar resaltado |
-| ?         | Ayuda                       |
+| Tecla            | Acción                      |
+|------------------|-----------------------------|
+| Espacio          | Ejecutar / Pausar           |
+| S                | Paso siguiente              |
+| +                | Aumentar velocidad          |
+| -                | Reducir velocidad           |
+| Ctrl + Z         | Deshacer                    |
+| Ctrl + Shift + Z | Rehacer                     |
+| A                | Aleatorio                   |
+| B                | Bote de pintura             |
+| I                | Overlay de rendimiento      |
+| P                | Gráfico de población        |
+| C                | Limpiar                     |
+| G                | Mostrar / Ocultar grilla    |
+| H                | Mostrar / Ocultar resaltado |
+| ?                | Ayuda                       |
 
 ---
 
@@ -142,6 +152,7 @@ hilo principal.
 main.js  ←  punto de entrada único
 │
 ├── rulesLoader / patternLoader    ← datos cargados antes de construir la UI
+├── PatternManager                 ← librería de patrones filtrada por modo
 ├── CellularAutomaton              ← coordinador principal
 │   ├── CellularAutomatonCore      ← motor matemático B/S
 │   ├── GridRenderer               ← renderizado canvas/wasm
@@ -160,27 +171,60 @@ main.js  ←  punto de entrada único
     ├── RuleController             ← selector de reglas B/S
     ├── NeighborhoodController     ← selector de vecindad
     ├── ImportExportController     ← RLE / MCL
-    └── EffectsController          ← colores y efectos visuales
+    ├── EffectsController          ← colores y efectos visuales
+    └── PopulationChart            ← gráfico de población
 ```
+
+Los controladores reciben callbacks inyectados en el constructor en lugar de referenciarse entre sí; la instancia
+queda expuesta en `window.app` (`app.automaton`, `app.uiController`).
+
+### Layout del Grid
+
+El grid es column-major: `grid[x]` es un `Uint8Array` con la columna `x` (`grid[x][y]`). Los buffers planos (WASM,
+workers) usan el índice `i = x·gh + y` y las celdas cambiadas viajan empaquetadas como `(x << 16) | y`. Los bucles
+calientes recorren por columna.
+
+### Bucle de Simulación
+
+`AnimationLoop` (RAF) dispara el paso según el nivel de velocidad: los niveles 1–5 se modulan por intervalo y los
+6–10 corren a cada frame con 1, 2, 4, 8 y 16 pasos por frame.
+
+- **Modo estándar** (reglas B/S): `CellularAutomatonCore` en el hilo principal, o `automaton-worker.js` cuando
+  `max(ancho, alto) ≥ AppConfig.WORKER.THRESHOLD` (600). A máxima velocidad el worker va pipelineado y los pasos por
+  frame se ajustan solos para sostener ~60 fps.
+- **Modos especiales**: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor del paso
+  (generación, población, celdas cambiadas, si continúa). Corren en el hilo principal en lotes con tope de tiempo
+  (`WORKER.MAIN_THREAD_FRAME_MS`); solo Triangle tiene worker propio.
+
+Los motores multiestado del grid rectangular (RD-2D, Langton, WireWorld, Generations) mantienen un `stateGrid` propio
+sincronizado con el grid binario y colorean vía `renderer.setColorProvider(fn, {columns, palette})`. Triangle y
+Hexagonal tienen geometría propia: traen su grid manager y su renderer, que reemplaza al del autómata mientras el modo
+está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager.
 
 ### Bus de Eventos
 
-La comunicación entre capas usa `eventBus` (singleton exportado de `event-bus.js`).
-Eventos principales:
+La comunicación entre capas usa `eventBus` (singleton exportado de `event-bus.js`); los nombres de evento están en
+la constante `Events` del mismo módulo.
 
-| Evento                    | Emitido por           | Escuchado por                   |
-|---------------------------|-----------------------|---------------------------------|
-| `rules:loaded`            | RulesLoader           | CellularAutomaton, UIController |
-| `automaton:ready`         | CellularAutomaton     | main.js                         |
-| `app:ready`               | main.js               | grid-autofit.js                 |
-| `stats:updated`           | CellularAutomaton     | DisplayController               |
-| `automaton:ruleChanged`   | CellularAutomaton     | DisplayController               |
-| `automaton:modeChanged`   | SpecialModeController | CanvasController                |
-| `automaton:filterChanged` | SpecialModeUI         | PatternManager                  |
-| `pattern:selected`        | PatternManager        | UIController, CanvasController  |
-| `i18n:localeChanged`      | i18n                  | UIController                    |
-| `history:changed`         | StateManager          | UIController                    |
-| `perf:update`             | CellularAutomaton     | UIController                    |
+| Evento                          | Emitido por                                             | Escuchado por                   |
+|---------------------------------|---------------------------------------------------------|---------------------------------|
+| `rules:loaded`                  | RulesLoader                                             | CellularAutomaton, UIController |
+| `automaton:ready`               | CellularAutomaton                                       | main.js                         |
+| `app:ready`                     | main.js                                                 | grid-autofit.js, UIController   |
+| `stats:updated`                 | CellularAutomaton, TriangleEngine                       | UIController, PopulationChart   |
+| `perf:update`                   | CellularAutomaton                                       | UIController                    |
+| `automaton:ruleChanged`         | CellularAutomaton, EditCoordinator, CanvasController    | UIController                    |
+| `automaton:runningChanged`      | CellularAutomaton, EditCoordinator, controladores de UI | UIController                    |
+| `automaton:resized`             | CellularAutomaton                                       | UIController, GridController    |
+| `automaton:neighborhoodChanged` | CellularAutomaton                                       | UIController                    |
+| `automaton:wrapChanged`         | UIController                                            | UIController                    |
+| `automaton:modeChanged`         | SpecialModeController                                   | CanvasController                |
+| `automaton:filterChanged`       | SpecialModeUI, RuleController                           | PatternManager, UIController    |
+| `pattern:selected`              | PatternManager                                          | PatternManager, UIController    |
+| `pattern:rotationChanged`       | UIController, CanvasController                          | PatternManager                  |
+| `pattern:updated`               | PatternManager                                          | PatternManager, UIController    |
+| `pattern:cleared`               | PatternManager                                          | UIController                    |
+| `patterns:rendered`             | PatternManager                                          | UIController                    |
 
 ### Carga Diferida de Motores Especiales
 
@@ -198,6 +242,13 @@ módulos (engine, grid manager, renderer y, en Triangle, el worker manager).
 ```
 automaton/
 ├── index.html                          # Entrada principal, estructura UI
+├── benchmark.html                      # Benchmark de motores: step, render y gen/s
+├── assets/
+│   ├── rules.json                      # Reglas B/S predefinidas
+│   └── patterns.json                   # Librería de patrones
+├── docs/
+│   └── performance-optimizations.md    # Registro de optimizaciones con mediciones
+├── images/                             # Favicon y animaciones de ejemplo
 ├── styles/
 │   └── main.css                        # Estilos globales
 │
@@ -207,7 +258,8 @@ automaton/
     │
     ├── utils/
     │   ├── config.js                   # AppConfig: límites, defaults y colores (export const)
-    │   └── circular-array.js           # Buffer circular para historial de población
+    │   ├── circular-array.js           # Buffer circular para historial de población
+    │   └── dirty-set.js                # DirtySet: conjunto de índices de celda sin hashing
     │
     ├── infrastructure/
     │   ├── event-bus.js                # EventBus singleton con on() / once() / emit()
@@ -238,7 +290,8 @@ automaton/
     ├── rendering/
     │   ├── grid-renderer.js            # Canvas 2D, dirty rendering, activity effect
     │   ├── wasm-renderer.js            # WASM fill_full/fill_dirty, zero-copy con ImageData
-    │   ├── hex-renderer.js             # Hexagonal Path2D cacheado por zoom
+    │   ├── grid-fill.wat               # Fuente WAT del módulo WASM (embebido en base64)
+    │   ├── hex-renderer.js             # Hexagonal: por píxeles (radio chico) o path vectorial
     │   ├── triangle-renderer.js        # Canvas 2D para grid triangular
     │   └── triangle-webgl2-renderer.js # WebGL2 instanced para grid triangular
     │
@@ -297,6 +350,27 @@ npx serve .
 El servidor debe servir los archivos `.js` con `Content-Type: application/javascript`.
 Los paths de los workers en `GridWorkerManager` y `TriangleWorkerManager`
 son relativos al documento HTML (no al módulo que los instancia) — mantener esta convención.
+
+---
+
+## Desarrollo
+
+No hay build, linter ni suite de tests. La sintaxis se chequea con Node:
+
+```bash
+node --input-type=module --check < scripts/ruta/al/modulo.js   # módulos ESM
+node --check scripts/infrastructure/workers/automaton-worker.js # workers (scripts clásicos)
+```
+
+- **Benchmark**: `benchmark.html` (también enlazado desde el modal de ayuda) mide step avg/p95, render avg y gen/s
+  por motor. Cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas, ≥2 repeticiones) y
+  se registra en [`docs/performance-optimizations.md`](docs/performance-optimizations.md), incluidas las descartadas.
+  El costo de rasterizar en canvas solo se mide en el navegador, con el overlay de rendimiento (tecla I).
+- **WASM**: la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido en base64 en
+  `WasmRenderer.WASM_BASE64`. Tras modificar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y reemplazar el
+  base64.
+- **Textos de UI**: se agregan en ambos diccionarios de `scripts/ui/i18n.js` (es y en) y se referencian en
+  `index.html` con `data-i18n`.
 
 ---
 
