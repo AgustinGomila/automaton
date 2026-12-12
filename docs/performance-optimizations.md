@@ -403,6 +403,55 @@ muerta que seguía muerta: repintes espurios. Ahora miden 441, como `RuleEngine.
 > El paso del worker incluye armar el resultado (valores cambiados, población, copia del
 > buffer), por eso no baja tanto como el core.
 
+### 2026-12 (V) — Triangle: paso por columna, sin tope de cambios
+
+Con el render ya en WebGL2, el overlay (pantalla completa, 1495×713 → 2990×713
+triángulos, 10x) mostró **step 33.4 ms, render 8.1 ms, 22 fps**. El paso corre en el hilo
+principal: `useWorker` nunca se activa (`TriangleWorkerManager` no se usa, como pasaba
+con el worker de Hex).
+
+**Causas** (perfil en Node, 2990×713): núcleo del paso 26–34 ms — recorrido por filas
+sobre un grid por columnas (cada triángulo salta de columna) con tres `%` por celda —,
+`_syncChangedToAutomaton` ~4 ms (un `Uint8Array` del grid rectangular por paso) y
+actividad ~4 ms. Además, `CHANGED_CAP = 100 000` truncaba las celdas cambiadas: con más
+cambios, la sincronización con `automaton.grid` (stats) quedaba desactualizada y la
+actividad solo veía las primeras filas.
+
+**Cambio** (`triangle-engine.js`):
+
+- `_applyRule(src, dst, table)`: recorrido por columna con columnas vecinas resueltas una
+  vez por `q`, columna de ceros para bordes sin wrap, sin `%`. La misma función aplica la
+  regla twin del destroboscopio (antes, un segundo bucle casi idéntico).
+- Celdas cambiadas en un `Uint32Array` sin tope (vista `subarray`); el renderer ya pausa
+  la actividad sobre el 20%.
+- Sync al grid rectangular sin asignar memoria: cada celda (x, y) cubre los triángulos
+  (2x, y) y (2x+1, y) y la mayoría de 2 es "ambos vivos". Con > 25% de cambios, recorrido
+  completo por columna. Con destroboscopio siempre completo: la lista solo tenía los
+  cambios del paso twin y el rectangular quedaba desactualizado.
+- `_describeTriangleStep` con `markDirtyFromCells: false`: ambos renderers de Triangle
+  repintan todo, el `markDirty` por celda cambiada (hasta 1.2M por paso) era descartado.
+
+**Paridad:** 3600 chequeos (10 reglas × wrap/bounded × destroboscopio × 3 grids, 30
+pasos): grid triangular, celdas cambiadas, actividad, generación y retorno idénticos al
+anterior; el rectangular idéntico salvo con destroboscopio, donde ahora es consistente.
+A 2990×713 la simulación es idéntica y el rectangular, 100% consistente (el anterior
+dejaba 164k–506k celdas desactualizadas en 8 pasos). Poblaciones del benchmark idénticas.
+
+| Node, 2990×713, ms/paso   | Antes | Después | Mejora   |
+|---------------------------|-------|---------|----------|
+| Regla 50                  | 36.0  | 13.4    | **2.7×** |
+| Regla 110 (1.2M cambios)  | 46.2  | 16.4    | **2.8×** |
+| Regla 50 + destroboscopio | 71.7  | 25.4    | **2.8×** |
+
+**En la app** (overlay, pantalla completa 1495×713 → 2990×713, 10x):
+
+| Triangle | Antes   | Después     |
+|----------|---------|-------------|
+| step     | 33.4 ms | **6.1 ms**  |
+| render   | 8.1 ms  | 4.2 ms      |
+| frame    | 47.6 ms | **16.7 ms** |
+| fps      | 22      | **60**      |
+
 ---
 
 ## Evaluadas y descartadas
@@ -450,11 +499,12 @@ lo resolvió el path pixel.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — frame fuera del render.** Con WebGL2, a pantalla completa y 10x el frame
-  mide ~24.5 ms con render de 3.8 ms (42 fps). Sospechosos, a medir: por cada resultado del
-  worker `_onWorkerResult` copia el grid plano completo a columnas, `_syncToAutomaton()`
-  recorre todo el grid y `countPopulation()` otro recorrido N, más el evento de stats.
-  (`TriangleRenderer` con sus `Set` queda solo como fallback sin WebGL2.)
+- **Triangle — worker sin uso.** `useWorker` nunca se activa: `TriangleWorkerManager`,
+  `triangle-worker.js` y `_onWorkerResult` no se ejecutan. Decidir entre activarlo (y
+  medir el costo de copiar el grid completo por resultado) o eliminarlo, como se hizo con
+  el de Hex. (`TriangleRenderer` con sus `Set` queda solo como fallback sin WebGL2.)
+- **Triangle — render a pantalla completa.** ~8 ms con 2.1M triángulos: `_fillInstances`
+  recorre todo el grid en JS cada frame. Medir antes de optimizar.
 - **Tier 3 (menor)** — `triangle-engine._stepSync`: reemplazar `% w`/`% h` por ternarios
   en el path wrap (el patrón ya probado en `generations-engine`). Prioridad baja: en la app
   real el path síncrono de Triangle solo corre por debajo del umbral de worker
