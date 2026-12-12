@@ -12,6 +12,11 @@ de 200² a 1000².
   temporal con `{"type":"module"}` y se elimina al terminar.
 - **Configuración de referencia**: 400×400, warm-up 20, 200 pasos medidos, misma semilla
   determinista en las corridas *antes* y *después*, ≥2 repeticiones.
+- **`benchmark.html`** corre cada motor con su renderer real y el bookkeeping por paso de la
+  app (actividad, marcas dirty), sobre un grid sembrado con PRNG (campo *Seed*). La columna
+  *Population* (población final) debe coincidir entre corridas con la misma semilla: es el
+  chequeo de paridad. *Render* elige entre render completo (`markAllDirty()` por frame) y
+  dirty como en la app; *Zoom* cambia el path (p. ej. Hex por píxeles hasta radio 3).
 - **Criterio de aceptación**: mejora medible y reproducible en *step* y/o *gen/s*.
 - **Render en canvas**: se valida en el navegador (overlay de perf, tecla I). Un canvas
   simulado en Node sirve para verificar qué se dibuja, no el costo de rasterización

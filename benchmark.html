@@ -125,7 +125,8 @@
             cursor: not-allowed;
         }
 
-        #exportBtn {
+        #exportBtn,
+        #downloadBtn {
             background: transparent;
             color: var(--muted);
             font-family: var(--mono);
@@ -138,7 +139,8 @@
             display: none; /* shown only after results */
         }
 
-        #exportBtn:hover {
+        #exportBtn:hover,
+        #downloadBtn:hover {
             border-color: var(--primary);
             color: var(--primary);
         }
@@ -558,10 +560,6 @@
             color: var(--text);
         }
 
-        /* ── Offscreen canvas (hidden) ─────────────────────────── */
-        #offscreen {
-            display: none;
-        }
     </style>
 </head>
 <body>
@@ -580,15 +578,37 @@
 
     <label style="margin-left:8px">Grid</label>
     <select id="cfgGrid">
-        <option value="200">200 × 200</option>
-        <option selected value="400">400 × 400</option>
-        <option value="600">600 × 600</option>
-        <option value="800">800 × 800</option>
-        <option value="1000">1000 × 1000</option>
+        <option value="200x200">200 × 200</option>
+        <option selected value="400x400">400 × 400</option>
+        <option value="600x600">600 × 600</option>
+        <option value="800x425">800 × 425</option>
+        <option value="800x800">800 × 800</option>
+        <option value="1000x1000">1000 × 1000</option>
+        <option value="1600x850">1600 × 850 (fullscreen)</option>
     </select>
 
+    <label style="margin-left:8px">Zoom</label>
+    <select id="cfgZoom" title="px per cell (hex: radius; triangle: side)">
+        <option selected value="1">1 px</option>
+        <option value="2">2 px</option>
+        <option value="3">3 px</option>
+        <option value="4">4 px</option>
+        <option value="8">8 px</option>
+    </select>
+
+    <label style="margin-left:8px">Render</label>
+    <select id="cfgRender"
+            title="Full: markAllDirty() before each render. App: only what the step marked dirty, like the real loop">
+        <option selected value="full">Full</option>
+        <option value="app">As in app (dirty)</option>
+    </select>
+
+    <label style="margin-left:8px">Seed</label>
+    <input id="cfgSeed" min="0" step="1" title="Same seed → same initial grid (A/B parity)" type="number" value="1">
+
     <button id="runBtn">▶ Run Benchmark</button>
-    <button id="exportBtn">⬇ Export</button>
+    <button id="exportBtn" title="Show the results as text to copy">Export</button>
+    <button id="downloadBtn" title="Download the results as a .txt file">⬇ Download</button>
 </div>
 
 <div class="engine-selector">
@@ -620,7 +640,7 @@
             <th></th>
             <th class="num">Gen/s</th>
             <th>Render path</th>
-            <th>Step path</th>
+            <th class="num" title="Final population — same seed must give the same value (A/B parity)">Population</th>
         </tr>
         </thead>
         <tbody id="resultsBody">
@@ -635,15 +655,14 @@
 <div class="legend">
     <div class="legend-item">
         <div class="legend-dot step"></div>
-        Step time
+        Step time (engine step + app bookkeeping: activity ages, dirty marks)
     </div>
     <div class="legend-item">
         <div class="legend-dot render"></div>
-        Render time
+        Render time (CPU; WebGL2 measures command submission only)
     </div>
 </div>
 
-<!-- Hidden canvas for off-screen rendering -->
 <div id="exportOverlay">
     <div id="exportBox">
         <h3>Benchmark Results</h3>
@@ -655,14 +674,13 @@
     </div>
 </div>
 
-<canvas height="400" id="offscreen" width="400"></canvas>
-
-<!-- ── Core dependencies (order matters) ────────────────── -->
 <script type="module">
     import {GridManager} from './scripts/core/grid-manager.js';
-    import {NeighborhoodCalculator} from './scripts/core/neighborhood-calculator.js';
+    import {NeighborhoodType} from './scripts/core/neighborhood-calculator.js';
     import {CellularAutomatonCore} from './scripts/core/cellular-automaton.js';
     import {GridRenderer} from './scripts/rendering/grid-renderer.js';
+    import {HexRenderer} from './scripts/rendering/hex-renderer.js';
+    import {TriangleWebGL2Renderer} from './scripts/rendering/triangle-webgl2-renderer.js';
     import {WolframEngine} from './scripts/core/engines/wolfram-engine.js';
     import {LangtonEngine} from './scripts/core/engines/langton-engine.js';
     import {WireWorldEngine} from './scripts/core/engines/wireworld-engine.js';
@@ -675,667 +693,390 @@
     'use strict';
 
     // ============================================================================
-    // ENGINE SUITE — one entry per engine to benchmark
+    // HARNESS — réplica del camino real de la app
+    //
+    // Cada motor corre con su renderer real (GridRenderer, HexRenderer o
+    // TriangleWebGL2Renderer) sobre un canvas propio, con el mismo contexto que
+    // le arma SpecialEngineManager y el mismo bookkeeping por paso que
+    // CellularAutomaton (_nextGenerationCore / _advanceEngineMode): actividad y
+    // marcas dirty. Así el render mide el path que usa la app (WASM con paleta,
+    // hex por píxeles, WebGL2) sobre el grid que el motor realmente evoluciona.
     // ============================================================================
 
+    /** PRNG determinista (mulberry32): misma semilla → mismo grid inicial. */
+    function mulberry32(seed) {
+        let a = seed >>> 0;
+        return () => {
+            a = (a + 0x6D2B79F5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
     /**
-     * Builds a minimal renderer mock + real GridManager for off-screen rendering.
-     * Uses GridRenderer when WASM/ImageData path is wanted, otherwise a null renderer.
-     * @returns {{ grid, renderer, canvas }}
+     * Ejecuta fn con Math.random sembrado. Los randomize() de los motores usan
+     * Math.random internamente; así el setup completo es reproducible.
      */
-    function buildContext(gw, gh, useRenderer = true) {
-        const canvas = document.getElementById('offscreen');
-        canvas.width = gw;
-        canvas.height = gh;
+    function withSeed(seed, fn) {
+        const original = Math.random;
+        Math.random = mulberry32(seed);
+        try {
+            return fn();
+        } finally {
+            Math.random = original;
+        }
+    }
 
-        const gridManager = new GridManager(gw, gh);
+    function seedBinary(columns, w, h, density) {
+        for (let x = 0; x < w; x++) {
+            const col = columns[x];
+            for (let y = 0; y < h; y++) col[y] = Math.random() < density ? 1 : 0;
+        }
+    }
 
-        const renderer = useRenderer ? new GridRenderer({
-            canvas,
+    function countNonZero(columns) {
+        let n = 0;
+        for (let x = 0; x < columns.length; x++) {
+            const col = columns[x];
+            for (let y = 0; y < col.length; y++) if (col[y]) n++;
+        }
+        return n;
+    }
+
+    function clearColumns(columns) {
+        for (let x = 0; x < columns.length; x++) columns[x].fill(0);
+    }
+
+    /**
+     * Grid rectangular + GridRenderer real + contexto equivalente a
+     * SpecialEngineManager._buildBaseContext() (y extras de Wolfram/UW).
+     * @param {GridManager} [gridManager] — el del core en modo estándar
+     */
+    function rectHarness(gw, gh, cs, gridManager = new GridManager(gw, gh)) {
+        const renderer = new GridRenderer({
+            canvas: document.createElement('canvas'),
             container: null,
-            getCell: (x, y) => gridManager.getCell(x, y),
+            gridWidth: gw,
+            gridHeight: gh,
+            cellSize: cs,
+            showGrid: false,
+            showGridHighlights: false,
+            showActivityEffect: true,   // default de la app
+            getCell: (x, y) => gridManager.grid[x][y],
             getGridWidth: () => gw,
             getGridHeight: () => gh,
             getGridColumns: () => gridManager.grid,
+        });
+        const ctx = {
+            get grid() {
+                return gridManager.grid;
+            },
             gridWidth: gw,
             gridHeight: gh,
-            cellSize: 1,
-            showGrid: false,
-            showGridHighlights: false,
-            showActivityEffect: false,
-        }) : {
-            markAllDirty: () => {
+            renderer,
+            wrapEdges: true,
+            generation: 0,
+            cellSize: cs,
+            _markAllDirty: () => renderer.markAllDirty(),
+            setCell: (x, y, s) => {
+                gridManager.grid[x][y] = s ? 1 : 0;
+                renderer.markDirty(x, y);
             },
-            markDirty: () => {
-            },
-            markDirtyIndex: () => {
-            },
-            updateActivityAges: () => {
-            },
-            render: () => {
-            },
-            setColorProvider: () => {
-            },
-            getConfig: () => false,
-            setConfig: () => {
-            },
-            _wasmR: null,
+            render: () => renderer.render(),
         };
+        return {gridManager, renderer, ctx};
+    }
 
-        return {gridManager, renderer, canvas};
+    /** Etiqueta del path de render que el renderer usa con su estado actual. */
+    function renderPathOf(r) {
+        if (r instanceof HexRenderer) return r._usePixelPath() ? 'hex-pixel' : 'hex-vector';
+        if (r instanceof TriangleWebGL2Renderer) return r._useFallback ? 'canvas2d' : 'webgl2';
+        if (!r._pixelBuf) return 'fillrect';
+        if (r._useWasm()) return r._stateSource ? 'wasm-palette' : 'wasm';
+        return r._stateSource ? 'imagedata-palette' : 'imagedata';
+    }
+
+    /** Libera el renderer (y el contexto WebGL: Chrome limita los contextos vivos). */
+    function teardown(bench) {
+        if (!bench) return;
+        const r = bench.renderer;
+        const gl = r?.gl;
+        r?.destroy?.();
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+
+    // ── Fábricas por familia ─────────────────────────────────────────────────────
+    //
+    // setup(gw, gh, cs) devuelve {renderer, step(), population()}:
+    //   step()       — un paso + el bookkeeping que hace la app tras él.
+    //   population() — población final, para verificar paridad entre corridas.
+
+    /** Modo estándar B/S: CellularAutomatonCore como en _nextGenerationCore(). */
+    function coreBench({id, name, detail, rule, radius = 1, density = 0.35}) {
+        return {
+            id, name, detail,
+            setup(gw, gh, cs) {
+                const core = new CellularAutomatonCore({
+                    width: gw, height: gh, rule,
+                    neighborhoodType: NeighborhoodType.MOORE,
+                    neighborhoodRadius: radius,
+                    wrapEdges: true,
+                });
+                seedBinary(core.gridManager.grid, gw, gh, density);
+                core.invalidatePopulation();
+
+                const {renderer} = rectHarness(gw, gh, cs, core.gridManager);
+                // = CellularAutomaton._handleCoreCellChange
+                core.on({
+                    onCellChange: (indices, count) => {
+                        for (let i = 0; i < count; i++) renderer.markDirtyIndex(indices[i]);
+                    }
+                });
+                const total = gw * gh;
+                return {
+                    renderer,
+                    step() {
+                        const s = core.step();
+                        if (s.births + s.deaths > total * 0.1) renderer.markAllDirty();
+                        renderer.updateActivityAges(s.changedCells, s.changedCount);
+                        return true;
+                    },
+                    population: () => core.getPopulation(),
+                };
+            },
+        };
     }
 
     /**
-     * Detects the active render path label.
-     * @param {GridRenderer} renderer
-     * @returns {string}
+     * Motor especial sobre el grid rectangular, como _describeStep() +
+     * _advanceEngineMode(). `restart` re-siembra a los motores que se detienen
+     * (Wolfram llega al borde, UW se estabiliza) para seguir midiendo pasos reales.
      */
-    function detectRenderPath(renderer) {
-        if (!renderer || typeof renderer.render !== 'function') return 'none';
-        if (renderer._wasmR?.available && !renderer._colorProvider) return 'wasm';
-        if (renderer._pixelBuf) return 'js-imagdata';
-        return 'js-fillrect';
+    function rectEngineBench({id, name, detail, skipActivity = false, create}) {
+        return {
+            id, name, detail,
+            setup(gw, gh, cs) {
+                const h = rectHarness(gw, gh, cs);
+                const {engine, restart = null} = create(h, gw, gh);
+                return {
+                    renderer: h.renderer,
+                    step() {
+                        const continued = engine.step();
+                        if (!skipActivity) h.renderer.updateActivityAges(engine.getChangedCells());
+                        if (!continued && restart) restart();
+                        return continued;
+                    },
+                    population: () => countNonZero(engine.stateGrid ?? h.gridManager.grid),
+                };
+            },
+        };
     }
 
-    // Builds the automaton-like context object that special engines expect
-    function buildAutomatonCtx(gw, gh, useRenderer = true) {
-        const {gridManager, renderer} = buildContext(gw, gh, useRenderer);
+    /** Reinicio de Wolfram/UW: grid limpio y motor a su semilla por defecto. */
+    function restartFromSeed(h, engine) {
+        return () => {
+            clearColumns(h.gridManager.grid);
+            engine.reset();
+            h.renderer.markAllDirty();
+        };
+    }
+
+    /** Hexagonal: HexRenderer real, como _describeHexStep(). */
+    function hexBench({id, name, detail, birth, survival, density}) {
         return {
-            gridWidth: gw,
-            gridHeight: gh,
-            grid: gridManager.grid,
-            renderer,
-            gridManager,
-            generation: 0,
-            wrapEdges: true,
-            _markAllDirty: () => renderer.markAllDirty?.(),
+            id, name, detail,
+            setup(gw, gh, cs) {
+                const renderer = new HexRenderer({
+                    canvas: document.createElement('canvas'),
+                    container: null,
+                    cellSize: cs,
+                    showGrid: false,
+                    showActivityEffect: true,
+                    colorDead: '#0f172a',
+                });
+                const rect = new GridManager(gw, gh);
+                const ctx = {
+                    grid: rect.grid,
+                    gridWidth: gw,
+                    gridHeight: gh,
+                    renderer,
+                    wrapEdges: true,
+                    cellSize: cs,
+                    render: () => renderer.render(),
+                };
+                const engine = new HexEngine(ctx);
+                engine.activate({birth, survival, wrap: true});
+                seedBinary(engine.gridManager.grid, gw, gh, density);
+                engine.initialized = true;
+                renderer.setGridManager(engine.gridManager);
+                return {
+                    renderer,
+                    step() {
+                        engine._stepSync();
+                        renderer.updateActivityAges(engine._changedCells);
+                        return true;
+                    },
+                    population: () => engine.gridManager.countPopulation(),
+                };
+            },
+        };
+    }
+
+    /**
+     * Triangular (ETA): paso síncrono — en la app los grids ≥ TRIANGLE_THRESHOLD
+     * lo delegan al worker — como _describeTriangleStep().
+     *
+     * Render: igual que SpecialEngineManager, TriangleWebGL2Renderer sobre un
+     * canvas que ya tiene contexto 2D (#canvas lo recibe de GridRenderer al
+     * arrancar). Ahí getContext('webgl2') devuelve null y, además, con el efecto
+     * de actividad activo el renderer usa su fallback Canvas 2D: hoy la app
+     * pinta Triangle con TriangleRenderer, y es lo que se mide.
+     */
+    function triangleBench({id, name, detail, rule, density = 0.35}) {
+        return {
+            id, name, detail,
+            setup(gw, gh, cs) {
+                const canvas = document.createElement('canvas');
+                canvas.getContext('2d');
+                const renderer = new TriangleWebGL2Renderer({
+                    canvas,
+                    container: null,
+                    cellSize: cs,
+                    showGrid: false,
+                    showActivityEffect: true,
+                    colorDead: '#0f172a',
+                    colorGrid: 'rgba(255,255,255,0.1)',
+                });
+                const rect = new GridManager(gw, gh);
+                const ctx = {
+                    grid: rect.grid,
+                    gridWidth: gw,
+                    gridHeight: gh,
+                    renderer,
+                    wrapEdges: true,
+                    cellSize: cs,
+                    render: () => renderer.render(),
+                };
+                const engine = new TriangleEngine(ctx);
+                engine.useWorker = false;
+                engine.activate({rule, wrap: true});
+                renderer.setGridManager(engine.gridManager);
+                // = randomizeActiveEngine() de Triangle (un grid vacío no evoluciona)
+                const tri = engine.gridManager;
+                seedBinary(tri.grid, tri.width, tri.height, density);
+                engine.initialized = true;
+                return {
+                    renderer,
+                    step() {
+                        engine._stepSync();
+                        const cc = engine.getChangedCells();
+                        for (let i = 0; i < cc.length; i++) renderer.markDirty(cc[i] >>> 16, cc[i] & 0xFFFF);
+                        return true;
+                    },
+                    population: () => engine.gridManager.countPopulation(),
+                };
+            },
         };
     }
 
     // ── Engine definitions ───────────────────────────────────────────────────────
 
     const ENGINES = [
-        // ── Conway B3/S23 ─────────────────────────────────────────────────────
-        {
-            id: 'conway',
-            name: 'Conway B3/S23',
+        coreBench({
+            id: 'conway', name: 'Conway B3/S23',
             detail: 'Standard 2D — Moore r1 — toroidal wrap',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const core = new CellularAutomatonCore({
-                    width: gw, height: gh,
-                    rule: {birth: [3], survival: [2, 3]},
-                    wrapEdges: true,
-                });
-                // Seed ~35% density
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.35) core.gridManager.setCell(x, y, 1);
-
-                const {gridManager, renderer} = buildContext(gw, gh);
-                // Sync renderer grid pointer
-                this._renderer = renderer;
-                this._core = core;
-                this._ctx = {gridManager: core.gridManager, renderer};
-            },
-            step() {
-                return this._core.step();
-            },
-            render() {
-                this._renderer.markAllDirty();
-                this._renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._renderer);
-            },
-        },
-
-        // ── HighLife B36/S23 ───────────────────────────────────────────────────
-        {
-            id: 'highlife',
-            name: 'HighLife B36/S23',
+            rule: {birth: [3], survival: [2, 3]},
+        }),
+        coreBench({
+            id: 'highlife', name: 'HighLife B36/S23',
             detail: 'Standard 2D — Moore r1 — toroidal wrap',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const core = new CellularAutomatonCore({
-                    width: gw, height: gh,
-                    rule: {birth: [3, 6], survival: [2, 3]},
-                    wrapEdges: true,
-                });
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.35) core.gridManager.setCell(x, y, 1);
-                const {renderer} = buildContext(gw, gh);
-                this._renderer = renderer;
-                this._core = core;
-            },
-            step() {
-                return this._core.step();
-            },
-            render() {
-                this._renderer.markAllDirty();
-                this._renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._renderer);
-            },
-        },
-
-        // ── Conway — large radius r3 ────────────────────────────────────────────
-        {
-            id: 'conway-r3',
-            name: 'Conway B3/S23 r3',
+            rule: {birth: [3, 6], survival: [2, 3]},
+        }),
+        coreBench({
+            id: 'conway-r3', name: 'Conway B3/S23 r3',
             detail: 'Standard 2D — Moore r3 — toroidal wrap',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const nc = new NeighborhoodCalculator({type: 'moore', radius: 3, wrapEdges: true});
-                const offsets = nc.offsets;  // getter — nc.calculate() no existe
-                const core = new CellularAutomatonCore({
-                    width: gw, height: gh,
-                    rule: {birth: [3], survival: [2, 3]},
-                    wrapEdges: true,
-                    neighborOffsets: offsets,
-                });
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.35) core.gridManager.setCell(x, y, 1);
-                const {renderer} = buildContext(gw, gh);
-                this._renderer = renderer;
-                this._core = core;
-            },
-            step() {
-                return this._core.step();
-            },
-            render() {
-                this._renderer.markAllDirty();
-                this._renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._renderer);
-            },
-        },
-
-        // ── Generations ─────────────────────────────────────────────────────────
-        {
-            id: 'generations',
-            name: 'Generations B36/S23/C4',
-            detail: 'Multi-state — 4 decay states',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const ctx = buildAutomatonCtx(gw, gh, false);
-                // Generations.activate() llama renderer.setColorProvider — stub completo
-                ctx.renderer = {
-                    markAllDirty: () => {
-                    }, markDirty: () => {
-                    },
-                    markDirtyIndex: () => {
-                    }, updateActivityAges: () => {
-                    },
-                    render: () => {
-                    }, setColorProvider: () => {
-                    },
-                    getConfig: () => false, setConfig: () => {
-                    },
-                };
-                const engine = new GenerationsEngine(ctx);
-                // activate() inicializa los buffers internos y aplica birth/survival/numStates
+            // Con 48 vecinos una sopa al 35% muere en el primer paso; al 20% se sostiene
+            rule: {birth: [3], survival: [2, 3]}, radius: 3, density: 0.2,
+        }),
+        rectEngineBench({
+            id: 'generations', name: 'Generations B36/S23/C4',
+            detail: 'Multi-state — 4 decay states — palette render',
+            skipActivity: true,   // igual que _describeStep de Generations
+            create(h) {
+                const engine = new GenerationsEngine(h.ctx);
                 engine.activate({birth: [3, 6], survival: [2, 3], numStates: 4});
-                // Seed después del activate (los buffers ya existen)
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.3) ctx.grid[x][y] = 1;
-                this._engine = engine;
-                this._ctx = ctx;
+                engine.randomize(0.35);
+                return {engine};
             },
-            step() {
-                const r = this._engine.step();
-                this._ctx.generation++;
-                return r;
+        }),
+        rectEngineBench({
+            id: 'wolfram', name: 'Wolfram 1D Rule 110',
+            detail: '1D elementary — vertical evolution — restarts at the bottom edge',
+            create(h) {
+                const engine = new WolframEngine(h.ctx);
+                engine.activate(110);
+                return {engine, restart: restartFromSeed(h, engine)};
             },
-            render() {
-                this._ctx.renderer.markAllDirty();
-                this._ctx.renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._ctx.renderer);
-            },
-        },
-
-        // ── Wolfram 1D Rule 110 ─────────────────────────────────────────────────
-        {
-            id: 'wolfram',
-            name: 'Wolfram 1D Rule 110',
-            detail: '1D elementary — vertical evolution',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const ctx = buildAutomatonCtx(gw, gh);
-                ctx.ruleNumber = 110;
-                ctx.wolframMode = 'vertical';
-                ctx.setCellSize = () => {
-                };
-                const engine = new WolframEngine(ctx);
-                engine.isActive = true;
-                this._engine = engine;
-                this._ctx = ctx;
-            },
-            step() {
-                try {
-                    return this._engine.step();
-                } catch (e) {
-                    return {changedCells: [], population: 0};
-                }
-            },
-            render() {
-                this._ctx.renderer.markAllDirty();
-                this._ctx.renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._ctx.renderer);
-            },
-        },
-
-        // ── Ulam-Warburton ──────────────────────────────────────────────────────
-        {
-            id: 'ulam',
-            name: 'Ulam-Warburton',
-            detail: '2D fractal — Von Neumann neighborhood',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const ctx = buildAutomatonCtx(gw, gh);
-                const engine = new UlamWarburtonEngine(ctx);
-                engine.isActive = true;
-                this._engine = engine;
-                this._ctx = ctx;
-            },
-            step() {
-                return this._engine.step();
-            },
-            render() {
-                this._ctx.renderer.markAllDirty();
-                this._ctx.renderer.render();
-            },
-            renderPath() {
-                return detectRenderPath(this._ctx.renderer);
-            },
-        },
-
-        // ── Langton's Ant — 4 colors ────────────────────────────────────────────
-        {
-            id: 'langton',
-            name: "Langton's Ant",
-            detail: '4-color LLRR rule — 200 agents',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                // Langton necesita renderer.setColorProvider() — usamos stub completo
-                const ctx = buildAutomatonCtx(gw, gh, false);
-                ctx.renderer = {
-                    markAllDirty: () => {
-                    }, markDirty: () => {
-                    },
-                    markDirtyIndex: () => {
-                    }, updateActivityAges: () => {
-                    },
-                    render: () => {
-                    }, setColorProvider: () => {
-                    },
-                    getConfig: () => false, setConfig: () => {
-                    },
-                };
-
-                const engine = new LangtonEngine(ctx);
-                // activate() inicializa stateGrid y coloca hormigas via antCount
-                engine.activate({rule: 'LLRR', antCount: 200});
-                this._engine = engine;
-                this._ctx = ctx;
-            },
-            step() {
-                return this._engine.step();
-            },
-            render() { /* colorProvider path — renderer is null stub */
-            },
-            renderPath() {
-                return 'js-callback';
-            },
-        },
-
-        // ── RD-2D ───────────────────────────────────────────────────────────────
-        {
-            id: 'rd2d',
-            name: 'RD-2D',
-            detail: '16 states — N/S/E/W boundaries — XOR rule',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const ctx = buildAutomatonCtx(gw, gh, false);
-                ctx.renderer = {
-                    markAllDirty: () => {
-                    }, markDirty: () => {
-                    },
-                    markDirtyIndex: () => {
-                    }, updateActivityAges: () => {
-                    },
-                    render: () => {
-                    }, setColorProvider: () => {
-                    },
-                    getConfig: () => false,
-                };
-                const engine = new RD2DEngine(ctx);
-                engine.isActive = true;
-                // Seed with random cells
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.3) ctx.grid[x][y] = Math.floor(Math.random() * 16);
-                this._engine = engine;
-                this._ctx = ctx;
-            },
-            step() {
-                return this._engine.step();
-            },
-            render() {
-            },
-            renderPath() {
-                return 'js-callback';
-            },
-        },
-
-
-        // ── ETA Rule 50 (síncrono — sin worker) ─────────────────────────────────
-        {
-            id: 'eta-50',
-            name: 'ETA Rule 50',
-            detail: 'Triangular grid — Rule 50 — sync (_stepSync)',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const gridManager = new GridManager(gw, gh);
-                // Mock del autómata con la interfaz mínima que TriangleEngine usa
-                const automaton = {
-                    gridWidth: gw,
-                    gridHeight: gh,
-                    grid: gridManager.grid,
-                    render: () => {
-                    },
-                    renderer: {
-                        setGridManager: () => {
-                        },
-                        resize: () => {
-                        },
-                        updateActivityAges: () => {
-                        },
-                        markDirty: () => {
-                        },
-                        markAllDirty: () => {
-                        },
-                        markDirtyIndex: () => {
-                        },
-                        setColorProvider: () => {
-                        },
-                        getConfig: () => false,
-                        setConfig: () => {
-                        },
-                        render: () => {
-                        },
-                    },
-                };
-
-                const engine = new TriangleEngine(automaton);
-                // Desactivar worker explícitamente para benchmarking síncrono
-                engine.useWorker = false;
-                engine.activate({rule: 50, wrap: true});
-                // Forzar inicialización inmediata (normalmente en el primer step)
-                engine._initializeFromAutomaton?.();
-                engine.initialized = true;
-
-                this._engine = engine;
-            },
-            step() {
-                return this._engine._stepSync();
-            },
-            render() { /* triangular renderer no disponible en benchmark */
-            },
-            renderPath() {
-                return 'n/a (triangular)';
-            },
-        },
-
-        // ── ETA Rule 110 ─────────────────────────────────────────────────────────
-        {
-            id: 'eta-110',
-            name: 'ETA Rule 110',
-            detail: 'Triangular grid — Rule 110 — sync (_stepSync)',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const gridManager = new GridManager(gw, gh);
-                const automaton = {
-                    gridWidth: gw,
-                    gridHeight: gh,
-                    grid: gridManager.grid,
-                    render: () => {
-                    },
-                    renderer: {
-                        setGridManager: () => {
-                        },
-                        resize: () => {
-                        },
-                        updateActivityAges: () => {
-                        },
-                        markDirty: () => {
-                        },
-                        markAllDirty: () => {
-                        },
-                        markDirtyIndex: () => {
-                        },
-                        setColorProvider: () => {
-                        },
-                        getConfig: () => false,
-                        setConfig: () => {
-                        },
-                        render: () => {
-                        },
-                    },
-                };
-
-                const engine = new TriangleEngine(automaton);
-                engine.useWorker = false;
-                engine.activate({rule: 110, wrap: true});
-                engine._initializeFromAutomaton?.();
-                engine.initialized = true;
-
-                this._engine = engine;
-            },
-            step() {
-                return this._engine._stepSync();
-            },
-            render() {
-            },
-            renderPath() {
-                return 'n/a (triangular)';
-            },
-        },
-
-        // ── Hex B2/S1234 (default) ───────────────────────────────────────────────
-        {
-            id: 'hex-b2s1234',
-            name: 'Hex B2/S1234',
-            detail: 'Hexagonal — 6 neighbors — grows from small seeds',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const gridManager = new GridManager(gw, gh);
-                const automaton = {
-                    gridWidth: gw,
-                    gridHeight: gh,
-                    grid: gridManager.grid,
-                    wrapEdges: true,
-                    render: () => {
-                    },
-                    renderer: {
-                        setGridManager: () => {
-                        }, resize: () => {
-                        }, render: () => {
-                        },
-                        markAllDirty: () => {
-                        }, markDirty: () => {
-                        },
-                        markDirtyIndex: () => {
-                        }, updateActivityAges: () => {
-                        },
-                        setColorProvider: () => {
-                        }, getConfig: () => false,
-                        setConfig: () => {
-                        }, toggleGrid: () => {
-                        }, toggleGridHighlights: () => {
-                        },
-                        reGrid: () => {
-                        }, resizeCanvas: () => {
-                        }, resetActivity: () => {
-                        },
-                        destroy: () => {
-                        },
-                    },
-                };
-
-                const engine = new HexEngine(automaton);
-                engine.activate({birth: [2], survival: [1, 2, 3, 4], wrap: true});
-                engine.gridManager.resize(gw, gh);
-                engine._newGrid = Array.from({length: gw}, () => new Uint8Array(gh));
-
-                // Seed ~35% density
-                for (let c = 0; c < gw; c++)
-                    for (let r = 0; r < gh; r++)
-                        if (Math.random() < 0.35) engine.gridManager.grid[c][r] = 1;
-
-                engine.initialized = true;
-                this._engine = engine;
-            },
-            step() {
-                return this._engine._stepSync();
-            },
-            render() {
-            },
-            renderPath() {
-                return 'js-hexpath';
-            },
-        },
-
-        // ── Hex B2/S34 (Hex Life) ────────────────────────────────────────────────
-        {
-            id: 'hex-b2s34',
-            name: 'Hex Life B2/S34',
-            detail: 'Hexagonal — 6 neighbors — B2/S34 rule',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const gridManager = new GridManager(gw, gh);
-                const automaton = {
-                    gridWidth: gw,
-                    gridHeight: gh,
-                    grid: gridManager.grid,
-                    wrapEdges: true,
-                    render: () => {
-                    },
-                    renderer: {
-                        setGridManager: () => {
-                        }, resize: () => {
-                        }, render: () => {
-                        },
-                        markAllDirty: () => {
-                        }, markDirty: () => {
-                        },
-                        markDirtyIndex: () => {
-                        }, updateActivityAges: () => {
-                        },
-                        setColorProvider: () => {
-                        }, getConfig: () => false,
-                        setConfig: () => {
-                        }, toggleGrid: () => {
-                        }, toggleGridHighlights: () => {
-                        },
-                        reGrid: () => {
-                        }, resizeCanvas: () => {
-                        }, resetActivity: () => {
-                        },
-                        destroy: () => {
-                        },
-                    },
-                };
-
-                const engine = new HexEngine(automaton);
-                engine.activate({birth: [2], survival: [3, 4], wrap: true});
-                engine.gridManager.resize(gw, gh);
-                engine._newGrid = Array.from({length: gw}, () => new Uint8Array(gh));
-
-                // Seed 40% density — B2/S34 needs density for sustained evolution
-                for (let c = 0; c < gw; c++)
-                    for (let r = 0; r < gh; r++)
-                        if (Math.random() < 0.40) engine.gridManager.grid[c][r] = 1;
-
-                engine.initialized = true;
-                this._engine = engine;
-            },
-            step() {
-                return this._engine._stepSync();
-            },
-            render() {
-            },
-            renderPath() {
-                return 'js-hexpath';
-            },
-        },
-        // ── WireWorld ───────────────────────────────────────────────────────────
-        {
-            id: 'wireworld',
-            name: 'WireWorld',
-            detail: '4 states — electron head/tail simulation',
-            stepPath: 'core',
-
-            setup(gw, gh) {
-                const ctx = buildAutomatonCtx(gw, gh, false);
-                ctx.renderer = {
-                    markAllDirty: () => {
-                    }, markDirty: () => {
-                    },
-                    markDirtyIndex: () => {
-                    }, updateActivityAges: () => {
-                    },
-                    render: () => {
-                    }, setColorProvider: () => {
-                    },
-                    getConfig: () => false, setConfig: () => {
-                    },
-                };
-                // Seed conductores en el grid base ANTES de activate()
-                // activate() promueve celdas vivas a conductor en stateGrid
-                for (let x = 0; x < gw; x++)
-                    for (let y = 0; y < gh; y++)
-                        if (Math.random() < 0.25) ctx.grid[x][y] = 1;
-                // Algunos electron heads
-                for (let i = 0; i < 50; i++)
-                    ctx.grid[Math.floor(Math.random() * gw)][Math.floor(Math.random() * gh)] = 1;
-
-                const engine = new WireWorldEngine(ctx);
-                // activate() inicializa stateGrid a partir del grid actual
+        }),
+        rectEngineBench({
+            id: 'ulam', name: 'Ulam-Warburton',
+            detail: '2D fractal — Von Neumann — frontier tracking',
+            create(h) {
+                const engine = new UlamWarburtonEngine(h.ctx);
                 engine.activate();
-                this._engine = engine;
-                this._ctx = ctx;
+                return {engine, restart: restartFromSeed(h, engine)};
             },
-            step() {
-                return this._engine.step();
+        }),
+        rectEngineBench({
+            id: 'langton', name: "Langton's Ant",
+            detail: '4-color LLRR rule — 200 agents — palette render',
+            create(h) {
+                const engine = new LangtonEngine(h.ctx);
+                engine.activate({rule: 'LLRR', antCount: 200});
+                return {engine};
             },
-            render() {
+        }),
+        rectEngineBench({
+            id: 'rd2d', name: 'RD-2D',
+            detail: '16 states — N/S/E/W boundaries — XOR rule — palette render',
+            create(h, gw, gh) {
+                seedBinary(h.gridManager.grid, gw, gh, 0.3);
+                const engine = new RD2DEngine(h.ctx);
+                engine.activate();   // el primer step() sincroniza stateGrid desde el grid
+                return {engine};
             },
-            renderPath() {
-                return 'js-callback';
+        }),
+        rectEngineBench({
+            id: 'wireworld', name: 'WireWorld',
+            detail: '4 states — conductors + electron heads — palette render',
+            create(h) {
+                const engine = new WireWorldEngine(h.ctx);
+                engine.activate();
+                engine.randomize(0.35);   // conductores + cabezas, como la tecla A
+                return {engine};
             },
-        },
+        }),
+        triangleBench({
+            id: 'eta-50', name: 'ETA Rule 50',
+            detail: 'Triangular — Rule 50 — sync step (app uses worker on large grids)',
+            rule: 50,
+        }),
+        triangleBench({
+            id: 'eta-110', name: 'ETA Rule 110',
+            detail: 'Triangular — Rule 110 — sync step (app uses worker on large grids)',
+            rule: 110,
+        }),
+        hexBench({
+            id: 'hex-b2s1234', name: 'Hex B2/S1234',
+            detail: 'Hexagonal — 6 neighbors — default rule',
+            birth: [2], survival: [1, 2, 3, 4], density: 0.35,
+        }),
+        hexBench({
+            id: 'hex-b2s34', name: 'Hex Life B2/S34',
+            detail: 'Hexagonal — 6 neighbors — B2/S34 rule',
+            birth: [2], survival: [3, 4], density: 0.40,
+        }),
     ];
 
     // ============================================================================
@@ -1395,13 +1136,14 @@
 
     const RENDER_PATH_LABELS = {
         'wasm': '<span class="badge badge-wasm">WASM</span>',
-        'js-imagdata': '<span class="badge badge-js">ImageData</span>',
-        'js-fillrect': '<span class="badge badge-js">fillRect</span>',
-        'js-callback': '<span class="badge badge-js">JS callback</span>',
-        'webgl': '<span class="badge badge-webgl">WebGL2</span>',
-        'none': '<span class="badge badge-na">—</span>',
-        'n/a (triangular)': '<span class="badge badge-na">WebGL2/Canvas</span>',
-        'js-hexpath': '<span class="badge badge-js">Canvas/Path2D</span>',
+        'wasm-palette': '<span class="badge badge-wasm">WASM palette</span>',
+        'imagedata': '<span class="badge badge-js">ImageData</span>',
+        'imagedata-palette': '<span class="badge badge-js">ImageData palette</span>',
+        'fillrect': '<span class="badge badge-js">fillRect</span>',
+        'hex-pixel': '<span class="badge badge-js">Hex pixel</span>',
+        'hex-vector': '<span class="badge badge-js">Hex vector</span>',
+        'webgl2': '<span class="badge badge-webgl">WebGL2</span>',
+        'canvas2d': '<span class="badge badge-js">Canvas 2D</span>',
     };
 
     function msStr(v) {
@@ -1415,29 +1157,45 @@
             : Math.round(v) + ' /s';
     }
 
-    /**
-     * Runs one engine benchmark.
-     * @returns {{stepAvg, stepP95, renderAvg, genPerSec, renderPath, error?}}
-     */
-    async function runEngine(eng, gw, gh, warmupN, stepsN) {
-        try {
-            eng.setup(gw, gh);
-            // Yield after setup so the browser can paint
-            await new Promise(r => setTimeout(r, 0));
+    function nextTask() {
+        return new Promise(r => setTimeout(r, 0));
+    }
 
-            // ── Warmup ──────────────────────────────────────────
-            for (let i = 0; i < warmupN; i++) eng.step();
-            await new Promise(r => setTimeout(r, 0));
+    /**
+     * Runs one engine benchmark: step + render per frame, like the app loop.
+     * @returns {{stepAvg, stepP95, renderAvg, genPerSec, renderPath, population, error?}}
+     */
+    async function runEngine(eng, cfg) {
+        const {gw, gh, cellSize, fullRender, warmup, steps, seed} = cfg;
+        let bench = null;
+        try {
+            bench = withSeed(seed, () => eng.setup(gw, gh, cellSize));
+            const r = bench.renderer;
+            const frame = () => {
+                bench.step();
+                if (fullRender) r.markAllDirty();
+                r.render();
+            };
+
+            // Primer frame completo (como al activar un modo) fuera de la medición
+            r.markAllDirty();
+            r.render();
+            await nextTask();
+
+            // ── Warmup: pasos y render, para calentar ambos en el JIT ──
+            for (let i = 0; i < warmup; i++) frame();
+            await nextTask();
 
             // ── Measured run ─────────────────────────────────────
-            const stepTimes = new Float64Array(stepsN);
-            const renderTimes = new Float64Array(stepsN);
+            const stepTimes = new Float64Array(steps);
+            const renderTimes = new Float64Array(steps);
 
-            for (let i = 0; i < stepsN; i++) {
+            for (let i = 0; i < steps; i++) {
                 const t0 = performance.now();
-                eng.step();
+                bench.step();
                 const t1 = performance.now();
-                eng.render();
+                if (fullRender) r.markAllDirty();
+                r.render();
                 const t2 = performance.now();
 
                 stepTimes[i] = t1 - t0;
@@ -1445,15 +1203,22 @@
             }
 
             const stepSorted = Float64Array.from(stepTimes).sort();
-            const stepAvg = stepTimes.reduce((a, b) => a + b, 0) / stepsN;
-            const stepP95 = stepSorted[Math.floor(stepsN * 0.95)];
-            const renderAvg = renderTimes.reduce((a, b) => a + b, 0) / stepsN;
-            const genPerSec = 1000 / stepAvg;
-            const rPath = eng.renderPath?.() ?? 'none';
+            const stepAvg = stepTimes.reduce((a, b) => a + b, 0) / steps;
+            const stepP95 = stepSorted[Math.floor(steps * 0.95)];
+            const renderAvg = renderTimes.reduce((a, b) => a + b, 0) / steps;
+            // Pasos por debajo de la resolución de performance.now() promedian 0
+            const genPerSec = stepAvg > 0 ? 1000 / stepAvg : null;
 
-            return {stepAvg, stepP95, renderAvg, genPerSec, renderPath: rPath};
+            return {
+                stepAvg, stepP95, renderAvg, genPerSec,
+                renderPath: renderPathOf(r),
+                population: bench.population(),
+            };
         } catch (err) {
+            console.error(`Benchmark ${eng.id}:`, err);
             return {error: err.message};
+        } finally {
+            teardown(bench);
         }
     }
 
@@ -1479,7 +1244,7 @@
         }
     }
 
-    function updateRow(eng, result, maxStep, maxRender) {
+    function updateRow(eng, result, cfg, maxStep, maxRender) {
         const tr = document.getElementById(`row-${eng.id}`);
         if (!tr) return;
 
@@ -1496,11 +1261,10 @@
         const stepPct = Math.min(100, (result.stepAvg / maxStep) * 100);
         const renderPct = Math.min(100, (result.renderAvg / maxRender) * 100);
         const rLabel = RENDER_PATH_LABELS[result.renderPath] ?? result.renderPath;
-        const sLabel = `<span class="badge badge-core">Core</span>`;
 
         tr.innerHTML = `
         <td class="engine-name">${eng.name}<small>${eng.detail}</small></td>
-        <td class="num">${tr.querySelector?.('td.num')?.textContent || ''}</td>
+        <td class="num">${cfg.gw}×${cfg.gh}</td>
         <td class="num">${msStr(result.stepAvg)}</td>
         <td class="num">${msStr(result.stepP95)}</td>
         <td class="bar-cell"><div class="bar step-bar" style="width:${stepPct.toFixed(1)}%"></div></td>
@@ -1508,20 +1272,31 @@
         <td class="bar-cell"><div class="bar render-bar" style="width:${renderPct.toFixed(1)}%"></div></td>
         <td class="num">${gpsStr(result.genPerSec)}</td>
         <td>${rLabel}</td>
-        <td>${sLabel}</td>
+        <td class="num">${result.population.toLocaleString('en-US')}</td>
     `;
-        // Re-fill grid cell (lost in innerHTML replacement)
-        tr.cells[1].textContent = tr._gw ? `${tr._gw}×${tr._gh}` : '';
+    }
+
+    function readConfig() {
+        const [gw, gh] = document.getElementById('cfgGrid').value.split('x').map(Number);
+        return {
+            gw, gh,
+            cellSize: parseInt(document.getElementById('cfgZoom').value, 10),
+            fullRender: document.getElementById('cfgRender').value === 'full',
+            warmup: parseInt(document.getElementById('cfgWarmup').value, 10),
+            steps: parseInt(document.getElementById('cfgSteps').value, 10),
+            seed: parseInt(document.getElementById('cfgSeed').value, 10) || 0,
+        };
+    }
+
+    function describeConfig(cfg) {
+        return `${cfg.gw}×${cfg.gh} · zoom ${cfg.cellSize}px · ` +
+            `render ${cfg.fullRender ? 'full' : 'as in app'} · seed ${cfg.seed}`;
     }
 
     // ── Main runner ──────────────────────────────────────────────────────────────
 
     async function runBenchmark() {
-        const gw = parseInt(document.getElementById('cfgGrid').value);
-        const gh = gw;
-        const warmup = parseInt(document.getElementById('cfgWarmup').value);
-        const steps = parseInt(document.getElementById('cfgSteps').value);
-
+        const cfg = readConfig();
         const activeEngines = getSelectedEngines();
         if (activeEngines.length === 0) return;
 
@@ -1534,23 +1309,15 @@
             ? `all ${ENGINES.length} engines`
             : `${activeEngines.length} of ${ENGINES.length} engines`;
 
-        buildInitialTable(activeEngines, gw, gh);
-        for (const eng of activeEngines) {
-            const tr = document.getElementById(`row-${eng.id}`);
-            if (tr) {
-                tr._gw = gw;
-                tr._gh = gh;
-            }
-        }
-
-        setStatus(`Warming up + running ${steps} steps on ${gw}×${gh} — ${selLabel}…`, 'running');
+        buildInitialTable(activeEngines, cfg.gw, cfg.gh);
+        setStatus(`Warming up + running ${cfg.steps} steps — ${describeConfig(cfg)} — ${selLabel}…`, 'running');
 
         const results = [];
         for (let i = 0; i < activeEngines.length; i++) {
             const eng = activeEngines[i];
             setStatus(`[${i + 1}/${activeEngines.length}] Running ${eng.name}…`, 'running');
 
-            const result = await runEngine(eng, gw, gh, warmup, steps);
+            const result = await runEngine(eng, cfg);
             result._eng = eng;
             results.push(result);
 
@@ -1559,7 +1326,7 @@
             const validResults = results.filter(r => !r.error);
             const maxS = Math.max(1, ...validResults.map(r => r.stepAvg));
             const maxR = Math.max(1, ...validResults.map(r => r.renderAvg));
-            updateRow(eng, result, maxS, maxR);
+            updateRow(eng, result, cfg, maxS, maxR);
 
             await new Promise(r => setTimeout(r, 8));
         }
@@ -1568,18 +1335,15 @@
         const valid = results.filter(r => !r.error);
         const maxS = Math.max(1, ...valid.map(r => r.stepAvg));
         const maxR = Math.max(1, ...valid.map(r => r.renderAvg));
-        for (const r of results) updateRow(r._eng, r, maxS, maxR);
+        for (const r of results) updateRow(r._eng, r, cfg, maxS, maxR);
 
-        // Re-fill grid cell (updateRow lost it due to innerHTML)
-        for (const eng of activeEngines) {
-            const tr = document.getElementById(`row-${eng.id}`);
-            if (tr && tr._gw) tr.cells[1].textContent = `${tr._gw}×${tr._gh}`;
-        }
-
-        setStatus(`Done — ${selLabel} × ${steps} steps on ${gw}×${gh}. (${new Date().toLocaleTimeString()})`, 'done');
+        setStatus(`Done — ${selLabel} × ${cfg.steps} steps — ${describeConfig(cfg)}. ` +
+            `(${new Date().toLocaleTimeString()})`, 'done');
         _lastResults = results;
-        _lastConfig = {gw, gh, steps, warmup};
+        _lastConfig = cfg;
+        _lastRunAt = new Date();
         document.getElementById('exportBtn').style.display = 'inline-block';
+        document.getElementById('downloadBtn').style.display = 'inline-block';
         document.getElementById('runBtn').disabled = false;
     }
 
@@ -1587,9 +1351,9 @@
     // ── Stored results for export ────────────────────────────────────────────────
     let _lastResults = [];
     let _lastConfig = {};
+    let _lastRunAt = null;
 
-    function buildExportText(results, config) {
-        const {gw, gh, steps, warmup} = config;
+    function buildExportText(results, cfg, runAt) {
         const pad = (s, n, r = false) => {
             s = String(s ?? '—');
             return r ? s.padStart(n) : s.padEnd(n);
@@ -1597,8 +1361,9 @@
 
         const lines = [];
         lines.push(`Cellular Automaton — Benchmark Results`);
-        lines.push(`Grid: ${gw}×${gh}  |  Steps: ${steps}  |  Warm-up: ${warmup}`);
-        lines.push(`Date: ${new Date().toLocaleString()}`);
+        lines.push(`${describeConfig(cfg)}  |  Steps: ${cfg.steps}  |  Warm-up: ${cfg.warmup}`);
+        lines.push(`Date: ${runAt.toLocaleString()}`);
+        lines.push(`Browser: ${navigator.userAgent}`);
         lines.push('');
 
         const HDR = [
@@ -1607,8 +1372,8 @@
             pad('Step p95', 10, true),
             pad('Render avg', 12, true),
             pad('Gen/s', 10, true),
-            pad('Render path', 14),
-            pad('Step path', 8),
+            pad('Render path', 17),
+            pad('Population', 11, true),
         ].join('  ');
         lines.push(HDR);
         lines.push('─'.repeat(HDR.length));
@@ -1620,23 +1385,47 @@
             }
             lines.push([
                 pad(r._eng.name, 24),
-                pad(r.stepAvg != null ? r.stepAvg.toFixed(2) + ' ms' : '—', 10, true),
-                pad(r.stepP95 != null ? r.stepP95.toFixed(2) + ' ms' : '—', 10, true),
-                pad(r.renderAvg != null ? r.renderAvg.toFixed(2) + ' ms' : '—', 12, true),
-                pad(r.genPerSec != null ? (r.genPerSec >= 1000
-                    ? (r.genPerSec / 1000).toFixed(1) + ' k/s'
-                    : Math.round(r.genPerSec) + ' /s') : '—', 10, true),
-                pad(r.renderPath ?? '—', 14),
-                pad(r._eng.stepPath ?? 'core', 8),
+                pad(r.stepAvg.toFixed(2) + ' ms', 10, true),
+                pad(r.stepP95.toFixed(2) + ' ms', 10, true),
+                pad(r.renderAvg.toFixed(2) + ' ms', 12, true),
+                pad(gpsStr(r.genPerSec), 10, true),
+                pad(r.renderPath, 17),
+                pad(r.population, 11, true),
             ].join('  '));
         }
         return lines.join('\n');
     }
 
+    /**
+     * Nombre del archivo con la configuración y la hora de la corrida, para
+     * poder juntar varias descargas (p. ej. antes/después de un cambio) sin pisarlas.
+     * Ej.: benchmark-800x425-z1-full-seed1-20261212-1218.txt
+     */
+    function resultsFileName(cfg, runAt) {
+        const p = n => String(n).padStart(2, '0');
+        const stamp = `${runAt.getFullYear()}${p(runAt.getMonth() + 1)}${p(runAt.getDate())}` +
+            `-${p(runAt.getHours())}${p(runAt.getMinutes())}`;
+        const render = cfg.fullRender ? 'full' : 'app';
+        return `benchmark-${cfg.gw}x${cfg.gh}-z${cfg.cellSize}-${render}-seed${cfg.seed}-${stamp}.txt`;
+    }
+
+    function downloadResults() {
+        const text = buildExportText(_lastResults, _lastConfig, _lastRunAt);
+        const url = URL.createObjectURL(new Blob([text + '\n'], {type: 'text/plain;charset=utf-8'}));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = resultsFileName(_lastConfig, _lastRunAt);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+
     document.getElementById('exportBtn').addEventListener('click', () => {
-        document.getElementById('exportText').value = buildExportText(_lastResults, _lastConfig);
+        document.getElementById('exportText').value = buildExportText(_lastResults, _lastConfig, _lastRunAt);
         document.getElementById('exportOverlay').classList.add('visible');
     });
+    document.getElementById('downloadBtn').addEventListener('click', downloadResults);
     document.getElementById('closeExportBtn').addEventListener('click', () => {
         document.getElementById('exportOverlay').classList.remove('visible');
     });
