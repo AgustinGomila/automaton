@@ -76,4 +76,3 @@ class PatternLoader {
 
 /** Instancia singleton — importar este símbolo en lugar de `window.patternLoader`. */
 export const patternLoader = new PatternLoader();
-export {PatternLoader};

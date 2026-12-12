@@ -96,4 +96,3 @@ class RulesLoader {
 
 /** Instancia singleton — importar este símbolo en lugar de `window.rulesLoader`. */
 export const rulesLoader = new RulesLoader();
-export {RulesLoader};

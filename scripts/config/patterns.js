@@ -8,7 +8,7 @@
  *   - window.PATTERNS → patternLoader.PATTERNS
  *   - window.RULES    → rulesLoader.RULES
  *   - window.t()      → importado de i18n.js
- *   - Exporta PatternManager, rotateMatrix, getPatternWithRotation.
+ *   - Exporta PatternManager y getPatternWithRotation.
  */
 
 import {eventBus, Events} from '../infrastructure/event-bus.js';
@@ -599,4 +599,4 @@ class PatternManager {
     }
 }
 
-export {PatternManager, rotateMatrix, getPatternWithRotation};
+export {PatternManager, getPatternWithRotation};

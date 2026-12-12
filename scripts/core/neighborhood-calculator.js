@@ -358,4 +358,4 @@ class NeighborhoodCalculator {
     }
 }
 
-export {NeighborhoodCalculator, WRAP_MODES};
+export {NeighborhoodCalculator};

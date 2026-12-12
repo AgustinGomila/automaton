@@ -437,8 +437,8 @@ class UIController {
     }
 
     _handleKeyDown(e) {
-        this._canvasController.ctrlPressed = e.key === Keys.CONTROL ? true : this._canvasController._ctrlPressed;
-        this._canvasController.shiftPressed = e.key === Keys.SHIFT ? true : this._canvasController.shiftPressed;
+        if (e.key === Keys.CONTROL) this._canvasController.ctrlPressed = true;
+        if (e.key === Keys.SHIFT) this._canvasController.shiftPressed = true;
         if (e.key === Keys.ALT) {
             e.preventDefault();
             this._canvasController.altPressed = true;

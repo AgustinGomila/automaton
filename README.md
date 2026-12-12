@@ -310,7 +310,7 @@ automaton/
     │   └── pattern-loader.js           # Singleton patternLoader, emite patterns:loaded
     │
     └── ui/
-        ├── i18n.js                     # Singleton i18n + t(), emite i18n:localeChanged
+        ├── i18n.js                     # Singleton i18n + t(), avisa cambios con onLocaleChange()
         ├── ui-controller.js            # Coordinador principal de UI
         ├── canvas-controller.js        # Mouse/touch, dibujo, pan, selección
         ├── drawing-tool.js             # Pincel Bresenham + flood fill

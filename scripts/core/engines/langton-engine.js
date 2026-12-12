@@ -32,7 +32,7 @@
  * R=horario, L=antihorario, U=media vuelta, N=sin giro. Los ruleString
  * ('RL', 'LLRR'...) son secuencias de estos chars, no constantes sueltas.
  */
-export const LangtonTurn = Object.freeze({
+const LangtonTurn = Object.freeze({
     RIGHT: 'R',
     LEFT: 'L',
     UTURN: 'U',

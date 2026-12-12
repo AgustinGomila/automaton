@@ -2,7 +2,6 @@
  * Sistema de Internacionalización (i18n) para Autómata Celular
  * Soporta: Español (es) - default, Inglés (en)
  */
-import {eventBus} from '../infrastructure/event-bus.js';
 
 class I18n {
     constructor() {
@@ -715,10 +714,6 @@ class I18n {
         // Notificar a observadores solo si cambió
         if (previousLocale !== locale) {
             this._notifyObservers();
-            eventBus?.emit('i18n:localeChanged', {
-                locale,
-                previous: previousLocale
-            });
 
             // Actualizar DOM si está inicializado
             if (updateDOM && this._initialized) {
