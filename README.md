@@ -67,6 +67,9 @@ completa del grid e internacionalización ES/EN.
   `Set<number>` de candidatos actualizado incrementalmente. A 1000×1000 el paso es equivalente al de 400×400
 - **RD-2D — una sola pasada por paso**: el hot-loop calcula los 4 vecinos XOR inline, escribe el grid binario y
   cuenta la población en el mismo recorrido column-major
+- **Vecindades de radio > 1**: Moore de cualquier radio cuenta vecinos con una suma de caja deslizante, O(N) sin
+  importar el radio; Von Neumann y las vecindades custom suman columnas desplazadas sin módulos (Conway r3 ~35× más
+  rápido)
 - Worker propio y renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
 - Grid de hasta 2000×2000 celdas
 - 10 niveles de velocidad con control de pasos por frame

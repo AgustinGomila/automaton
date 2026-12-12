@@ -28,12 +28,20 @@ let generation = 0;
 let frontGrid = null;
 let backGrid = null;
 
-const birthTable = new Uint8Array(9);
-const survivalTable = new Uint8Array(9);
+// Indexadas por nº de vecinos: 441 cubre la caja Moore de radio 10 (igual que
+// RuleEngine.LUT_SIZE); con 9 entradas los conteos ≥9 leían undefined.
+const birthTable = new Uint8Array(441);
+const survivalTable = new Uint8Array(441);
 
 let _changedBuf = new Uint32Array(0);
 let neighborOffsets = null;
 let isMoore1 = false;
+let boxRadius = 0;
+
+// Buffers de stepGeneric (ver countBox / countByOffsets)
+let _counts = null;
+let _vert = null;
+let _run = null;
 
 // ─── Inicialización ───────────────────────────────────────────────────────────
 
@@ -57,6 +65,8 @@ function init(data) {
     neighborOffsets = data.neighborOffsets;
     isMoore1 = data.neighborOffsets.length === 8 &&
         data.neighborOffsets.every(o => Math.abs(o.dx) <= 1 && Math.abs(o.dy) <= 1);
+    boxRadius = boxRadiusOf(neighborOffsets);
+    _counts = null;
 
     // Construir grid column-major desde flatGrid (índice plano x*height+y)
     const flat = new Uint8Array(data.gridFlat);
@@ -327,30 +337,167 @@ function stepMoore1WrapPartial() {
 
 // ─── Genérico para vecindades no-Moore-1 ─────────────────────────────────────
 
+/**
+ * Cuenta los vecinos de todo el grid (caja Moore: O(N) para cualquier radio;
+ * otros offsets: O(N·K) sin módulos) y aplica la regla. Mismo esquema que
+ * NeighborhoodCalculator.countAll + RuleEngine.nextGenerationFromCounts.
+ */
 function stepGeneric() {
-    let changedCount = 0;
-    const offsets = neighborOffsets;
+    const total = width * height;
+    if (!_counts || _counts.length !== total) {
+        _counts = new Uint16Array(total);
+        _vert = null;
+        _run = null;
+    }
+    const r = boxRadius;
+    if (r > 0 && r < width && r < height) {
+        if (!_vert) {
+            _vert = new Uint8Array(total);
+            _run = new Uint16Array(height);
+        }
+        countBox(frontGrid, width, height, r, wrapX, wrapY, _vert, _run, _counts);
+    } else {
+        countByOffsets(frontGrid, width, height, neighborOffsets, wrapX, wrapY, _counts);
+    }
 
+    let changedCount = 0;
     for (let x = 0; x < width; x++) {
+        const col = frontGrid[x];
         const out = backGrid[x];
+        const base = x * height;
         for (let y = 0; y < height; y++) {
-            let n = 0;
-            for (let i = 0; i < offsets.length; i++) {
-                let nx = x + offsets[i].dx;
-                let ny = y + offsets[i].dy;
-                if (wrapX) nx = ((nx % width) + width) % width;
-                else if (nx < 0 || nx >= width) continue;
-                if (wrapY) ny = ((ny % height) + height) % height;
-                else if (ny < 0 || ny >= height) continue;
-                n += frontGrid[nx][ny];
-            }
-            const cur = frontGrid[x][y];
+            const cur = col[y];
+            const n = _counts[base + y];
             const next = cur ? survivalTable[n] : birthTable[n];
             out[y] = next;
-            if (next !== cur) _changedBuf[changedCount++] = x * height + y;
+            if (next !== cur) _changedBuf[changedCount++] = base + y;
         }
     }
     return changedCount;
+}
+
+// ─── Conteo de vecinos de todo el grid ───────────────────────────────────────
+// Copia de las funciones de scripts/core/neighborhood-calculator.js (este
+// worker es un script clásico y no puede importarlas): mantenerlas sincronizadas.
+
+/**
+ * Radio r si los offsets son exactamente la caja Moore (2r+1)² sin el centro,
+ * 0 si no. Habilita la suma de caja de countBox() también para vecindades custom.
+ * @param {Array<{dx:number,dy:number}>} offsets
+ * @returns {number}
+ */
+function boxRadiusOf(offsets) {
+    let r = 0;
+    for (const {dx, dy} of offsets) r = Math.max(r, Math.abs(dx), Math.abs(dy));
+    if (r === 0 || offsets.length !== (2 * r + 1) ** 2 - 1) return 0;
+    const seen = new Set();
+    for (const {dx, dy} of offsets) {
+        if (dx === 0 && dy === 0) return 0;
+        seen.add(dx + ',' + dy);
+    }
+    return seen.size === offsets.length ? r : 0;
+}
+
+/**
+ * Vecinos en la caja Moore de radio r (sin la celda propia), separable:
+ *   1. vert[x·h+y] = Σ grid[x][y+dy], dy ∈ [−r, r]   — ventana deslizante por columna
+ *   2. out = Σ vert[x+dx][y], dx ∈ [−r, r], − grid[x][y] — ventana deslizante sobre columnas
+ * O(N) para cualquier r. Requiere r < width y r < height (un solo ajuste de wrap
+ * por borde de ventana); con wrap y ventana mayor que el eje, una celda se cuenta
+ * tantas veces como aparece en la ventana, igual que los offsets con módulo.
+ */
+function countBox(grid, w, h, r, wrapX, wrapY, vert, run, out) {
+    // 1. Suma vertical por columna
+    for (let x = 0; x < w; x++) {
+        const col = grid[x];
+        const base = x * h;
+        let s = 0;
+        for (let dy = -r; dy <= r; dy++) {
+            let y = dy;
+            if (y < 0) {
+                if (!wrapY) continue;
+                y += h;
+            } else if (y >= h) {
+                if (!wrapY) continue;
+                y -= h;
+            }
+            s += col[y];
+        }
+        for (let y = 0; y < h; y++) {
+            vert[base + y] = s;
+            const enter = y + r + 1;   // fila que entra al avanzar a y+1
+            const leave = y - r;       // fila que sale
+            if (enter < h) s += col[enter];
+            else if (wrapY) s += col[enter - h];
+            if (leave >= 0) s -= col[leave];
+            else if (wrapY) s -= col[leave + h];
+        }
+    }
+
+    // 2. Suma horizontal deslizante; run[y] = Σ vert de las columnas de la ventana
+    run.fill(0);
+    for (let dx = -r; dx <= r; dx++) {
+        let x = dx;
+        if (x < 0) {
+            if (!wrapX) continue;
+            x += w;
+        } else if (x >= w) {
+            if (!wrapX) continue;
+            x -= w;
+        }
+        const b = x * h;
+        for (let y = 0; y < h; y++) run[y] += vert[b + y];
+    }
+    for (let x = 0; x < w; x++) {
+        const col = grid[x];
+        const base = x * h;
+        for (let y = 0; y < h; y++) out[base + y] = run[y] - col[y];
+
+        let enter = x + r + 1;
+        let leave = x - r;
+        if (enter >= w) enter = wrapX ? enter - w : -1;
+        if (leave < 0) leave = wrapX ? leave + w : -1;
+        if (enter >= 0) {
+            const b = enter * h;
+            for (let y = 0; y < h; y++) run[y] += vert[b + y];
+        }
+        if (leave >= 0) {
+            const b = leave * h;
+            for (let y = 0; y < h; y++) run[y] -= vert[b + y];
+        }
+    }
+}
+
+/**
+ * Vecinos para offsets arbitrarios: por cada offset suma la columna fuente
+ * desplazada sobre todo el grid. El wrap se resuelve una vez por columna (dx)
+ * y partiendo el rango de y en tramos (dy), sin módulos en el bucle interno.
+ */
+function countByOffsets(grid, w, h, offsets, wrapX, wrapY, out) {
+    out.fill(0);
+    for (const o of offsets) {
+        const dx = o.dx;
+        let dy = o.dy;
+        if (wrapY) dy %= h;                  // |dy| < h
+        else if (dy >= h || dy <= -h) continue;
+        const lo = Math.max(0, -dy);         // y + dy ∈ [0, h) para y ∈ [lo, hi)
+        const hi = Math.min(h, h - dy);
+
+        for (let x = 0; x < w; x++) {
+            let sx = x + dx;
+            if (sx < 0 || sx >= w) {
+                if (!wrapX) continue;
+                sx = ((sx % w) + w) % w;
+            }
+            const src = grid[sx];
+            const base = x * h;
+            for (let y = lo; y < hi; y++) out[base + y] += src[y + dy];
+            if (wrapY) {
+                for (let y = 0; y < lo; y++) out[base + y] += src[y + dy + h];
+                for (let y = hi; y < h; y++) out[base + y] += src[y + dy - h];
+            }
+        }
+    }
 }
 
 // ─── Actualización de configuración en caliente ───────────────────────────────

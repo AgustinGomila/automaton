@@ -66,6 +66,8 @@ internationalization.
   `Set<number>` of candidates updated incrementally. At 1000×1000 the step time matches 400×400
 - **RD-2D — single pass per step**: the hot-loop computes the 4 XOR neighbors inline, writes the binary grid and
   counts the population in the same column-major sweep
+- **Neighborhoods with radius > 1**: Moore of any radius counts neighbors with a sliding box sum, O(N) regardless of
+  the radius; Von Neumann and custom neighborhoods add shifted columns without modulo (Conway r3 ~35× faster)
 - Dedicated worker and WebGL2 accelerated renderer for the triangular grid (Canvas 2D fallback)
 - Grid up to 2000×2000 cells
 - 10 speed levels with steps-per-frame control

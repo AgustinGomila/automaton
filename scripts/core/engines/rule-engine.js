@@ -63,50 +63,44 @@ class RuleEngine {
         return Array.isArray(arr) && arr.every(n => Number.isInteger(n) && n >= 0 && n <= 8);
     }
 
-    computeNextState(currentState, neighborCount) {
-        return currentState
-            ? this._survivalLUT[neighborCount]
-            : this._birthLUT[neighborCount];
-    }
-
     // =========================================
     // PASO GENÉRICO — cualquier vecindad / radio
     // =========================================
 
     /**
-     * Genera la siguiente generación usando el algoritmo general.
+     * Aplica la regla con los vecinos ya contados para todo el grid
+     * (NeighborhoodCalculator.countAll): cualquier vecindad, radio o wrap.
      *
-     * @param {Uint8Array[]} currentGrid  — column-major, width columnas
-     * @param {Function}     countNeighbors — (x, y) => number
-     * @param {Uint8Array[]|null} outGrid  — back buffer; null → crear nuevo
-     * @param {number}       [width]       — columnas (default currentGrid.length)
-     * @param {number}       [height]      — filas    (default columna[0].length)
+     * @param {Uint8Array[]} currentGrid — column-major, width columnas
+     * @param {Uint8Array[]} outGrid     — back buffer
+     * @param {Uint16Array}  counts      — vecinos por celda, índice x·height + y
+     * @param {number}       width
+     * @param {number}       height
      * @returns {{ newGrid, changedCells: Uint32Array, changedCount, generationStats }}
      */
-    nextGeneration(currentGrid, countNeighbors, outGrid = null,
-                   width = currentGrid.length,
-                   height = currentGrid[0]?.length ?? width) {
-
-        const newGrid = outGrid ||
-            Array.from({length: width}, () => new Uint8Array(height));
+    nextGenerationFromCounts(currentGrid, outGrid, counts, width, height) {
         const buf = this._ensureChangedBuf(width, height);
-
+        const bLUT = this._birthLUT, sLUT = this._survivalLUT;
         let changedCount = 0, births = 0, deaths = 0;
 
         for (let x = 0; x < width; x++) {
+            const col = currentGrid[x];
+            const out = outGrid[x];
+            const base = x * height;
             for (let y = 0; y < height; y++) {
-                const current = currentGrid[x][y];
-                const next = this.computeNextState(current, countNeighbors(x, y));
-                newGrid[x][y] = next;
+                const current = col[y];
+                const n = counts[base + y];
+                const next = current ? sLUT[n] : bLUT[n];
+                out[y] = next;
                 if (next !== current) {
-                    buf[changedCount++] = x * height + y;
+                    buf[changedCount++] = base + y;
                     if (current === 0) births++; else deaths++;
                 }
             }
         }
 
         return {
-            newGrid, changedCells: buf, changedCount,
+            newGrid: outGrid, changedCells: buf, changedCount,
             generationStats: {births, deaths, totalChanges: changedCount}
         };
     }

@@ -98,11 +98,10 @@ class CellularAutomatonCore {
                 this.gridManager.grid, outGrid,
                 this.neighborhood.wrapX, this.neighborhood.wrapY,
                 width, height)
-            : this.ruleEngine.nextGeneration(
-                this.gridManager.grid,
-                (x, y) => this.neighborhood.countNeighbors(x, y,
-                    (nx, ny) => this.gridManager.getCell(nx, ny)),
-                outGrid, width, height);
+            : this.ruleEngine.nextGenerationFromCounts(
+                this.gridManager.grid, outGrid,
+                this.neighborhood.countAll(this.gridManager.grid, width, height),
+                width, height);
 
         this.gridManager.swapBuffers();
         this.generation++;
