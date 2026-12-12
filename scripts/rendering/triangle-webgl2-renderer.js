@@ -344,7 +344,8 @@ class TriangleWebGL2Renderer {
         this._coolingLen = 0;
         this._dyingLen = 0;
 
-        // Cota superior: todas las celdas visibles a la vez
+        // Cota inicial: todas las celdas (el llenado sin ramas escribe hasta la
+        // última celda visible); con born/dying se agranda si hace falta
         this._instances = new Uint32Array(total);
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
@@ -423,47 +424,77 @@ class TriangleWebGL2Renderer {
     }
 
     /**
-     * Llena _instances con los triángulos visibles, recorriendo por columna
-     * (layout grid[q][r]; las edades usan el mismo índice q·rows + r). Solo las
-     * columnas y filas que tocan el viewport: con zoom alto es una fracción del grid.
+     * Llena _instances con los triángulos visibles (solo columnas y filas que
+     * tocan el viewport; con zoom alto es una fracción del grid).
+     *
+     * 1. Vivas, color alive, recorriendo por columna sin ramas: se escribe
+     *    siempre y n avanza solo si la celda está viva. Con estados aleatorios
+     *    un `if` por celda fallaba la predicción la mitad de las veces.
+     * 2. Actividad desde las listas de cooldown (pocas celdas), después de las
+     *    vivas: en un mismo draw las instancias se rasterizan en orden, así que
+     *    born pisa a la viva del mismo triángulo; dying dibuja una celda muerta.
      * @returns {number} nº de instancias
      */
     _fillInstances() {
         const gm = this.gridManager;
         const rows = gm.height;
         const grid = gm.grid;
-        const out = this._instances;
-        let n = 0;
-
+        let out = this._instances;
         const {q0, q1, r0, r1} = this._viewport.triangleRange(this.cellSize, gm.width, rows);
 
-        if (!this.showActivityEffect || this.destroboscope) {
-            for (let q = q0; q < q1; q++) {
-                const col = grid[q];
-                const base = q * rows;
-                for (let r = r0; r < r1; r++) {
-                    if (col[r]) out[n++] = (base + r) * 4;   // + COLOR_ALIVE
-                }
-            }
-            return n;
-        }
-
-        const ages = this._activityAges;
-        const dAges = this._dyingAges;
-        const cooldown = this._activityCooldown;
+        let n = 0;
         for (let q = q0; q < q1; q++) {
             const col = grid[q];
             const base = q * rows;
             for (let r = r0; r < r1; r++) {
-                const i = base + r;
-                if (col[r]) {
-                    out[n++] = i * 4 + (ages[i] < cooldown ? COLOR_BORN : COLOR_ALIVE);
-                } else if (dAges[i] < cooldown) {
-                    out[n++] = i * 4 + COLOR_DYING;
-                }
+                out[n] = (base + r) * 4;   // + COLOR_ALIVE
+                n += col[r];
+            }
+        }
+        if (!this.showActivityEffect || this.destroboscope) return n;
+
+        const extra = this._coolingLen + this._dyingLen;
+        if (n + extra > out.length) out = this._growInstances(n + extra, n);
+        const cooldown = this._activityCooldown;
+
+        const cooling = this._coolingList;
+        const ages = this._activityAges;
+        for (let k = 0; k < this._coolingLen; k++) {
+            const idx = cooling[k];
+            const q = (idx / rows) | 0;
+            const r = idx - q * rows;
+            // edad < cooldown y viva (una edición puede haberla matado sin pasar por la actividad)
+            if (q >= q0 && q < q1 && r >= r0 && r < r1 && ages[idx] < cooldown && grid[q][r]) {
+                out[n++] = idx * 4 + COLOR_BORN;
+            }
+        }
+
+        const dying = this._dyingList;
+        const dAges = this._dyingAges;
+        for (let k = 0; k < this._dyingLen; k++) {
+            const idx = dying[k];
+            const q = (idx / rows) | 0;
+            const r = idx - q * rows;
+            if (q >= q0 && q < q1 && r >= r0 && r < r1 && dAges[idx] < cooldown && !grid[q][r]) {
+                out[n++] = idx * 4 + COLOR_DYING;
             }
         }
         return n;
+    }
+
+    /**
+     * Agranda el buffer de instancias (CPU y GPU) conservando las `keep` primeras.
+     * Vivas + born + dying puede superar el nº de celdas.
+     */
+    _growInstances(needed, keep) {
+        const grown = new Uint32Array(Math.ceil(needed * 1.25));
+        grown.set(this._instances.subarray(0, keep));
+        this._instances = grown;
+        const gl = this.gl;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, grown.length * 4, gl.DYNAMIC_DRAW);
+        this._gpuCapacity = grown.length;
+        return grown;
     }
 
     /** Color CSS → [r, g, b] normalizado, cacheado por string. */

@@ -487,6 +487,23 @@ WebGL deshabilitado: capa de ~1018×515 a cualquier zoom, 10 191 triángulos con
 correcto y mismo mouse a zoom 11 con scroll; al volver a modo estándar `#canvas` recupera
 su tamaño.
 
+#### Triangle — instancias sin ramas
+
+Con un patrón denso a pantalla completa (2.1M triángulos visibles), `_fillInstances`
+medía 6–13 ms: un `if` por celda con estado aleatorio falla la predicción la mitad de las
+veces. **Cambio:** las vivas se escriben sin ramas (se escribe siempre y el índice avanza
+solo si la celda está viva) y born/dying se agregan desde las listas de cooldown, después
+de las vivas: en un mismo draw las instancias se rasterizan en orden y born pisa a la viva
+del mismo triángulo. **Paridad:** color final por triángulo idéntico al anterior en 324
+chequeos (con actividad, sin actividad, destroboscopio y ediciones que matan celdas en
+cooldown).
+
+| Node, 2990×713 todo visible | Antes        | Después     | Mejora      |
+|-----------------------------|--------------|-------------|-------------|
+| Regla 50 con actividad      | 9.8–10.3 ms  | 4.5–5.3 ms  | **~2×**     |
+| Regla 110 con actividad     | 10.5–13.1 ms | 3.4–3.5 ms  | **~3.4×**   |
+| Sin actividad               | 6.5–7.1 ms   | 3.1–3.4 ms  | **~2.1×**   |
+
 #### Triangle — worker eliminado
 
 `TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,
@@ -543,5 +560,7 @@ lo resolvió el path pixel.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — render a pantalla completa.** ~4–8 ms con 2.1M triángulos: `_fillInstances`
-  recorre todo el grid visible en JS cada frame. Medir antes de optimizar.
+- **Triangle — subida de instancias.** A pantalla completa con un patrón denso se suben
+  4–6 MB por frame (un `uint32` por triángulo visible). Alternativa a evaluar si el
+  overlay lo señala: subir el estado como textura y que el vertex shader decida (sin
+  recorrido en CPU). Medir en el navegador antes.
