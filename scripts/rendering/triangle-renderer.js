@@ -1,12 +1,18 @@
 import {AppConfig} from '../utils/config.js';
+import {strokeTriangleGrid, VisibleViewport} from './visible-viewport.js';
 
 /**
- * TriangleRenderer - Renderer para grids triangulares con grid visible
+ * TriangleRenderer — Renderer Canvas 2D para el grid triangular: fallback de
+ * TriangleWebGL2Renderer cuando no hay WebGL2.
+ *
+ * Dibuja en una capa propia del tamaño de la región visible (VisibleViewport):
+ * #canvas solo aporta layout y eventos del mouse. Con zoom alto el contenido mide
+ * decenas de millones de píxeles y un canvas 2D de ese tamaño excede el tope del
+ * navegador y queda en blanco. Render siempre completo de la región visible.
  */
 class TriangleRenderer {
     constructor(options) {
         this.canvas = options.canvas;
-        this.ctx = this.canvas.getContext('2d', {alpha: false});
         this.container = options.container;
         this.cellSize = options.cellSize || AppConfig.GRID.MAX_CELL_SIZE;
         this.showGrid = options.showGrid !== false;
@@ -20,7 +26,6 @@ class TriangleRenderer {
         this.colorDying = options.colorDying || AppConfig.RENDER.COLOR_DYING;
 
         this.gridManager = null;
-        this._dirtyCells = new Set();
 
         this._activityCooldown = AppConfig.RENDER.ACTIVITY_COOLDOWN;
         this._activityAges = null;
@@ -29,9 +34,16 @@ class TriangleRenderer {
         this._dyingCells = new Set();
         this._pathCache = new Map();
         this._cachedCellSize = 0;
-        this._isFirstRender = true;
 
-        // Offscreen canvas de grilla — construido una sola vez, blitado O(1) por frame
+        // Capa de dibujo sobre la región visible de #canvas (hermana de #canvas)
+        this._layer = document.createElement('canvas');
+        this._layer.style.cssText = 'position:absolute;pointer-events:none;';
+        this.ctx = this._layer.getContext('2d', {alpha: false});
+        this.canvas.insertAdjacentElement('afterend', this._layer);
+        this._viewport = new VisibleViewport(this.canvas, () => this.render());
+        this._layerKey = '';
+
+        // Grilla del tamaño de la región visible: se rehace al cambiar región o zoom
         this._gridOffscreen = null;
         this._gridOffscreenCtx = null;
         this._gridDirty = true;
@@ -42,9 +54,6 @@ class TriangleRenderer {
         this._rebuildPathCache();
         this._resizeCanvas();
         this._allocActivityArrays();
-        this._gridDirty = true;
-        this._isFirstRender = true;
-        this.markAllDirty();
     }
 
     _rebuildPathCache() {
@@ -81,9 +90,6 @@ class TriangleRenderer {
         if (this.gridManager) {
             this._resizeCanvas();
             this._allocActivityArrays();
-            this._gridDirty = true;
-            this._isFirstRender = true;
-            this.markAllDirty();
         }
     }
 
@@ -93,228 +99,107 @@ class TriangleRenderer {
         const size = this.cellSize;
         const h = size * Math.sqrt(3) / 2;
 
-        // Dimensiones geométricas del bitmap (base para render y getCellFromMouse)
-        const width = (this.gridManager.width - 1) * (size / 2) + size;
-        const height = (this.gridManager.height - 1) * h + h;
+        // Dimensiones geométricas del contenido (base para render y getCellFromMouse).
+        // El CSS refleja el contenido exactamente (sin stretch): los triángulos son
+        // equiláteros.
+        const width = Math.ceil((this.gridManager.width - 1) * (size / 2) + size);
+        const height = Math.ceil((this.gridManager.height - 1) * h + h);
+        this._viewport.setSize(width, height, this.container);
+        this._syncLayer(true);
+    }
 
-        this.canvas.width = Math.ceil(width);
-        this.canvas.height = Math.ceil(height);
-
-        // El CSS refleja el bitmap exactamente (sin stretch).
-        // fittedCellSize en special-engine-manager se calcula para que bitmapH ≈ origH,
-        // por lo que el canvas llena el espacio sin escalar y los triángulos son equiláteros.
-        // autoSizeGrid usa gh = floor(availH / (√3/2 × cs)) para la misma garantía.
-        this.canvas.style.width = this.canvas.width + 'px';
-        this.canvas.style.height = this.canvas.height + 'px';
-
-        if (this.container) {
-            this.container.style.width = (this.canvas.width + 20) + 'px';
-            this.container.style.height = (this.canvas.height + 20) + 'px';
-        }
-
+    /** Ajusta la capa de dibujo a la región visible si cambió. */
+    _syncLayer(force = false) {
+        const vp = this._viewport;
+        if (!force && vp.key === this._layerKey) return;
+        this._layerKey = vp.key;
+        this._layer.width = Math.max(1, vp.w);
+        this._layer.height = Math.max(1, vp.h);
+        vp.place(this._layer);
         this._gridDirty = true;
     }
 
     render(options = {}) {
         if (!this.gridManager) return;
-
-        // TriangleRenderer siempre usa _renderFull: la geometría triangular hace que
-        // el dirty render produzca artefactos de borde inevitables (los bounding boxes
-        // de triángulos adyacentes se solapan, el stroke no coincide con la grilla real,
-        // y el antialiasing sangra fuera del path). _renderFull con offscreen blit
-        // es O(cols×rows) fills + O(1) drawImage — suficientemente eficiente.
+        this._viewport.update();
+        this._syncLayer();
         this._renderFull();
-        this._isFirstRender = false;
-        this._dirtyCells.clear();
     }
 
     _renderFull() {
         const ctx = this.ctx;
-        const width = this.canvas.width;
-        const height = this.canvas.height;
+        const vp = this._viewport;
+        const width = this._layer.width;
+        const height = this._layer.height;
 
         // Fondo
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = this.colorDead;
         ctx.fillRect(0, 0, width, height);
 
-        // Grid de fondo — blit del offscreen, O(1) por frame
+        // Grilla — blit del offscreen, O(1) por frame
         if (this.showGrid) {
             if (this._gridDirty) this._buildGridOffscreen();
             if (this._gridOffscreen) ctx.drawImage(this._gridOffscreen, 0, 0);
         }
 
-        // setTransform (1 call) en lugar de save/translate/restore (3 calls).
-        // Coordenadas inline en lugar de toCartesian() — sin allocación de objeto por celda.
+        // Solo los triángulos que tocan la región visible. setTransform (1 call)
+        // en lugar de save/translate/restore; coordenadas inline, sin objetos.
         const size = this.cellSize;
         const h = size * Math.sqrt(3) / 2;
         const w = size / 2;
         const gm = this.gridManager;
-        const cols = gm.width, rows = gm.height;
         const pathUp = this._pathCache.get('up');
         const pathDown = this._pathCache.get('down');
+        const {q0, q1, r0, r1} = vp.triangleRange(size, gm.width, gm.height);
 
-        for (let r = 0; r < rows; r++) {
-            const py = r * h;
-            for (let q = 0; q < cols; q++) {
+        for (let r = r0; r < r1; r++) {
+            const py = r * h - vp.y;
+            for (let q = q0; q < q1; q++) {
                 const color = this._cellColor(q, r, gm.grid[q][r]);
                 if (!color) continue;
 
                 ctx.fillStyle = color;
-                ctx.setTransform(1, 0, 0, 1, q * w, py);
+                ctx.setTransform(1, 0, 0, 1, q * w - vp.x, py);
                 ctx.fill(((q + r) & 1) === 0 ? pathUp : pathDown);
             }
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    /**
-     * Construye el offscreen canvas de grilla triangular.
-     *
-     * Coordenadas reales (toCartesian): celda (q,r) → translate(q×w, r×h), w=size/2
-     *   △UP  paths:   top=(w,0), bl=(0,h), br=(2w,h)
-     *   △DOWN paths:  tl=(0,0),  tr=(2w,0), bot=(w,h)
-     *
-     * Las 3 familias de aristas son continuas (sin gaps):
-     *
-     *   H  — Horizontales: y = r×h  para r=0..rows
-     *         (top de UP y DOWN de cada fila, coincide con bot del row anterior)
-     *
-     *   ↙  — Diagonal slope −√3 (top→bot-left de △UP):  x + y/√3 = xi = k×w
-     *         k ∈ [1, ceil((cw + ch/√3) / w)]
-     *         moveTo(xi, 0) → lineTo(xi − ch/√3, ch)
-     *
-     *   ↘  — Diagonal slope +√3 (top→bot-right de △UP):  x − y/√3 = xi = k×w
-     *         k ∈ [ceil(−ch/√3 / w), floor(cw / w)]
-     *         moveTo(xi, 0) → lineTo(xi + ch/√3, ch)
-     *
-     * Canvas recorta automáticamente → moveTo siempre en y=0, sin clipping manual.
-     * Coste: O(cols + rows) líneas, 3 strokes. Coste por frame: O(1) via drawImage.
-     */
+    /** Grilla de la región visible en un offscreen de su tamaño (ver strokeTriangleGrid). */
     _buildGridOffscreen() {
-        if (!this.gridManager) return;
-
-        const cw = this.canvas.width;
-        const ch = this.canvas.height;
+        this._gridDirty = false;
+        const w = this._layer.width;
+        const h = this._layer.height;
 
         if (!this._gridOffscreen) {
             this._gridOffscreen = document.createElement('canvas');
             this._gridOffscreenCtx = this._gridOffscreen.getContext('2d', {alpha: true});
         }
-        if (this._gridOffscreen.width !== cw || this._gridOffscreen.height !== ch) {
-            this._gridOffscreen.width = cw;
-            this._gridOffscreen.height = ch;
+        if (this._gridOffscreen.width !== w || this._gridOffscreen.height !== h) {
+            this._gridOffscreen.width = w;
+            this._gridOffscreen.height = h;
+        } else {
+            this._gridOffscreenCtx.clearRect(0, 0, w, h);
         }
+        if (!this.showGrid) return;
 
-        const octx = this._gridOffscreenCtx;
-        octx.clearRect(0, 0, cw, ch);
-
-        if (!this.showGrid) {
-            this._gridDirty = false;
-            return;
-        }
-
-        const size = this.cellSize;
-        const h = size * Math.sqrt(3) / 2;
-        const w = size / 2;
-        const SQRT3 = Math.sqrt(3);
-        const rows = this.gridManager.height;
-
-        octx.strokeStyle = this.colorGrid;
-        octx.lineWidth = 0.5;
-
-        // ── Familia H: horizontales y = r×h ──────────────────────────────
-        octx.beginPath();
-        for (let r = 0; r <= rows; r++) {
-            const y = r * h;
-            if (y > ch) break;
-            octx.moveTo(0, y);
-            octx.lineTo(cw, y);
-        }
-        octx.stroke();
-
-        // ── Familia ↙: slope −√3, x + y/√3 = k×w ────────────────────────
-        // Solo k impares — las aristas reales tienen k=q+r+1 (UP, q+r par→k impar)
-        // y k=q+r+2 (DOWN, q+r impar→k impar). Los k pares son líneas espurias.
-        {
-            const kMax = Math.ceil((cw + ch / SQRT3) / w);
-            octx.beginPath();
-            for (let k = 1; k <= kMax; k += 2) {
-                const xi = k * w;
-                octx.moveTo(xi, 0);
-                octx.lineTo(xi - ch / SQRT3, ch);
-            }
-            octx.stroke();
-        }
-
-        // ── Familia ↘: slope +√3, x − y/√3 = k×w ────────────────────────
-        // Solo k impares — k=q−r+1 (UP, q+r par→k impar) y k=q−r (DOWN, q+r impar→k impar).
-        {
-            const kMin = Math.ceil(-ch / SQRT3 / w);
-            const kMax = Math.floor(cw / w);
-            const kStart = (kMin % 2 !== 0) ? kMin : kMin + 1;  // primer k impar
-            octx.beginPath();
-            for (let k = kStart; k <= kMax; k += 2) {
-                const xi = k * w;
-                octx.moveTo(xi, 0);
-                octx.lineTo(xi + ch / SQRT3, ch);
-            }
-            octx.stroke();
-        }
-
-        this._gridDirty = false;
+        strokeTriangleGrid(this._gridOffscreenCtx, this._viewport, this.cellSize,
+            this.gridManager.height, this.colorGrid);
     }
 
-    _renderDirty() {
-        const ctx = this.ctx;
-        const size = this.cellSize;
-        const pathUp = this._pathCache.get('up');
-        const pathDown = this._pathCache.get('down');
-        const gm = this.gridManager;
-
-        ctx.lineWidth = 0.5;
-
-        for (const packed of this._dirtyCells) {
-            const q = packed >>> 16;
-            const r = packed & 0xFFFF;
-
-            const state = gm.grid[q][r];
-            const color = this._cellColor(q, r, state);
-            const pos = gm.toCartesian(q, r, size);
-            const path = pos.orientation === 'up' ? pathUp : pathDown;
-
-            ctx.fillStyle = color ?? this.colorDead;
-            ctx.save();
-            ctx.translate(pos.x, pos.y);
-            ctx.fill(path);
-            // stroke(path) con Path2D explícito — ctx.stroke() sin argumento usaría
-            // el current path del contexto (incorrecto), no el Path2D del fill.
-            ctx.strokeStyle = this.colorDead;
-            ctx.stroke(path);
-            if (this.showGrid) {
-                ctx.strokeStyle = this.colorGrid;
-                ctx.stroke(path);
-            }
-            ctx.restore();
-        }
-    }
-
+    /** No-op: render() siempre repinta completo la región visible. */
     markDirty(q, r) {
-        if (!this.gridManager) return;
-        if (q >= 0 && q < this.gridManager.width && r >= 0 && r < this.gridManager.height) {
-            this._dirtyCells.add((q << 16) | r);
-        }
     }
 
+    /** No-op: ver markDirty. */
     markAllDirty() {
-        if (!this.gridManager) return;
-        this._isFirstRender = true;
     }
 
     toggleGrid() {
         this.showGrid = !this.showGrid;
         this._gridDirty = true;
-        this._isFirstRender = true;
-        this.markAllDirty();
         return this.showGrid;
     }
 
@@ -330,12 +215,8 @@ class TriangleRenderer {
     }
 
     getCellFromMouse(clientX, clientY) {
-        const rect = this.canvas.getBoundingClientRect();
-        const scaleX = this.canvas.width / rect.width;
-        const scaleY = this.canvas.height / rect.height;
-        const x = (clientX - rect.left) * scaleX;
-        const y = (clientY - rect.top) * scaleY;
-
+        if (!this.gridManager) return null;
+        const {x, y} = this._viewport.toContent(clientX, clientY);
         return this.gridManager.fromCartesian(x, y, this.cellSize);
     }
 
@@ -359,9 +240,8 @@ class TriangleRenderer {
 
     /**
      * Avanza contadores de actividad.
-     * Recibe packed ints (q<<16|r) de TriangleEngine (_stepSync y worker).
-     * _activityAges usa índice plano (q*rows+r).
-     * _dirtyCells usa formato (q<<16)|r para compatibilidad con _renderDirty.
+     * Recibe packed ints (q<<16|r) de TriangleEngine; _activityAges usa índice
+     * plano (q*rows+r).
      */
     updateActivityAges(changedCells) {
         if (!this.gridManager || !this._activityAges || !changedCells?.length) return;
@@ -373,17 +253,11 @@ class TriangleRenderer {
 
         // Si más del 20% del grid cambió, el tracking de actividad es costoso
         // (sets O(N)) y visualmente poco significativo — saltearlo este frame.
-        // Las celdas que enfriaban vuelven a su edad base y se repintan: vaciar
-        // los Set sin restaurarlas dejaba su color born/dying fijo.
+        // Las celdas que enfriaban vuelven a su edad base: vaciar los Set sin
+        // restaurarlas dejaba su color born/dying fijo.
         if (changedCells.length > total * 0.2) {
-            for (const idx of this._coolingCells) {
-                this._activityAges[idx] = cooldown;
-                this._dirtyCells.add((((idx / rows) | 0) << 16) | (idx % rows));
-            }
-            for (const idx of this._dyingCells) {
-                this._dyingAges[idx] = cooldown;
-                this._dirtyCells.add((((idx / rows) | 0) << 16) | (idx % rows));
-            }
+            for (const idx of this._coolingCells) this._activityAges[idx] = cooldown;
+            for (const idx of this._dyingCells) this._dyingAges[idx] = cooldown;
             this._coolingCells.clear();
             this._dyingCells.clear();
             return;
@@ -410,20 +284,12 @@ class TriangleRenderer {
 
         for (const idx of this._coolingCells) {
             this._activityAges[idx]++;
-            if (this._activityAges[idx] >= cooldown) {
-                this._coolingCells.delete(idx);
-                const q = (idx / rows) | 0, r = idx % rows;
-                this._dirtyCells.add((q << 16) | r);
-            }
+            if (this._activityAges[idx] >= cooldown) this._coolingCells.delete(idx);
         }
 
         for (const idx of this._dyingCells) {
             this._dyingAges[idx]++;
-            if (this._dyingAges[idx] >= cooldown) {
-                this._dyingCells.delete(idx);
-                const q = (idx / rows) | 0, r = idx % rows;
-                this._dirtyCells.add((q << 16) | r);
-            }
+            if (this._dyingAges[idx] >= cooldown) this._dyingCells.delete(idx);
         }
     }
 
@@ -432,8 +298,6 @@ class TriangleRenderer {
         if (this._dyingAges) this._dyingAges.fill(this._activityCooldown);
         this._coolingCells.clear();
         this._dyingCells.clear();
-        this._isFirstRender = true;
-        this.markAllDirty();
     }
 
     getConfig(key) {
@@ -447,20 +311,18 @@ class TriangleRenderer {
         if (key === 'showGrid') {
             this.showGrid = value;
             this._gridDirty = true;
-            this._isFirstRender = true;
-            this.markAllDirty();
         } else if (key === 'showActivityEffect') {
             this.showActivityEffect = value;
             if (!value) this.resetActivity();
-            this._isFirstRender = true;
         } else if (key === 'destroboscope') {
             this.destroboscope = value;
             this.resetActivity();
-            this._isFirstRender = true;
         }
     }
 
     destroy() {
+        this._viewport.destroy();
+        this._layer.remove();
         this.gridManager = null;
         this._activityAges = null;
         this._dyingAges = null;
@@ -468,7 +330,6 @@ class TriangleRenderer {
         this._gridOffscreenCtx = null;
         this._coolingCells.clear();
         this._dyingCells.clear();
-        this._dirtyCells.clear();
         this._pathCache.clear();
     }
 }

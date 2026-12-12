@@ -291,8 +291,9 @@ automaton/
     │   ├── wasm-renderer.js            # WASM fill_full/fill_dirty, zero-copy ImageData
     │   ├── grid-fill.wat               # WAT source of the WASM module (embedded as base64)
     │   ├── hex-renderer.js             # Hexagonal: pixel-based (small radius) or vector path
-    │   ├── triangle-renderer.js        # Canvas 2D for triangular grid
-    │   └── triangle-webgl2-renderer.js # WebGL2 instanced for triangular grid
+    │   ├── triangle-renderer.js        # Canvas 2D for triangular grid (fallback)
+    │   ├── triangle-webgl2-renderer.js # WebGL2 instanced for triangular grid
+    │   └── visible-viewport.js         # Visible canvas region: Triangle draws only what is visible
     │
     ├── app/
     │   ├── automaton.js                # CellularAutomaton: main coordinator

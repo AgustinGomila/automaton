@@ -474,6 +474,19 @@ cualquier zoom, con drawing buffer igual; a zoom 11 con scroll, 10 191 triángul
 idéntico al grid y misma celda bajo el mouse; contra `TriangleRenderer`, centroides
 idénticos y menos píxeles de borde distintos (MSAA).
 
+#### Triangle — fallback Canvas 2D solo del área visible
+
+`TriangleRenderer` (sin WebGL2) dibujaba sobre `#canvas` a tamaño completo: con zoom alto
+el canvas 2D supera el tope del navegador (~268M px) y queda en blanco. La lógica del área
+visible pasa a un módulo compartido, `rendering/visible-viewport.js` (`VisibleViewport` +
+`strokeTriangleGrid`), que usan ambos renderers: `#canvas` queda con bitmap 1×1 y tamaño
+por CSS (layout, scroll y mouse) y cada renderer dibuja en capas del tamaño de lo visible.
+`TriangleRenderer` recorre solo las celdas visibles, cachea la grilla al tamaño visible y
+pierde su dirty tracking con `Set` (siempre repinta completo). **Verificado** en la app con
+WebGL deshabilitado: capa de ~1018×515 a cualquier zoom, 10 191 triángulos con color
+correcto y mismo mouse a zoom 11 con scroll; al volver a modo estándar `#canvas` recupera
+su tamaño.
+
 #### Triangle — worker eliminado
 
 `TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,
@@ -531,4 +544,4 @@ lo resolvió el path pixel.
 ## Pendientes (plan priorizado)
 
 - **Triangle — render a pantalla completa.** ~4–8 ms con 2.1M triángulos: `_fillInstances`
-  recorre todo el grid en JS cada frame. Medir antes de optimizar.
+  recorre todo el grid visible en JS cada frame. Medir antes de optimizar.
