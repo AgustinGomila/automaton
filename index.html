@@ -829,7 +829,13 @@
                         <span class="stat-label"><i class="fas fa-percentage"></i> <span data-i18n="stats.density">Densidad</span></span>
                         <span class="stat-value density" id="density">0.0%</span>
                     </div>
-                    <div class="perf-overlay" id="perfOverlay" style="display:none;"></div>
+                    <div class="perf-overlay" id="perfOverlay" style="display:none;">
+                        <div class="perf-rows" id="perfRows"></div>
+                        <button class="perf-copy" data-i18n="tooltip.perfCopy" data-i18n-attr="title"
+                                id="perfCopyBtn" title="Copiar datos de rendimiento" type="button">
+                            <i class="fas fa-copy"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Área del Canvas -->

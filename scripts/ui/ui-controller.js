@@ -390,6 +390,10 @@ class UIController {
             this._addEventListener(perfToggle, 'click', () => this._togglePerf());
         }
         this._cleanups.push(eventBus.on(Events.PERF_UPDATE, (perf) => this._updatePerfOverlay(perf)));
+        const perfCopyBtn = document.getElementById('perfCopyBtn');
+        if (perfCopyBtn) {
+            this._addEventListener(perfCopyBtn, 'click', () => this._copyPerfReport(perfCopyBtn));
+        }
 
         const chartToggle = document.getElementById('chartToggle');
         if (chartToggle) {
@@ -689,7 +693,9 @@ class UIController {
 
     _updatePerfOverlay(perf) {
         const overlay = document.getElementById('perfOverlay');
-        if (!overlay || overlay.style.display === 'none') return;
+        const rows = document.getElementById('perfRows');
+        if (!overlay || !rows || overlay.style.display === 'none') return;
+        this._lastPerf = perf;
         const stepMs = perf.stepMs.toFixed(1);
         const renderMs = perf.renderMs.toFixed(1);
         const totalMs = (perf.stepMs + perf.renderMs).toFixed(1);
@@ -700,7 +706,7 @@ class UIController {
         const cls = (ms) => ms < 16 ? '' : ms < 33 ? 'warn' : 'slow';
         // fps ≥50 fluido, 30-50 aceptable, <30 se percibe trabado
         const fpsCls = fps >= 50 ? '' : fps >= 30 ? 'warn' : 'slow';
-        overlay.innerHTML = `
+        rows.innerHTML = `
             <div class="perf-row"><span class="perf-label">gen/s</span><span class="perf-value">${perf.genPerSec}</span></div>
             <div class="perf-row"><span class="perf-label">N/frame</span><span class="perf-value">${perf.nPerFrame ?? '-'}</span></div>
             <div class="perf-row"><span class="perf-label">fps</span><span class="perf-value ${fpsCls}">${fps}</span></div>
@@ -711,6 +717,52 @@ class UIController {
             <div class="perf-row"><span class="perf-label">render</span><span class="perf-value ${cls(perf.renderMs)}">${renderMs}ms</span></div>
             <div class="perf-row"><span class="perf-label">total</span><span class="perf-value ${cls(perf.stepMs + perf.renderMs)}">${totalMs}ms</span></div>
             <div class="perf-row"><span class="perf-label">modo</span><span class="perf-value" style="color:var(--gray-text)">${perf.mode}</span></div>`;
+    }
+
+    /**
+     * Texto con la última lectura del overlay y el contexto necesario para
+     * compararla (modo, grid, zoom, velocidad), listo para pegar.
+     * @returns {string}
+     */
+    _perfReportText() {
+        const p = this._lastPerf ?? {};
+        const a = this.automaton;
+        const ms = (v) => (v ?? 0).toFixed(1) + ' ms';
+
+        // Triangle y Hex simulan sobre su propio grid, distinto del rectangular
+        const M = SpecialEngineManager.MODES;
+        const engineGm = a.specialMode === M.TRIANGLE ? a.triangleEngine?.gridManager
+            : a.specialMode === M.HEXAGONAL ? a.hexEngine?.gridManager : null;
+        const grid = `${a.gridWidth}×${a.gridHeight}` +
+            (engineGm ? ` (${a.specialMode} ${engineGm.width}×${engineGm.height})` : '');
+        const speed = document.getElementById('speedControl')?.value ?? '?';
+
+        return [
+            `Cellular Automaton — Perf overlay (${new Date().toLocaleString()})`,
+            `Mode: ${p.mode ?? a.specialMode ?? 'Standard'} · Grid ${grid} · Zoom ${a.cellSize}px · ` +
+            `Speed ${speed}/10 · Gen ${a.generation}`,
+            `gen/s ${p.genPerSec ?? 0} · N/frame ${p.nPerFrame ?? '-'} · fps ${p.fps ?? 0} · ` +
+            `frame ${ms(p.frameMs)} · jitter ±${ms(p.frameJitterMs)} · frame max ${ms(p.frameMaxMs)}`,
+            `step ${ms(p.stepMs)} · render ${ms(p.renderMs)} · total ${ms((p.stepMs ?? 0) + (p.renderMs ?? 0))}`,
+            `Browser: ${navigator.userAgent}`,
+        ].join('\n');
+    }
+
+    /** Copia _perfReportText() al portapapeles; el ícono confirma el resultado. */
+    async _copyPerfReport(btn) {
+        btn.blur();   // que Espacio/Enter no vuelvan a disparar el botón (atajos globales)
+        const icon = btn.querySelector('i');
+        let ok;
+        try {
+            await navigator.clipboard.writeText(this._perfReportText());
+            ok = true;
+        } catch {
+            ok = false;   // sin permiso o sin contexto seguro (http fuera de localhost)
+        }
+        if (!icon) return;
+        icon.className = ok ? 'fas fa-check' : 'fas fa-times';
+        clearTimeout(this._perfCopyTimer);
+        this._perfCopyTimer = setTimeout(() => icon.className = 'fas fa-copy', 1200);
     }
 
     _toggleChart() {

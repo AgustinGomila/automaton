@@ -484,6 +484,26 @@ select::-webkit-scrollbar-thumb:hover {
     gap: 12px;
 }
 
+/* Botón de copiar en una fila propia debajo de las métricas, a la derecha.
+   El overlay es pointer-events:none para no tapar el canvas; solo el botón
+   recibe clics. */
+.perf-overlay .perf-copy {
+    pointer-events: auto;
+    display: block;
+    margin: 4px 0 0 auto;
+    padding: 0 2px;
+    background: none;
+    border: none;
+    color: var(--gray-text);
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.perf-overlay .perf-copy:hover {
+    color: var(--primary);
+}
+
 .perf-overlay .perf-label {
     color: var(--gray-text);
 }

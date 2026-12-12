@@ -81,7 +81,8 @@ Details of each optimization, with measurements and the discarded ones, are in
 - ES/EN internationalization with live switching
 - Non-blocking temporary notifications
 - Active mode indicator with rule details
-- Performance overlay (I key): gen/s, steps per frame, fps, jitter, step ms, render ms
+- Performance overlay (I key): gen/s, steps per frame, fps, jitter, step ms, render ms; button to copy the reading
+  with its context (mode, grid, zoom, speed, browser)
 - Population chart overlay (P key): cells per generation evolution, with full-run downsampling
 
 ---

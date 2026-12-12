@@ -83,7 +83,8 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 - Internacionalización ES/EN con cambio en caliente
 - Notificaciones temporales no bloqueantes
 - Indicador de modo activo con detalles de regla
-- Overlay de rendimiento (tecla I): gen/s, pasos por frame, fps, jitter, step ms, render ms
+- Overlay de rendimiento (tecla I): gen/s, pasos por frame, fps, jitter, step ms, render ms; botón para copiar la
+  lectura con su contexto (modo, grid, zoom, velocidad, navegador)
 - Overlay de gráfico de población (tecla P): evolución de células por generación, con downsampling de toda la corrida
 
 ---

@@ -98,6 +98,7 @@ class I18n {
                 'tooltip.patterns.compact': 'Vista compacta',
                 'tooltip.bucket': 'Bote de pintura',
                 'tooltip.perf': 'Rendimiento (I)',
+                'tooltip.perfCopy': 'Copiar datos de rendimiento',
                 'tooltip.chart': 'Gráfico de población (P)',
 
                 // Configuración
@@ -413,6 +414,7 @@ class I18n {
                 'tooltip.patterns.compact': 'Compact view',
                 'tooltip.bucket': 'Paint bucket',
                 'tooltip.perf': 'Performance (I)',
+                'tooltip.perfCopy': 'Copy performance data',
                 'tooltip.chart': 'Population chart (P)',
 
                 // Configuración
