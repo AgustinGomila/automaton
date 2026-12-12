@@ -1,3 +1,4 @@
 /.idea
 /.ignored
 /tests
+/.claude/settings.local.json

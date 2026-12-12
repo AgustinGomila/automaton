@@ -1,0 +1,86 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Proyecto
+
+Simulador de autómatas celulares 100% en el navegador: JavaScript vanilla con ES Modules nativos, Canvas 2D,
+WebGL2 y WebAssembly. **Sin build, sin dependencias y sin `package.json`** — no agregar ninguno al repo. Se publica
+en GitHub Pages. Código, comentarios, documentación y commits están en español.
+
+## Comandos
+
+```bash
+# Servir localmente (los ES Modules no cargan desde file://)
+python -m http.server 8080
+
+# Chequeo de sintaxis (no hay linter ni build)
+node --input-type=module --check < scripts/ruta/al/modulo.js   # módulos ESM
+node --check scripts/infrastructure/workers/automaton-worker.js # workers (scripts clásicos)
+```
+
+- **No hay suite de tests.** `tests/` está en `.gitignore` y contiene harnesses locales.
+- **Benchmark:** `benchmark.html` (abrir en el navegador servido) mide step avg/p95, render avg y gen/s por motor.
+- **Micro-benchmarks en Node:** copiar `scripts/` fuera del repo, crear ahí un `package.json` temporal con
+  `{"type":"module"}` e importar los motores reales. Nunca dejar ese `package.json` dentro del repo.
+- **WASM:** la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido como base64 en
+  `WasmRenderer.WASM_BASE64` (`wasm-renderer.js`). Al cambiar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y
+  pegar el base64 nuevo.
+
+## Arquitectura
+
+**Arranque:** `scripts/main.js` carga `assets/rules.json` y `assets/patterns.json`, crea `CellularAutomaton`
+(`app/automaton.js`, coordinador de simulación) y `UIController` (`ui/ui-controller.js`, coordinador de UI, que
+instancia los controladores de `ui/`). Las capas se comunican por `eventBus` (`infrastructure/event-bus.js`); los
+controladores reciben callbacks inyectados en el constructor en lugar de referenciarse entre sí. La instancia queda
+en `window.app` (`app.automaton`, `app.uiController`).
+
+**Layout del grid:** column-major. `grid[x]` es un `Uint8Array` con la columna `x` (`grid[x][y]`); los buffers planos
+(WASM, workers) usan `i = x·gh + y`. Las celdas cambiadas se pasan empaquetadas como `(x << 16) | y`. Los bucles
+calientes recorren por columna.
+
+**Bucle de simulación** (`AnimationLoop` en `app/automaton-loop.js`, RAF con 10 niveles de velocidad):
+
+- *Modo estándar* (reglas B/S): `core/cellular-automaton.js` + `core/engines/rule-engine.js` en el hilo principal,
+  o `automaton-worker.js` cuando `max(w, h) ≥ AppConfig.WORKER.THRESHOLD`. A máxima velocidad el worker va
+  pipelineado con N pasos/frame adaptativo.
+- *Modos especiales*: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor
+  (`generation`, `population`, `changedCells`, `continued`…). Corren en el hilo principal en lotes con tope de tiempo
+  (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Solo Triangle tiene worker propio.
+
+**Motores especiales** (`core/engines/*`): `special-engine-manager.js` los carga con `import()` dinámico al
+activarlos y gestiona su ciclo de vida. Dos familias:
+
+- *Sobre el grid rectangular* (RD-2D, Wolfram, Ulam-Warburton, Langton, WireWorld, Generations): los multiestado
+  mantienen un `stateGrid` propio sincronizado con `grid[][]` (hook de edición `onCellSet`) y colorean vía
+  `renderer.setColorProvider(fn, {columns, palette})`.
+- *Con geometría propia* (Triangle, Hex): tienen su grid manager y **reemplazan el renderer** del autómata
+  (`_originalRenderer` se restaura al desactivar). Resize, zoom, coordenadas de mouse y dibujo se delegan al
+  manager (`onResize`, `onCellSizeChange`, `getCellCoords`, `onDrawCell`).
+
+**Render** (`rendering/`): `GridRenderer` hace dirty rendering (`utils/dirty-set.js`) y cae a render completo sobre
+`RENDER.FULL_RENDER_THRESHOLD`. Path pixel: `ImageData` + `Uint32Array`, con WASM (framebuffer compartido) para
+render completo y para dirty desde `RENDER.WASM_DIRTY_MIN_FRACTION`. La resolución de rasterizado (`_rcs`) puede ser
+menor que el zoom de display (`cellSize`); CSS escala con `image-rendering: pixelated`. `HexRenderer` pinta por
+píxeles con hexágonos chicos y por path vectorial con grandes; Triangle usa WebGL2 con fallback a Canvas 2D.
+
+**Configuración:** todo literal que afecte a más de un archivo vive en `AppConfig` (`utils/config.js`), documentado
+con el porqué de cada valor.
+
+## Convenciones
+
+- **Workers:** `automaton-worker.js` y `triangle-worker.js` son scripts clásicos (sin `import`). Sus rutas en
+  `GridWorkerManager`/`TriangleWorkerManager` son relativas al documento HTML, no al módulo.
+- **i18n:** todo texto de UI se agrega en ambos diccionarios de `ui/i18n.js` (es y en); en `index.html` se referencia
+  con `data-i18n`.
+- **Documentación bilingüe:** `README.md` (es) y `README_en.md` (en) se mantienen en espejo — controles, atajos,
+  características y árbol de estructura. Los atajos también figuran en el modal de ayuda de `index.html`.
+- **Rendimiento:** cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas por el warm-up
+  del JIT, ≥2 repeticiones) y solo se conserva si mejora de forma medible. Se registra en
+  `docs/performance-optimizations.md`, incluidas las descartadas en *Evaluadas y descartadas*. El costo de rasterizar
+  en canvas **solo se mide en el navegador** (overlay de perf, tecla I): un canvas simulado en Node verifica qué se
+  dibuja, no cuánto cuesta.
+- **Commits:** en español, con prefijo `Perf:`, `Fix:`, `Feat:`, `Docs:`, `Cleanup:` o `Chore:`, sin línea
+  `Co-Authored-By`.
+- **Fines de línea:** el repo guarda LF y `core.autocrlf=true` deja CRLF en la copia de trabajo. Al editar archivos
+  con scripts, preservar el fin de línea existente.
