@@ -968,9 +968,7 @@
                 return {
                     renderer,
                     step() {
-                        engine._stepSync();
-                        const cc = engine.getChangedCells();
-                        for (let i = 0; i < cc.length; i++) renderer.markDirty(cc[i] >>> 16, cc[i] & 0xFFFF);
+                        engine._stepSync();   // markDirtyFromCells: false — render completo
                         return true;
                     },
                     population: () => engine.gridManager.countPopulation(),

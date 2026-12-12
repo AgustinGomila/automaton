@@ -25,8 +25,12 @@ class TriangleEngine {
         this._twinRuleTable = new Uint8Array(8);
 
         this._ruleTable = new Uint8Array(8);
-        this._changedCells = [];
+        // Celdas cambiadas del último paso, empaquetadas (q << 16) | r: vista sobre
+        // _changedBuf (Uint32Array, una entrada por celda, sin tope)
+        this._changedBuf = new Uint32Array(0);
+        this._changedCells = this._changedBuf;
         this._newGrid = null;
+        this._zeroCol = null;   // columna vacía: vecino fuera del borde sin wrap
 
         this.initialized = false;
 
@@ -207,13 +211,15 @@ class TriangleEngine {
 
         // Deserializar celdas modificadas — empaquetadas (q << 16) | r, el mismo
         // formato que _stepSync (renderers, _describeTriangleStep y sync lo esperan)
-        this._changedCells.length = 0;
+        let n = 0;
         if (changedCellsBuffer && result.changedCount > 0) {
             const arr = new Int32Array(changedCellsBuffer);
+            const buf = this._ensureChangedBuf(this.gridManager.width, this.gridManager.height);
             for (let i = 0; i < result.changedCount; i++) {
-                this._changedCells.push((arr[i * 2] << 16) | arr[i * 2 + 1]);
+                buf[n++] = (arr[i * 2] << 16) | arr[i * 2 + 1];
             }
         }
+        this._changedCells = this._changedBuf.subarray(0, n);
 
         this.generation = result.generation;
         this._syncToAutomaton();
@@ -272,217 +278,164 @@ class TriangleEngine {
     }
 
     _stepSync() {
-        const width = this.gridManager.width;
-        const height = this.gridManager.height;
-        const currentGrid = this.gridManager.grid;
-        const newGrid = this._newGrid;
-
-        const ruleTable = this._ruleTable;
-
-        // Cache bounds
-        const w = width, h = height;
+        const w = this.gridManager.width;
+        const h = this.gridManager.height;
         const wrap = this.wrapEdges;
+        this._ensureChangedBuf(w, h);
 
-        this._changedCells.length = 0;
-        let changedCount = 0;
-        const CHANGED_CAP = 100000;
-
-        if (wrap) {
-            // VERSIÓN WRAP - Sin branches de bounds, aritmética modular
-            for (let r = 0; r < h; r++) {
-                const rUp = (r - 1 + h) % h;
-                const rDown = (r + 1) % h;
-
-                for (let q = 0; q < w; q++) {
-                    const isUp = ((q + r) & 1) === 0;
-                    const col = currentGrid[q];
-                    const currentState = col[r];
-
-                    let sum = 0;
-
-                    if (isUp) {
-                        // △: vecinos [-1,0], [1,0], [0,1]
-                        const leftQ = (q - 1 + w) % w;
-                        const rightQ = (q + 1) % w;
-
-                        sum = currentGrid[leftQ][r] + currentGrid[rightQ][r] + col[rDown];
-                    } else {
-                        // ▽: vecinos [0,-1], [-1,0], [1,0]
-                        const leftQ = (q - 1 + w) % w;
-                        const rightQ = (q + 1) % w;
-
-                        sum = col[rUp] + currentGrid[leftQ][r] + currentGrid[rightQ][r];
-                    }
-
-                    const config = (currentState << 2) | sum;
-                    const newState = ruleTable[config];
-
-                    newGrid[q][r] = newState;
-
-                    if (newState !== currentState && changedCount < CHANGED_CAP) {
-                        this._changedCells[changedCount++] = (q << 16) | r;
-                    }
-                }
-            }
-        } else {
-            // VERSIÓN BOUNDED - Con checks de límites
-            for (let r = 0; r < h; r++) {
-                const hasUp = r > 0;
-                const hasDown = r < h - 1;
-
-                for (let q = 0; q < w; q++) {
-                    const isUp = ((q + r) & 1) === 0;
-                    const col = currentGrid[q];
-                    const currentState = col[r];
-
-                    let sum = 0;
-
-                    if (isUp) {
-                        // △: [-1,0], [1,0], [0,1]
-                        if (q > 0) sum += currentGrid[q - 1][r];
-                        if (q < w - 1) sum += currentGrid[q + 1][r];
-                        if (hasDown) sum += col[r + 1];
-                    } else {
-                        // ▽: [0,-1], [-1,0], [1,0]
-                        if (hasUp) sum += col[r - 1];
-                        if (q > 0) sum += currentGrid[q - 1][r];
-                        if (q < w - 1) sum += currentGrid[q + 1][r];
-                    }
-
-                    const config = (currentState << 2) | sum;
-                    const newState = ruleTable[config];
-
-                    newGrid[q][r] = newState;
-
-                    if (newState !== currentState && changedCount < CHANGED_CAP) {
-                        this._changedCells[changedCount++] = (q << 16) | r;
-                    }
-                }
-            }
-        }
-
-        // Swap grid references
-        for (let q = 0; q < w; q++) {
-            const temp = currentGrid[q];
-            currentGrid[q] = newGrid[q];
-            newGrid[q] = temp;
-        }
-
-        this._changedCells.length = changedCount;
+        const mainChanged = this._applyRule(this.gridManager.grid, this._newGrid, this._ruleTable, w, h, wrap);
+        let changedCount = mainChanged;
+        this._swapGrids(this._newGrid);
         this.generation++;
 
         // Destroboscopia: twin rule sobre el resultado principal → grid visible estable.
+        // Las celdas cambiadas pasan a ser las del paso twin.
         if (this.destroboscope) {
-            if (!this._twinGrid) {
+            if (!this._twinGrid || this._twinGrid.length !== w || this._twinGrid[0]?.length !== h) {
                 this._twinGrid = Array.from({length: w}, () => new Uint8Array(h));
             }
-            const twinRule = this._twinRuleTable;
-            const src = this.gridManager.grid;  // resultado del paso principal
-            const dst = this._twinGrid;
-            let tc = 0;
-            this._changedCells.length = 0;
-            for (let r = 0; r < h; r++) {
-                for (let q = 0; q < w; q++) {
-                    const isUp = ((q + r) & 1) === 0;
-                    const s = src[q][r];
-                    let sum = 0;
-                    if (wrap) {
-                        const rUp = (r - 1 + h) % h, rDown = (r + 1) % h;
-                        const lQ = (q - 1 + w) % w, rQ = (q + 1) % w;
-                        sum = isUp
-                            ? src[lQ][r] + src[rQ][r] + src[q][rDown]
-                            : src[q][rUp] + src[lQ][r] + src[rQ][r];
-                    } else {
-                        const hasU = r > 0, hasD = r < h - 1;
-                        sum = isUp
-                            ? (q > 0 ? src[q - 1][r] : 0) + (q < w - 1 ? src[q + 1][r] : 0) + (hasD ? src[q][r + 1] : 0)
-                            : (hasU ? src[q][r - 1] : 0) + (q > 0 ? src[q - 1][r] : 0) + (q < w - 1 ? src[q + 1][r] : 0);
-                    }
-                    const ns = twinRule[(s << 2) | sum];
-                    dst[q][r] = ns;
-                    if (ns !== s && tc < CHANGED_CAP) this._changedCells[tc++] = (q << 16) | r;
-                }
-            }
-            // Swap twin result into el grid visible
-            for (let q = 0; q < w; q++) {
-                const tmp = this.gridManager.grid[q];
-                this.gridManager.grid[q] = this._twinGrid[q];
-                this._twinGrid[q] = tmp;
-            }
-            this._changedCells.length = tc;
+            changedCount = this._applyRule(this.gridManager.grid, this._twinGrid, this._twinRuleTable, w, h, wrap);
+            this._swapGrids(this._twinGrid);
             this.generation++;
         }
 
-        this._syncChangedToAutomaton();
+        this._changedCells = this._changedBuf.subarray(0, changedCount);
+        // Con destroboscopio la lista solo tiene los cambios del paso twin: las
+        // celdas que cambiaron en el principal y quedaron así no figuran → resync completo
+        if (this.destroboscope) this._syncAllToAutomaton();
+        else this._syncChangedToAutomaton();
 
-        if (this.automaton && this._changedCells.length > 0) {
+        if (this.automaton && changedCount > 0) {
             this.automaton.renderer.updateActivityAges?.(this._changedCells);
         }
 
-        return changedCount > 0;
+        return mainChanged > 0;   // cambios del paso principal, no del twin
     }
 
+    /**
+     * Aplica `table` de src → dst y registra en _changedBuf las celdas que
+     * cambian. Recorrido por columna (layout grid[q][r]) con las columnas vecinas
+     * resueltas una vez por q; sin wrap, el vecino fuera del borde es _zeroCol.
+     *   △ (q+r par): vecinos izquierda, derecha y abajo
+     *   ▽ (q+r impar): arriba, izquierda y derecha
+     * Índice de regla: estado·4 + suma de vecinos.
+     * @returns {number} celdas cambiadas
+     */
+    _applyRule(src, dst, table, w, h, wrap) {
+        if (!this._zeroCol || this._zeroCol.length !== h) this._zeroCol = new Uint8Array(h);
+        const zero = this._zeroCol;
+        const buf = this._changedBuf;
+        const last = h - 1;
+        let n = 0;
+
+        for (let q = 0; q < w; q++) {
+            const col = src[q];
+            const out = dst[q];
+            const left = q > 0 ? src[q - 1] : (wrap ? src[w - 1] : zero);
+            const right = q < w - 1 ? src[q + 1] : (wrap ? src[0] : zero);
+            const packed = q << 16;
+            // Fila vecina vertical en los bordes: con wrap se envuelve, sin wrap no hay
+            const upEdge = wrap ? col[last] : 0;
+            const downEdge = wrap ? col[0] : 0;
+
+            for (let r = 0; r < h; r++) {
+                const cur = col[r];
+                let sum = left[r] + right[r];
+                if (((q + r) & 1) === 0) sum += r < last ? col[r + 1] : downEdge;   // △
+                else sum += r > 0 ? col[r - 1] : upEdge;                           // ▽
+                const next = table[(cur << 2) | sum];
+                out[r] = next;
+                if (next !== cur) buf[n++] = packed | r;
+            }
+        }
+        return n;
+    }
+
+    /** Intercambia las columnas del grid visible con `other` (doble buffer). */
+    _swapGrids(other) {
+        const grid = this.gridManager.grid;
+        for (let q = 0; q < grid.length; q++) {
+            const tmp = grid[q];
+            grid[q] = other[q];
+            other[q] = tmp;
+        }
+    }
+
+    /** Buffer de celdas cambiadas con capacidad para todo el grid. */
+    _ensureChangedBuf(w, h) {
+        if (this._changedBuf.length < w * h) this._changedBuf = new Uint32Array(w * h);
+        return this._changedBuf;
+    }
+
+    /**
+     * Refleja en automaton.grid (stats, edición) las celdas rectangulares que
+     * cubren los triángulos cambiados. Cada celda rectangular (x, y) cubre los
+     * triángulos (2x, y) y (2x+1, y): está viva si lo están ambos (mayoría
+     * estricta de 2). Con muchos cambios conviene un recorrido completo por
+     * columna (lecturas secuenciales) en lugar de un acceso disperso por celda;
+     * el resultado es el mismo. Con otras proporciones (transitorias durante un
+     * resize) se re-muestrea completo.
+     */
     _syncChangedToAutomaton() {
         const autoW = this.automaton.gridWidth;
         const autoH = this.automaton.gridHeight;
-        const triWidth = this.gridManager.width;
-        const triHeight = this.gridManager.height;
-        const autoGrid = this.automaton.grid;
         const triGrid = this.gridManager.grid;
+        if (!this._isDoubleWidth()) {
+            this._syncToAutomaton();
+            return;
+        }
 
-        // Factores de escala (con grid rectangular: scaleX=2, scaleY=1)
-        const scaleX = triWidth / autoW;
-        const scaleY = triHeight / autoH;
+        const autoGrid = this.automaton.grid;
+        const renderer = this.automaton.renderer;
+        const changed = this._changedCells;
 
-        // Bitmap de deduplicación: índice column-major x * autoH + y
-        const modifiedAutoCells = new Uint8Array(autoW * autoH);
-        let modifiedCount = 0;
+        if (changed.length > autoW * autoH * 0.25) {
+            this._syncAllToAutomaton();
+            return;
+        }
 
-        for (let i = 0; i < this._changedCells.length; i++) {
-            const packed = this._changedCells[i];
-            const q = packed >>> 16;
-            const r = packed & 0xFFFF;
+        for (let i = 0; i < changed.length; i++) {
+            const p = changed[i];
+            const x = p >>> 17;          // q >> 1
+            const y = p & 0xFFFF;
+            const q0 = x << 1;
+            const state = triGrid[q0][y] & triGrid[q0 + 1][y];
+            if (autoGrid[x][y] !== state) {
+                autoGrid[x][y] = state;
+                renderer.markDirty(x, y);
+            }
+        }
+    }
 
-            // Mapeo inverso: triangular → automaton
-            const autoX = Math.floor(q / scaleX);
-            const autoY = Math.floor(r / scaleY);
+    /** true si cada celda rectangular cubre exactamente 2 triángulos (el caso normal). */
+    _isDoubleWidth() {
+        return this.gridManager.width === this.automaton.gridWidth * 2
+            && this.gridManager.height === this.automaton.gridHeight;
+    }
 
-            if (autoX >= 0 && autoX < autoW && autoY >= 0 && autoY < autoH) {
-                const autoIdx = autoX * autoH + autoY;   // column-major
-
-                if (!modifiedAutoCells[autoIdx]) {
-                    modifiedAutoCells[autoIdx] = 1;
-                    modifiedCount++;
-
-                    // Samplear área del triángulo para determinar estado
-                    const qStart = Math.floor(autoX * scaleX);
-                    const qEnd = Math.min(Math.floor((autoX + 1) * scaleX), triWidth);
-                    const rStart = Math.floor(autoY * scaleY);
-                    const rEnd = Math.min(Math.floor((autoY + 1) * scaleY), triHeight);
-
-                    let aliveCount = 0;
-                    let totalCount = 0;
-
-                    for (let tq = qStart; tq < qEnd; tq++) {
-                        const triCol = triGrid[tq];
-                        for (let tr = rStart; tr < rEnd; tr++) {
-                            if (triCol[tr]) aliveCount++;
-                            totalCount++;
-                        }
-                    }
-
-                    // Mayoría determina estado
-                    const newState = aliveCount > (totalCount >> 1) ? 1 : 0;
-
-                    if (autoGrid[autoX][autoY] !== newState) {
-                        autoGrid[autoX][autoY] = newState;
-                        this.automaton.renderer.markDirty(autoX, autoY);
-                    }
+    /** Sincroniza todo automaton.grid con la regla de _syncChangedToAutomaton. */
+    _syncAllToAutomaton() {
+        if (!this._isDoubleWidth()) {
+            this._syncToAutomaton();
+            return;
+        }
+        const autoW = this.automaton.gridWidth;
+        const autoH = this.automaton.gridHeight;
+        const triGrid = this.gridManager.grid;
+        const autoGrid = this.automaton.grid;
+        const renderer = this.automaton.renderer;
+        for (let x = 0; x < autoW; x++) {
+            const c0 = triGrid[x << 1];
+            const c1 = triGrid[(x << 1) + 1];
+            const col = autoGrid[x];
+            for (let y = 0; y < autoH; y++) {
+                const state = c0[y] & c1[y];
+                if (col[y] !== state) {
+                    col[y] = state;
+                    renderer.markDirty(x, y);
                 }
             }
         }
-
-        return modifiedCount;
     }
 
     _initializeFromAutomaton() {
@@ -563,7 +516,7 @@ class TriangleEngine {
     reset(clearGrid = false) {
         this.initialized = false;
         this.generation = 0;
-        this._changedCells.length = 0;
+        this._changedCells = this._changedBuf.subarray(0, 0);
 
         if (clearGrid && this.gridManager) {
             this.gridManager.clear();
@@ -586,7 +539,7 @@ class TriangleEngine {
 
         // Resetear estado
         this.generation = 0;
-        this._changedCells = [];
+        this._changedCells = this._changedBuf.subarray(0, 0);
         this.initialized = false;
 
         if (this._workerManager?.isReady) {

@@ -133,7 +133,9 @@ class SpecialEngineManager {
             generation: engine.generation,
             changedCells: engine.getChangedCells(),
             population: null,
-            markDirtyFromCells: true,
+            // Los renderers de Triangle repintan todo en cada render: marcar dirty
+            // por celda cambiada (hasta millones por paso) sería trabajo descartado
+            markDirtyFromCells: false,
             skipActivity: true
         };
     }
