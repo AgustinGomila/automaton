@@ -583,6 +583,19 @@ mucho más lento en Chrome que muchos `fill()` pequeños. La paridad con un `ctx
 simulado en Node había pasado: confirmaba el dibujo, no el costo. **Revertido** (7e99561);
 lo resolvió el path pixel.
 
+### 2026-12 — Triangle: `_applyRule` sin ramas
+
+**Hipótesis:** el `if (next !== cur)` por celda del paso de Triangle falla la predicción
+con patrones densos; escribir siempre la celda cambiada y avanzar el índice con
+`next ^ cur` (y el vecino vertical por aritmética de paridad) lo evitaría — el mismo
+patrón que funcionó en `_fillInstances`.
+
+**Resultado:** **descartada.** Con un estado aleatorio estático (50%, ~930k cambios) la
+variante bajaba de 46 a 21 ms, pero sobre la evolución real (A al 35%, reglas 50 y 110,
+corridas intercaladas) no mejora: 9.0–9.6 → 10.4–18.7 ms (regla 50) y 15.3 → 16–34 ms
+(regla 110). En la evolución real los cambios se agrupan y la rama se predice bien. Medir
+sobre el caso real, no sobre un estado sintético.
+
 ## Pendientes (plan priorizado)
 
 - **Triangle — subida de instancias.** A pantalla completa con un patrón denso se suben
