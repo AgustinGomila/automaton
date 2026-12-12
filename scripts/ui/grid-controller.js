@@ -124,6 +124,22 @@ class GridController {
         this.automaton.setCellSize(value);
     }
 
+    /**
+     * Aplica un zoom programático (p. ej. Alt+rueda) sincronizando el slider.
+     * @param {number} size — px por celda; se acota a [MIN_CELL_SIZE, MAX_CELL_SIZE]
+     * @returns {boolean} true si el zoom cambió
+     */
+    setCellSize(size) {
+        const value = Math.min(Math.max(size, AppConfig.GRID.MIN_CELL_SIZE), AppConfig.GRID.MAX_CELL_SIZE);
+        if (value === this.automaton.cellSize) return false;
+        const slider = document.getElementById('cellSize');
+        if (slider) slider.value = value;
+        const display = document.getElementById('cellSizeValue');
+        if (display) display.textContent = `${value}px`;
+        this.automaton.setCellSize(value);
+        return true;
+    }
+
     updateCellSizeDisplay() {
         const slider = document.getElementById('cellSize');
         const display = document.getElementById('cellSizeValue');

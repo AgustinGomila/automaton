@@ -86,6 +86,7 @@ internationalization.
 | Drag                              | Draw freely                         |
 | Shift + Drag                      | Select rectangular area             |
 | Alt + Drag                        | Pan (scroll the view toroidally)    |
+| Alt + Wheel                       | Zoom centered on the pointer        |
 | Ctrl + Click on selection         | Move the area                       |
 | Ctrl + Shift + Click on selection | Copy the area                       |
 | Escape                            | Cancel selection or active pattern  |

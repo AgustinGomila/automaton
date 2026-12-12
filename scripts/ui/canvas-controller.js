@@ -13,6 +13,12 @@ import {getPatternWithRotation} from '../config/patterns.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {t} from './i18n.js';
 
+/** Delta de rueda (px) que completa un paso de zoom con Alt+rueda. */
+const WHEEL_ZOOM_STEP_PX = 40;
+
+/** px por línea al normalizar eventos wheel con deltaMode = DOM_DELTA_LINE. */
+const WHEEL_LINE_PX = 16;
+
 class CanvasController {
     /**
      * @param {Object} options
@@ -20,12 +26,16 @@ class CanvasController {
      * @param {Object}   options.patternState    - Referencia compartida { pattern, key, rotation }
      * @param {Function} options.onUpdateDrawMode - () => void
      */
-    constructor({automaton, patternState, onUpdateDrawMode, getPatternManager}) {
+    constructor({automaton, patternState, onUpdateDrawMode, getPatternManager, onZoom}) {
         this.automaton = automaton;
         this._patternState = patternState;
         this._onUpdateDrawMode = onUpdateDrawMode || (() => {
         });
         this._getPatternManager = getPatternManager || (() => null);
+        this._onZoom = onZoom || (() => false);
+
+        // Zoom con Alt+rueda: delta acumulado hasta completar un paso
+        this._wheelZoomAccum = 0;
 
         // Estado de interacción del canvas
         this.isMouseDown = false;
@@ -167,6 +177,14 @@ class CanvasController {
         this._addEventListener(canvas, 'mouseleave', () => this._handleMouseLeave());
         this._addEventListener(canvas, 'contextmenu', (e) => this._handleRightClick(e));
 
+        // Alt+rueda: zoom centrado en el puntero. En el wrapper (no solo en el
+        // canvas) para que también funcione sobre el marco y el área vacía.
+        // passive:false para poder cancelar el scroll / la navegación del navegador.
+        const wrapper = canvas.closest('.canvas-wrapper');
+        if (wrapper) {
+            this._addEventListener(wrapper, 'wheel', (e) => this._handleWheel(e, canvas, wrapper), {passive: false});
+        }
+
         // Actualizar cursor cuando cambia el modo especial (activa/desactiva dibujo)
         const modeUnsub = eventBus.on(Events.AUTOMATON_MODE_CHANGED, () => this._updateCursor());
         this._cleanups.push(modeUnsub);
@@ -228,6 +246,55 @@ class CanvasController {
             e.preventDefault();
             isTouchDrawing = false;
         });
+    }
+
+    // =========================================
+    // ZOOM — Alt + rueda
+    // =========================================
+
+    /**
+     * Alt+rueda: un paso de zoom (±1 px/celda) manteniendo bajo el puntero el
+     * mismo punto del grid. Sin Alt la rueda conserva el scroll nativo.
+     *
+     * El ancla se expresa como fracción del tamaño de display del canvas, por
+     * lo que vale para cualquier geometría (rect, hex, triangular): todas
+     * escalan su canvas en proporción a cellSize. Tras el zoom se corrige el
+     * scroll del wrapper; si el canvas no desborda (centrado, sin scroll), el
+     * navegador acota el scroll y el zoom queda anclado al centro.
+     */
+    _handleWheel(e, canvas, wrapper) {
+        if (!e.altKey) return;
+        e.preventDefault();
+
+        // Normalizar a px: Firefox puede reportar líneas (deltaMode 1) o páginas (2)
+        const scale = e.deltaMode === 1 ? WHEEL_LINE_PX : e.deltaMode === 2 ? wrapper.clientHeight : 1;
+        const delta = e.deltaY * scale;
+        if (delta === 0) return;
+
+        // Acumular para que un touchpad (deltas chicos y continuos) no salte
+        // varios niveles; un notch de rueda (~100 px) completa un paso.
+        // Al invertir el sentido se descarta lo acumulado.
+        if (Math.sign(delta) !== Math.sign(this._wheelZoomAccum)) this._wheelZoomAccum = 0;
+        this._wheelZoomAccum += delta;
+        if (Math.abs(this._wheelZoomAccum) < WHEEL_ZOOM_STEP_PX) return;
+        const step = this._wheelZoomAccum < 0 ? 1 : -1;   // rueda arriba = acercar
+        this._wheelZoomAccum = 0;
+
+        const before = canvas.getBoundingClientRect();
+        if (before.width === 0 || before.height === 0) return;
+        const fx = (e.clientX - before.left) / before.width;
+        const fy = (e.clientY - before.top) / before.height;
+
+        if (!this._onZoom(this.automaton.cellSize + step)) return;
+
+        // getBoundingClientRect fuerza el layout con el nuevo tamaño
+        const after = canvas.getBoundingClientRect();
+        wrapper.scrollLeft += after.left + fx * after.width - e.clientX;
+        wrapper.scrollTop += after.top + fy * after.height - e.clientY;
+
+        // Refrescar coordenadas y overlays (preview de patrón, área de
+        // influencia) a la nueva escala sin esperar a que se mueva el ratón.
+        if (e.target === canvas && !this.isMouseDown) this._handleMouseMove(e);
     }
 
     // =========================================

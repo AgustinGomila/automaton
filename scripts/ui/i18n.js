@@ -278,6 +278,8 @@ class I18n {
                 'instructions.cancel.prefix': 'Botón',
                 'instructions.cancel.suffix': 'para volver a dibujo libre',
                 'instructions.pan.suffix': 'para desplazar la cuadrícula',
+                'instructions.wheel': 'rueda',
+                'instructions.zoom.suffix': 'para hacer zoom en el puntero',
 
                 // Modos
                 'mode.freeDraw': 'Modo: Dibujo libre',
@@ -591,6 +593,8 @@ class I18n {
                 'instructions.cancel.prefix': 'Button',
                 'instructions.cancel.suffix': 'to return to free draw',
                 'instructions.pan.suffix': 'to pan the grid',
+                'instructions.wheel': 'wheel',
+                'instructions.zoom.suffix': 'to zoom at the pointer',
 
                 // Modos
                 'mode.freeDraw': 'Mode: Free draw',

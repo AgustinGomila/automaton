@@ -84,7 +84,8 @@ class UIController {
             automaton: this.automaton,
             patternState: this._patternState,
             onUpdateDrawMode: () => this._displayController?.updateDrawModeIndicator(),
-            getPatternManager: () => this._getPatternManager()
+            getPatternManager: () => this._getPatternManager(),
+            onZoom: (size) => this._gridController?.setCellSize(size) ?? false
         });
 
         this._specialModeController = new SpecialModeController({

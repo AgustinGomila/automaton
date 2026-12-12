@@ -87,6 +87,7 @@ completa del grid e internacionalización ES/EN.
 | Arrastrar                        | Dibuja libremente                         |
 | Shift + Arrastrar                | Selecciona área rectangular               |
 | Alt + Arrastrar                  | Pan (desplaza la vista toroidalmente)     |
+| Alt + Rueda                      | Zoom centrado en el puntero               |
 | Ctrl + Clic en selección         | Mueve el área                             |
 | Ctrl + Shift + Clic en selección | Copia el área                             |
 | Escape                           | Cancela selección o patrón activo         |
