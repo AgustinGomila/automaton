@@ -442,6 +442,8 @@ class SpecialModeController {
             const destroboscopeToggle = document.getElementById('destroboscopeToggle');
             if (destroboscopeToggle) {
                 this.automaton.triangleEngine.destroboscope = destroboscopeToggle.checked;
+                // El renderer también: con destroboscopio no hay colores de actividad
+                if (destroboscopeToggle.checked) this.automaton.renderer?.setConfig('destroboscope', true);
             }
             this._ui.updateTwinRuleInfo();
 

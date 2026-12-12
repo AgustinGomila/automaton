@@ -205,12 +205,13 @@ class TriangleEngine {
             }
         }
 
-        // Deserializar celdas modificadas
+        // Deserializar celdas modificadas — empaquetadas (q << 16) | r, el mismo
+        // formato que _stepSync (renderers, _describeTriangleStep y sync lo esperan)
         this._changedCells.length = 0;
         if (changedCellsBuffer && result.changedCount > 0) {
             const arr = new Int32Array(changedCellsBuffer);
             for (let i = 0; i < result.changedCount; i++) {
-                this._changedCells.push({x: arr[i * 2], y: arr[i * 2 + 1]});
+                this._changedCells.push((arr[i * 2] << 16) | arr[i * 2 + 1]);
             }
         }
 

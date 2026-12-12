@@ -1,15 +1,32 @@
 import {AppConfig} from '../utils/config.js';
 import {TriangleRenderer} from './triangle-renderer.js';
 
-/**
- * TriangleWebGL2Renderer - Renderizador WebGL2 para autómata triangular
- *
- * 1. Detección robusta de WebGL2 con múltiples intentos
- * 2. Verificación de extensiones críticas
- * 3. Mejor manejo de errores en creación de contexto
- * 4. Fallback inmediato sin logs de error si no hay WebGL2
- */
+/** Índices de color por instancia (2 bits bajos del uint32 de instancia). */
+const COLOR_ALIVE = 0;
+const COLOR_BORN = 1;
+const COLOR_DYING = 2;
 
+/**
+ * TriangleWebGL2Renderer — Renderer WebGL2 para el grid triangular.
+ *
+ * Canvas propio: #canvas ya tiene un contexto 2D (GridRenderer lo crea al
+ * arrancar) y un canvas no puede cambiar de tipo de contexto, así que WebGL2
+ * dibuja en un canvas superpuesto con pointer-events:none, como las grillas
+ * overlay. #canvas conserva tamaño, layout y eventos del mouse (getCellFromMouse
+ * mide sobre él); este canvas solo copia su geometría y posición.
+ *
+ * Instancing: una instancia por triángulo visible (vivo, o muerto en cooldown
+ * de muerte), un uint32 cada una = (q·rows + r)·4 + color. El vertex shader
+ * deriva (q, r) y la orientación (△ si q+r es par) y replica la geometría de
+ * TriangleRenderer, así el mouse (gridManager.fromCartesian) sigue coincidiendo.
+ *
+ * Efecto de actividad: born/dying con el esquema de HexRenderer (listas densas
+ * de celdas enfriando + flags de pertenencia, sin Set). Destroboscopio lo apaga,
+ * igual que en TriangleRenderer.
+ *
+ * Fallback: si WebGL2 no inicializa, o se pierde el contexto, delega en
+ * TriangleRenderer (Canvas 2D) sobre #canvas.
+ */
 class TriangleWebGL2Renderer {
     constructor(options) {
         this.canvas = options.canvas;
@@ -17,273 +34,164 @@ class TriangleWebGL2Renderer {
         this.cellSize = options.cellSize || 20;
         this.showGrid = options.showGrid !== false;
         this.showActivityEffect = options.showActivityEffect !== false;
+        this.destroboscope = options.destroboscope || false;
 
-        // Colores
+        // Colores — la UI los asigna directo como propiedades (EffectsController)
         this.colorAlive = options.colorAlive || '#ec4899';
         this.colorDead = options.colorDead || '#0f172a';
         this.colorGrid = options.colorGrid || 'rgba(255,255,255,0.1)';
         this.colorBorn = options.colorBorn || AppConfig.RENDER.COLOR_BORN;
         this.colorDying = options.colorDying || AppConfig.RENDER.COLOR_DYING;
 
-        // Estado interno
-        this._dirtyCells = new Set();
-        this._isFirstRender = true;
-        this._useFallback = false;
-        this._fallbackRenderer = null;
+        this.gridManager = null;
 
-        // WebGL2 context
+        // Actividad — mismo esquema que HexRenderer
+        this._activityCooldown = AppConfig.RENDER.ACTIVITY_COOLDOWN;
+        this._activityAges = null;   // Uint8Array — edad desde el nacimiento
+        this._dyingAges = null;      // Uint8Array — edad desde la muerte
+        this._inCooling = null;      // Uint8Array — flag: está en _coolingList
+        this._inDying = null;
+        this._coolingList = new Uint32Array(1024);
+        this._dyingList = new Uint32Array(1024);
+        this._coolingLen = 0;
+        this._dyingLen = 0;
+
+        // Instancias: CPU (cota = nº de celdas) y capacidad del buffer GPU
+        this._instances = null;
+        this._gpuCapacity = 0;
+
+        this._colorCache = new Map();
+        this._colors = new Float32Array(9);   // u_colors: alive, born, dying
+
+        // Grilla: canvas 2D transparente encima del WebGL, se redibuja solo si cambia
+        this._overlayCanvas = null;
+        this._overlayCtx = null;
+        this._gridDirty = true;
+
+        // WebGL2
         this.gl = null;
+        this._glCanvas = null;
         this.program = null;
         this.vao = null;
-        this.positionBuffer = null;
+        this.cornerBuffer = null;
         this.instanceBuffer = null;
+        this._uniforms = null;
 
-        // Uniform locations
-        this.uResolution = null;
-        this.uCellSize = null;
-        this.uGridSize = null;
-        this.uShowGrid = null;
-        this.uColorAlive = null;
-        this.uColorDead = null;
-        this.uColorGrid = null;
-
-        // Stats
-        this._lastFrameTime = 0;
-        this._frameCount = 0;
-
-        // Inicializar WebGL2 con detección robusta
-        const webgl2Available = this._initWebGL2Robust();
-
-        // Usar fallback si: WebGL2 no disponible O actividad celular activa
-        // (los shaders WebGL2 no implementan born/dying colors).
-        this._useFallback = !webgl2Available || this.showActivityEffect;
-        if (!webgl2Available) {
-            console.debug('TriangleWebGL2Renderer: WebGL2 no disponible, usando Canvas2D');
+        this._fallbackRenderer = null;
+        this._useFallback = !this._initWebGL2();
+        if (this._useFallback) {
+            console.debug('TriangleWebGL2Renderer: WebGL2 no disponible, usando Canvas 2D');
+            this._fallbackRenderer = this._createFallback();
         }
-
-        // === OPTIMIZACIÓN: Buffer persistente y dirty regions ===
-        this._instanceBufferCPU = null;
-        this._bufferCapacity = 0;
-        this._needsFullUpload = true;
-        this._aliveCellCount = 0;
-        this._lastAliveCount = 0;
-        this._aliveIndices = new Int32Array(400 * 400);
-        this._aliveIndicesFill = 0;
     }
 
-    /**
-     * Detección robusta de WebGL2 con múltiples intentos y configuraciones
-     */
-    _initWebGL2Robust() {
-        if (!this.canvas) {
-            console.warn('TriangleWebGL2Renderer: Canvas no proporcionado');
-            return false;
-        }
+    // =========================================
+    // INICIALIZACIÓN WEBGL2
+    // =========================================
 
-        // Intentar múltiples configuraciones de contexto
-        const contextConfigs = [
-            {alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false},
-            {alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true},
-            {alpha: true, antialias: false, depth: false, stencil: false},
-            {alpha: false, antialias: true, depth: false, stencil: false},
-        ];
+    _initWebGL2() {
+        if (!this.canvas) return false;
 
+        const glCanvas = document.createElement('canvas');
         let gl = null;
-
-        for (const config of contextConfigs) {
-            try {
-                gl = this.canvas.getContext('webgl2', config);
-                if (gl) break;
-            } catch (e) {
-                // Continuar con siguiente configuración
-            }
+        try {
+            gl = glCanvas.getContext('webgl2', {
+                alpha: false, antialias: false, depth: false, stencil: false,
+                preserveDrawingBuffer: false
+            });
+        } catch (e) {
+            gl = null;
         }
-
-        // Si aún no hay contexto, intentar sin opciones
-        if (!gl) {
-            try {
-                gl = this.canvas.getContext('webgl2');
-            } catch (e) {
-                // Fallo final
-            }
-        }
-
-        if (!gl) {
-            return false;
-        }
-
-        // Verificar que es realmente WebGL2 (no WebGL1 con extensiones)
-        if (!(gl instanceof WebGL2RenderingContext)) {
-            // Algunos navegadores pueden engañar, verificar por capacidades
-            if (!gl.drawArraysInstanced) {
-                return false;
-            }
-        }
-
-        // Verificar extensiones críticas para instancing
-        // En WebGL2, instancing el core, pero verificamos por si acaso
-        const hasInstancing = gl.drawArraysInstanced !== undefined;
-        const hasVAO = gl.createVertexArray !== undefined;
-
-        if (!hasInstancing || !hasVAO) {
-            console.warn('TriangleWebGL2Renderer: WebGL2 no soporta instancing/VAO');
-            return false;
-        }
-
-        // Verificar capacidad de texturas (para futuras expansiones)
-        const maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-        if (maxTextureSize < 2048) {
-            console.warn(`TriangleWebGL2Renderer: MAX_TEXTURE_SIZE ${maxTextureSize} muy pequeño`);
-            // No retornamos false, puede funcionar para grids pequeños
-        }
+        if (!gl) return false;
 
         this.gl = gl;
-
-        // Compilar shaders
-        const shadersOk = this._initShaders();
-        if (!shadersOk) {
-            this.gl = null;
+        if (!this._initProgram() || !this._initBuffers()) {
+            this._releaseGL();
             return false;
         }
 
-        // Crear geometría instanciada
-        const geometryOk = this._initGeometry();
-        if (!geometryOk) {
-            this.gl = null;
-            return false;
-        }
+        // background:transparent no hace falta (alpha:false pinta todo el bitmap);
+        // la regla global `canvas { cursor: crosshair }` no aplica: sin eventos.
+        glCanvas.style.cssText = 'position:absolute;pointer-events:none;';
+        glCanvas.addEventListener('webglcontextlost', (e) => {
+            // _releaseGL() (destroy) también pierde el contexto a propósito; el
+            // evento llega después, con this.gl ya en null: no hay que hacer nada.
+            if (!this.gl) return;
+            e.preventDefault();
+            this._switchToFallback();
+        });
+        this._glCanvas = glCanvas;
+        this.canvas.insertAdjacentElement('afterend', glCanvas);
 
-        console.debug('✅ TriangleWebGL2Renderer: WebGL2 inicializado correctamente');
+        console.debug('✅ TriangleWebGL2Renderer: WebGL2 inicializado');
         return true;
     }
 
-    /**
-     * Shaders GLSL 3.0 ES
-     */
-    _initShaders() {
+    _initProgram() {
         const gl = this.gl;
 
-        // Vertex Shader: Transforma instancias de triángulos
+        // a_corner: vértices de △ en una caja unitaria (ancho = cellSize,
+        // alto = cellSize·√3/2), y hacia abajo. ▽ espeja verticalmente.
+        // a_cell:   (q·rows + r)·4 + color.
         const vsSource = `#version 300 es
-        precision highp float;
+        layout(location = 0) in vec2 a_corner;
+        layout(location = 1) in uint a_cell;
 
-        // Atributos por vértice (triángulo base)
-        in vec2 a_position;  // Vértices del triángulo base (0,0), (1,0), (0.5, h)
-
-        // Atributos por instancia (una por celda)
-        in vec2 a_gridPos;   // Posición (q, r) en el grid
-        in float a_state;    // 0.0 = muerta, 1.0 = viva
-        in float a_orientation; // 0.0 = up, 1.0 = down
-
-        // Uniforms
-        uniform vec2 u_resolution;  // Tamaño del canvas
-        uniform float u_cellSize;   // Tamaño de celda
-        uniform vec2 u_gridSize;    // width, height del grid
-        uniform float u_showGrid;   // 0.0 o 1.0
-
-        // Output a fragment shader
-        flat out float v_state;
-        out vec2 v_uv;
-        out float v_orientation;
-
-        void main() {
-            v_state = a_state;
-            v_orientation = a_orientation;
-            v_uv = a_position;
-
-            // Calcular posición cartesiana
-            float h = sqrt(3.0) / 2.0;
-            float x = a_gridPos.x * 0.5 + a_position.x;
-            float y = a_gridPos.y * h + a_position.y;
-
-            // Flip para orientación down
-            if (a_orientation > 0.5) {
-                y = (a_gridPos.y + 1.0) * h - a_position.y;
-            }
-
-            // Escalar por cellSize
-            vec2 pos = vec2(x, y) * u_cellSize;
-
-            // Convertir a clip space (-1 a 1)
-            vec2 clipPos = (pos / u_resolution) * 2.0 - 1.0;
-            clipPos.y = -clipPos.y;  // Flip Y para canvas
-
-            gl_Position = vec4(clipPos, 0.0, 1.0);
-        }
-        `;
-
-        // Fragment Shader: Colorea según estado
-        const fsSource = `#version 300 es
-        precision highp float;
-
-        flat in float v_state;
-        in vec2 v_uv;
-        in float v_orientation;
-
-        uniform vec3 u_colorAlive;
-        uniform vec3 u_colorDead;
-        uniform vec3 u_colorGrid;
-        uniform float u_showGrid;
+        uniform vec2 u_canvasSize;
         uniform float u_cellSize;
+        uniform uint u_rows;
+        uniform vec3 u_colors[3];
 
-        out vec4 outColor;
+        flat out vec3 v_color;
 
         void main() {
-            // Color base según estado
-            vec3 color = mix(u_colorDead, u_colorAlive, v_state);
+            uint idx = a_cell >> 2u;
+            uint q = idx / u_rows;
+            uint r = idx - q * u_rows;
 
-            // Grid lines (opcional)
-            if (u_showGrid > 0.5 && v_state < 0.5) {
-                // Bordes del triángulo
-                float edge = 0.02;
-                float d = min(min(v_uv.x, v_uv.y), 1.0 - v_uv.x - v_uv.y);
-                if (d < edge) {
-                    color = mix(color, u_colorGrid, 0.5);
-                }
-            }
+            vec2 c = a_corner;
+            if (((q + r) & 1u) == 1u) c.y = 1.0 - c.y;   // ▽
 
-            outColor = vec4(color, 1.0);
-        }
-        `;
+            float h = u_cellSize * 0.8660254037844386;
+            vec2 px = vec2((float(q) * 0.5 + c.x) * u_cellSize, (float(r) + c.y) * h);
+            vec2 clip = px / u_canvasSize * 2.0 - 1.0;
+            gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
 
-        try {
-            const vs = this._compileShader(gl.VERTEX_SHADER, vsSource);
-            const fs = this._compileShader(gl.FRAGMENT_SHADER, fsSource);
+            v_color = u_colors[a_cell & 3u];
+        }`;
 
-            if (!vs || !fs) {
-                return false;
-            }
+        const fsSource = `#version 300 es
+        precision mediump float;
+        flat in vec3 v_color;
+        out vec4 outColor;
+        void main() {
+            outColor = vec4(v_color, 1.0);
+        }`;
 
-            this.program = gl.createProgram();
-            gl.attachShader(this.program, vs);
-            gl.attachShader(this.program, fs);
-            gl.linkProgram(this.program);
+        const vs = this._compileShader(gl.VERTEX_SHADER, vsSource);
+        const fs = this._compileShader(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) return false;
 
-            if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
-                console.error('WebGL2 Program link error:', gl.getProgramInfoLog(this.program));
-                return false;
-            }
-
-            // Get attribute locations
-            this.aPosition = gl.getAttribLocation(this.program, 'a_position');
-            this.aGridPos = gl.getAttribLocation(this.program, 'a_gridPos');
-            this.aState = gl.getAttribLocation(this.program, 'a_state');
-            this.aOrientation = gl.getAttribLocation(this.program, 'a_orientation');
-
-            // Get uniform locations
-            this.uResolution = gl.getUniformLocation(this.program, 'u_resolution');
-            this.uCellSize = gl.getUniformLocation(this.program, 'u_cellSize');
-            this.uGridSize = gl.getUniformLocation(this.program, 'u_gridSize');
-            this.uShowGrid = gl.getUniformLocation(this.program, 'u_showGrid');
-            this.uColorAlive = gl.getUniformLocation(this.program, 'u_colorAlive');
-            this.uColorDead = gl.getUniformLocation(this.program, 'u_colorDead');
-            this.uColorGrid = gl.getUniformLocation(this.program, 'u_colorGrid');
-
-            return true;
-        } catch (e) {
-            console.error('Error inicializando shaders WebGL2:', e);
+        const program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('WebGL2 program link error:', gl.getProgramInfoLog(program));
+            gl.deleteProgram(program);
             return false;
         }
+
+        this.program = program;
+        this._uniforms = {
+            canvasSize: gl.getUniformLocation(program, 'u_canvasSize'),
+            cellSize: gl.getUniformLocation(program, 'u_cellSize'),
+            rows: gl.getUniformLocation(program, 'u_rows'),
+            colors: gl.getUniformLocation(program, 'u_colors'),
+        };
+        return true;
     }
 
     _compileShader(type, source) {
@@ -291,297 +199,515 @@ class TriangleWebGL2Renderer {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error('WebGL2 Shader compile error:', gl.getShaderInfoLog(shader));
+            console.error('WebGL2 shader compile error:', gl.getShaderInfoLog(shader));
             gl.deleteShader(shader);
             return null;
         }
         return shader;
     }
 
-    /**
-     * Inicializa geometría: un triángulo equilátero base instanciado
-     */
-    _initGeometry() {
-        try {
-            const gl = this.gl;
-            const h = Math.sqrt(3) / 2;
+    _initBuffers() {
+        const gl = this.gl;
 
-            // Triángulo base pointing up
-            const vertices = new Float32Array([
-                0.0, 0.0,   // bottom-left
-                1.0, 0.0,   // bottom-right
-                0.5, h      // top
-            ]);
+        this.vao = gl.createVertexArray();
+        gl.bindVertexArray(this.vao);
 
-            // Buffer de vértices base
-            this.positionBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+        // △: top, bottom-left, bottom-right (mismo orden que el Path2D 'up')
+        this.cornerBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0.5, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-            // VAO
-            this.vao = gl.createVertexArray();
-            gl.bindVertexArray(this.vao);
+        this.instanceBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, 0, 0);
+        gl.vertexAttribDivisor(1, 1);
 
-            // Atributo de posición base (no instanciado)
-            gl.enableVertexAttribArray(this.aPosition);
-            gl.vertexAttribPointer(this.aPosition, 2, gl.FLOAT, false, 0, 0);
-            gl.vertexAttribDivisor(this.aPosition, 0);
+        gl.bindVertexArray(null);
+        return gl.getError() === gl.NO_ERROR;
+    }
 
-            // Buffer de instancias (dinámico, se actualiza cada frame)
-            this.instanceBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-            // Pre-allocar para grid máximo 400x400 = 160k celdas
-            const maxInstances = 400 * 400;
-            gl.bufferData(gl.ARRAY_BUFFER, maxInstances * 4 * 4, gl.DYNAMIC_DRAW);
+    _releaseGL() {
+        const gl = this.gl;
+        if (gl && !gl.isContextLost()) {
+            gl.deleteBuffer(this.cornerBuffer);
+            gl.deleteBuffer(this.instanceBuffer);
+            gl.deleteVertexArray(this.vao);
+            gl.deleteProgram(this.program);
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+        this.gl = null;
+        this.program = null;
+        this.vao = null;
+        this.cornerBuffer = null;
+        this.instanceBuffer = null;
+        this._gpuCapacity = 0;
+        this._glCanvas?.remove();
+        this._glCanvas = null;
+    }
 
-            // a_gridPos (2 floats)
-            gl.enableVertexAttribArray(this.aGridPos);
-            gl.vertexAttribPointer(this.aGridPos, 2, gl.FLOAT, false, 16, 0);
-            gl.vertexAttribDivisor(this.aGridPos, 1);
+    // =========================================
+    // FALLBACK CANVAS 2D
+    // =========================================
 
-            // a_state (1 float)
-            gl.enableVertexAttribArray(this.aState);
-            gl.vertexAttribPointer(this.aState, 1, gl.FLOAT, false, 16, 8);
-            gl.vertexAttribDivisor(this.aState, 1);
+    _createFallback() {
+        return new TriangleRenderer({
+            canvas: this.canvas, container: this.container,
+            cellSize: this.cellSize, showGrid: this.showGrid,
+            showActivityEffect: this.showActivityEffect,
+            destroboscope: this.destroboscope,
+            colorAlive: this.colorAlive, colorDead: this.colorDead,
+            colorGrid: this.colorGrid,
+            colorBorn: this.colorBorn, colorDying: this.colorDying,
+        });
+    }
 
-            // a_orientation (1 float)
-            gl.enableVertexAttribArray(this.aOrientation);
-            gl.vertexAttribPointer(this.aOrientation, 1, gl.FLOAT, false, 16, 12);
-            gl.vertexAttribDivisor(this.aOrientation, 1);
-
-            gl.bindVertexArray(null);
-            return true;
-        } catch (e) {
-            console.error('Error inicializando geometría WebGL2:', e);
-            return false;
+    /** Contexto WebGL perdido: seguir con Canvas 2D sobre #canvas. */
+    _switchToFallback() {
+        if (this._useFallback) return;
+        console.warn('TriangleWebGL2Renderer: contexto WebGL perdido, usando Canvas 2D');
+        this._releaseGL();
+        this._destroyOverlay();
+        this._useFallback = true;
+        this._fallbackRenderer = this._createFallback();
+        if (this.gridManager) {
+            this._fallbackRenderer.setGridManager(this.gridManager);
+            this._fallbackRenderer.render();
         }
     }
 
-    /**
-     * Convierte color hex a RGB normalizado
-     */
-    _hexToRGB(hex) {
-        const r = parseInt(hex.slice(1, 3), 16) / 255;
-        const g = parseInt(hex.slice(3, 5), 16) / 255;
-        const b = parseInt(hex.slice(5, 7), 16) / 255;
-        return [r, g, b];
+    /** La UI asigna colores/cellSize como propiedades de este renderer. */
+    _syncFallback() {
+        const f = this._fallbackRenderer;
+        f.colorAlive = this.colorAlive;
+        f.colorDead = this.colorDead;
+        f.colorBorn = this.colorBorn;
+        f.colorDying = this.colorDying;
     }
 
-    /**
-     * API pública: Asignar gridManager
-     */
+    // =========================================
+    // GRID MANAGER Y DIMENSIONES
+    // =========================================
+
     setGridManager(gridManager) {
         this.gridManager = gridManager;
-
-        if (this._fallbackRenderer) {
-            // Fallback controla el canvas: delegar y salir
+        if (this._useFallback) {
             this._fallbackRenderer.setGridManager(gridManager);
-            this._isFirstRender = true;
-            this.markAllDirty();
             return;
         }
-
+        this._allocCellArrays();
         this._resizeCanvas();
-        this._isFirstRender = true;
-        this.markAllDirty();
     }
 
     /**
-     * Redimensiona canvas manteniendo aspect ratio triangular
+     * Redimensiona el canvas manteniendo la geometría triangular.
+     * @param {number} gridSize — ignorado: las dimensiones vienen del gridManager
+     * @param {number} [cellSize]
      */
     resize(gridSize, cellSize) {
         if (cellSize) this.cellSize = cellSize;
-
-        if (this._fallbackRenderer) {
+        if (this._useFallback) {
             this._fallbackRenderer.resize(gridSize, this.cellSize);
             return;
         }
-
-        if (this.gridManager) {
-            this._resizeCanvas();
-            this._isFirstRender = true;
-            this.markAllDirty();
-        }
+        if (this.gridManager) this._resizeCanvas();
     }
 
-    _resizeCanvas() {
-        if (!this.gridManager || !this.canvas) return;
+    _allocCellArrays() {
+        const total = this.gridManager.width * this.gridManager.height;
+        const cooldown = this._activityCooldown;
+        this._activityAges = new Uint8Array(total).fill(cooldown);
+        this._dyingAges = new Uint8Array(total).fill(cooldown);
+        this._inCooling = new Uint8Array(total);
+        this._inDying = new Uint8Array(total);
+        this._coolingLen = 0;
+        this._dyingLen = 0;
 
-        const h = Math.sqrt(3) / 2;
-        const width = (this.gridManager.width - 1) * 0.5 + 1;
-        const height = this.gridManager.height * h;
-
-        // Dimensiones geométricas del bitmap (base para render, getCellFromMouse, WebGL viewport)
-        const canvasWidth = Math.ceil(width * this.cellSize);
-        const canvasHeight = Math.ceil(height * this.cellSize);
-
-        this.canvas.width = canvasWidth;
-        this.canvas.height = canvasHeight;
-
-        // El CSS refleja el bitmap exactamente (sin stretch).
-        // fittedCellSize en special-engine-manager se calcula para que bitmapH ≈ origH,
-        // por lo que el canvas llena el espacio sin escalar y los triángulos son equiláteros.
-        // autoSizeGrid usa gh = floor(availH / (√3/2 × cs)) para la misma garantía.
-        this.canvas.style.width = canvasWidth + 'px';
-        this.canvas.style.height = canvasHeight + 'px';
-
-        this._syncOverlayToCanvas();
-
-        if (this.container) {
-            this.container.style.width = (canvasWidth + 20) + 'px';
-            this.container.style.height = (canvasHeight + 20) + 'px';
-        }
-
-        // Viewport WebGL: dimensiones del bitmap, no CSS
-        if (this.gl) {
-            this.gl.viewport(0, 0, canvasWidth, canvasHeight);
-        }
-    }
-
-    /**
-     * Actualiza buffer de instancias desde el gridManager
-     */
-    _updateInstanceBuffer() {
+        // Cota superior: todas las celdas visibles a la vez
+        this._instances = new Uint32Array(total);
         const gl = this.gl;
-        const gm = this.gridManager;
-        const width = gm.width;
-        const height = gm.height;
-
-        // Contar y registrar celdas vivas
-        let aliveCount = 0;
-        for (let r = 0; r < height; r++) {
-            for (let q = 0; q < width; q++) {
-                if (gm.grid[q][r]) {
-                    this._aliveIndices[aliveCount++] = (r * width + q);
-                }
-            }
-        }
-        this._aliveCellCount = aliveCount;
-
-        if (aliveCount === 0) return;
-
-        const requiredBytes = aliveCount * 4 * 4;
-        if (!this._instanceBufferCPU || this._bufferCapacity < requiredBytes) {
-            this._instanceBufferCPU = new ArrayBuffer(Math.max(requiredBytes * 2, 1024 * 1024));
-            this._bufferCapacity = this._instanceBufferCPU.byteLength;
-            this._needsFullUpload = true;
-        }
-
-        const instances = new Float32Array(this._instanceBufferCPU, 0, aliveCount * 4);
-        let idx = 0;
-
-        for (let i = 0; i < aliveCount; i++) {
-            const flatIdx = this._aliveIndices[i];
-            const r = (flatIdx / width) | 0;  // Math.floor optimizado
-            const q = flatIdx % width;
-
-            instances[idx++] = q;
-            instances[idx++] = r;
-            instances[idx++] = 1.0;
-            instances[idx++] = ((q + r) & 1);
-        }
-
         gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, total * 4, gl.DYNAMIC_DRAW);
+        this._gpuCapacity = total;
+    }
 
-        if (this._needsFullUpload) {
-            gl.bufferData(gl.ARRAY_BUFFER, this._bufferCapacity, gl.DYNAMIC_DRAW);
-            this._needsFullUpload = false;
+    /** Mismas dimensiones que TriangleRenderer._resizeCanvas(). */
+    _resizeCanvas() {
+        const size = this.cellSize;
+        const h = size * Math.sqrt(3) / 2;
+        const w = Math.ceil((this.gridManager.width - 1) * (size / 2) + size);
+        const hgt = Math.ceil(this.gridManager.height * h);
+
+        // #canvas: layout, eventos y escala de getCellFromMouse
+        this.canvas.width = w;
+        this.canvas.height = hgt;
+        this.canvas.style.width = w + 'px';
+        this.canvas.style.height = hgt + 'px';
+        if (this.container) {
+            this.container.style.width = (w + 20) + 'px';
+            this.container.style.height = (hgt + 20) + 'px';
         }
 
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0,
-            new Float32Array(this._instanceBufferCPU, 0, aliveCount * 4));
-        this._lastAliveCount = aliveCount;
+        const gc = this._glCanvas;
+        gc.width = w;
+        gc.height = hgt;
+        this._alignToCanvas(gc);
+        this.gl.viewport(0, 0, w, hgt);
+
+        this._gridDirty = true;
     }
+
+    /** Superpone un canvas sobre #canvas (mismo tamaño CSS y posición). */
+    _alignToCanvas(el) {
+        el.style.width = this.canvas.style.width;
+        el.style.height = this.canvas.style.height;
+        el.style.left = this.canvas.offsetLeft + 'px';
+        el.style.top = this.canvas.offsetTop + 'px';
+    }
+
+    // =========================================
+    // RENDER
+    // =========================================
 
     render(options = {}) {
         if (!this.gridManager) return;
-
         if (this._useFallback) {
-            if (!this._fallbackRenderer) {
-                this._fallbackRenderer = new TriangleRenderer({
-                    canvas: this.canvas, container: this.container,
-                    cellSize: this.cellSize, showGrid: this.showGrid,
-                    showActivityEffect: this.showActivityEffect,
-                    destroboscope: this.destroboscope,
-                    colorAlive: this.colorAlive, colorDead: this.colorDead,
-                    colorGrid: this.colorGrid,
-                    colorBorn: this.colorBorn, colorDying: this.colorDying,
-                });
-                this._fallbackRenderer.setGridManager(this.gridManager);
-            }
+            this._syncFallback();
             this._fallbackRenderer.render(options);
             return;
         }
 
         const gl = this.gl;
-        this._updateInstanceBuffer();
+        if (gl.isContextLost()) return;
 
-        gl.clearColor(0.059, 0.09, 0.165, 1.0);
+        const n = this._fillInstances();
+
+        const dead = this._rgb(this.colorDead);
+        gl.clearColor(dead[0], dead[1], dead[2], 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
-        if (this._aliveCellCount > 0) {
+        if (n > 0) {
+            const colors = this._colors;
+            colors.set(this._rgb(this.colorAlive), COLOR_ALIVE * 3);
+            colors.set(this._rgb(this.colorBorn), COLOR_BORN * 3);
+            colors.set(this._rgb(this.colorDying), COLOR_DYING * 3);
+
+            const u = this._uniforms;
             gl.useProgram(this.program);
             gl.bindVertexArray(this.vao);
+            gl.uniform2f(u.canvasSize, this._glCanvas.width, this._glCanvas.height);
+            gl.uniform1f(u.cellSize, this.cellSize);
+            gl.uniform1ui(u.rows, this.gridManager.height);
+            gl.uniform3fv(u.colors, colors);
 
-            gl.uniform2f(this.uResolution, this.canvas.width, this.canvas.height);
-            gl.uniform1f(this.uCellSize, this.cellSize);
-            gl.uniform2f(this.uGridSize, this.gridManager.width, this.gridManager.height);
-            gl.uniform1f(this.uShowGrid, this.showGrid ? 1.0 : 0.0);
-
-            const alive = this._hexToRGB(this.colorAlive);
-            const dead = this._hexToRGB(this.colorDead);
-            const grid = this._hexToRGB(this.colorGrid);
-            gl.uniform3f(this.uColorAlive, alive[0], alive[1], alive[2]);
-            gl.uniform3f(this.uColorDead, dead[0], dead[1], dead[2]);
-            gl.uniform3f(this.uColorGrid, grid[0], grid[1], grid[2]);
-
-            gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, this._aliveCellCount);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, this._instances, 0, n);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, n);
             gl.bindVertexArray(null);
         }
 
-        // Overlay siempre actualizado (con o sin celdas vivas)
-        this._ensureGridOverlay();
-        this._drawGridOverlay();
+        if (this._gridDirty) this._drawGridOverlay();
+    }
+
+    /**
+     * Llena _instances con los triángulos visibles, recorriendo por columna
+     * (layout grid[q][r]; las edades usan el mismo índice q·rows + r).
+     * @returns {number} nº de instancias
+     */
+    _fillInstances() {
+        const gm = this.gridManager;
+        const cols = gm.width;
+        const rows = gm.height;
+        const grid = gm.grid;
+        const out = this._instances;
+        let n = 0;
+
+        if (!this.showActivityEffect || this.destroboscope) {
+            for (let q = 0; q < cols; q++) {
+                const col = grid[q];
+                const base = q * rows;
+                for (let r = 0; r < rows; r++) {
+                    if (col[r]) out[n++] = (base + r) * 4;   // + COLOR_ALIVE
+                }
+            }
+            return n;
+        }
+
+        const ages = this._activityAges;
+        const dAges = this._dyingAges;
+        const cooldown = this._activityCooldown;
+        for (let q = 0; q < cols; q++) {
+            const col = grid[q];
+            const base = q * rows;
+            for (let r = 0; r < rows; r++) {
+                const i = base + r;
+                if (col[r]) {
+                    out[n++] = i * 4 + (ages[i] < cooldown ? COLOR_BORN : COLOR_ALIVE);
+                } else if (dAges[i] < cooldown) {
+                    out[n++] = i * 4 + COLOR_DYING;
+                }
+            }
+        }
+        return n;
+    }
+
+    /** Color CSS → [r, g, b] normalizado, cacheado por string. */
+    _rgb(css) {
+        let rgb = this._colorCache.get(css);
+        if (!rgb) {
+            rgb = TriangleWebGL2Renderer._parseColor(css);
+            this._colorCache.set(css, rgb);
+        }
+        return rgb;
+    }
+
+    static _parseColor(css) {
+        const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(css);
+        if (m) return [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255];
+        // Cualquier otro formato CSS: resolverlo pintando 1 px
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0] / 255, d[1] / 255, d[2] / 255];
+    }
+
+    // =========================================
+    // GRILLA (overlay 2D, redibujado solo al cambiar)
+    // =========================================
+
+    _drawGridOverlay() {
+        this._gridDirty = false;
+        if (!this.showGrid) {
+            this._destroyOverlay();
+            return;
+        }
+
+        if (!this._overlayCanvas) {
+            // background:transparent sobreescribe la regla global
+            //   canvas { background: #0f172a; }  (main.css)
+            // que convertiría el overlay en un rectángulo opaco sobre el WebGL.
+            this._overlayCanvas = document.createElement('canvas');
+            this._overlayCanvas.style.cssText =
+                'position:absolute;pointer-events:none;background:transparent;';
+            this._overlayCtx = this._overlayCanvas.getContext('2d', {alpha: true});
+            this._glCanvas.insertAdjacentElement('afterend', this._overlayCanvas);
+        }
+
+        const oc = this._overlayCanvas;
+        oc.width = this._glCanvas.width;
+        oc.height = this._glCanvas.height;
+        this._alignToCanvas(oc);
+        TriangleWebGL2Renderer._strokeGrid(this._overlayCtx, oc.width, oc.height,
+            this.cellSize, this.gridManager.height, this.colorGrid);
+    }
+
+    /**
+     * Aristas reales del grid triangular: misma geometría que
+     * TriangleRenderer._buildGridOffscreen() (horizontales + diagonales k impar).
+     */
+    static _strokeGrid(ctx, cw, ch, size, rows, color) {
+        const h = size * Math.sqrt(3) / 2;
+        const w = size / 2;
+        const SQRT3 = Math.sqrt(3);
+
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+
+        for (let r = 0; r <= rows; r++) {
+            const y = r * h;
+            if (y > ch) break;
+            ctx.moveTo(0, y);
+            ctx.lineTo(cw, y);
+        }
+
+        const kMax = Math.ceil((cw + ch / SQRT3) / w);
+        for (let k = 1; k <= kMax; k += 2) {
+            const xi = k * w;
+            ctx.moveTo(xi, 0);
+            ctx.lineTo(xi - ch / SQRT3, ch);
+        }
+
+        const kMin = Math.ceil(-ch / SQRT3 / w);
+        const kEnd = Math.floor(cw / w);
+        for (let k = (kMin % 2 !== 0) ? kMin : kMin + 1; k <= kEnd; k += 2) {
+            const xi = k * w;
+            ctx.moveTo(xi, 0);
+            ctx.lineTo(xi + ch / SQRT3, ch);
+        }
+
+        ctx.stroke();
+    }
+
+    _destroyOverlay() {
+        this._overlayCanvas?.remove();
+        this._overlayCanvas = null;
+        this._overlayCtx = null;
+    }
+
+    // =========================================
+    // EFECTO DE ACTIVIDAD
+    // =========================================
+
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
+    }
+
+    /**
+     * Avanza contadores de actividad para celdas que cambiaron de estado.
+     * Recibe índices empaquetados (q << 16) | r desde TriangleEngine.
+     */
+    updateActivityAges(changedCells) {
+        if (this._useFallback) {
+            this._fallbackRenderer.updateActivityAges(changedCells);
+            return;
+        }
+        if (!this.gridManager || !this._activityAges || !changedCells?.length) return;
+
+        const cooldown = this._activityCooldown;
+        const rows = this.gridManager.height;
+        const total = this.gridManager.width * rows;
+        const grid = this.gridManager.grid;
+
+        // Con más del 20% del grid cambiando el efecto es poco visible y caro:
+        // se pausa este frame y las celdas que enfriaban vuelven a su color base.
+        if (changedCells.length > total * 0.2) {
+            this._dropActivityLists();
+            return;
+        }
+
+        const ages = this._activityAges;
+        const dAges = this._dyingAges;
+        const inCooling = this._inCooling;
+        const inDying = this._inDying;
+        let cooling = this._coolingList, coolingLen = this._coolingLen;
+        let dying = this._dyingList, dyingLen = this._dyingLen;
+
+        for (let i = 0; i < changedCells.length; i++) {
+            const p = changedCells[i];
+            const q = p >>> 16;
+            const r = p & 0xFFFF;
+            const idx = q * rows + r;
+            if (grid[q]?.[r]) {
+                ages[idx] = 0;
+                dAges[idx] = cooldown;     // su entrada en _dyingList queda obsoleta
+                if (!inCooling[idx]) {
+                    if (coolingLen === cooling.length) {
+                        cooling = this._coolingList = TriangleWebGL2Renderer._growList(cooling);
+                    }
+                    cooling[coolingLen++] = idx;
+                    inCooling[idx] = 1;
+                }
+            } else {
+                dAges[idx] = 0;
+                ages[idx] = cooldown;      // su entrada en _coolingList queda obsoleta
+                if (!inDying[idx]) {
+                    if (dyingLen === dying.length) {
+                        dying = this._dyingList = TriangleWebGL2Renderer._growList(dying);
+                    }
+                    dying[dyingLen++] = idx;
+                    inDying[idx] = 1;
+                }
+            }
+        }
+
+        // Avanzar cooldown de nacimientos (compactando la lista in-place)
+        let w = 0;
+        for (let k = 0; k < coolingLen; k++) {
+            const idx = cooling[k];
+            const age = ages[idx];
+            if (age >= cooldown) {         // obsoleta: murió antes de expirar
+                inCooling[idx] = 0;
+                continue;
+            }
+            ages[idx] = age + 1;
+            if (age + 1 >= cooldown) {
+                inCooling[idx] = 0;
+                continue;
+            }
+            cooling[w++] = idx;
+        }
+        this._coolingLen = w;
+
+        // Avanzar cooldown de muertes
+        w = 0;
+        for (let k = 0; k < dyingLen; k++) {
+            const idx = dying[k];
+            const age = dAges[idx];
+            if (age >= cooldown) {         // obsoleta: renació antes de expirar
+                inDying[idx] = 0;
+                continue;
+            }
+            dAges[idx] = age + 1;
+            if (age + 1 >= cooldown) {
+                inDying[idx] = 0;
+                continue;
+            }
+            dying[w++] = idx;
+        }
+        this._dyingLen = w;
+    }
+
+    /** Vacía las listas devolviendo sus celdas a la edad `cooldown` (sin efecto). */
+    _dropActivityLists() {
+        const cooldown = this._activityCooldown;
+        for (let i = 0; i < this._coolingLen; i++) {
+            const idx = this._coolingList[i];
+            this._activityAges[idx] = cooldown;
+            this._inCooling[idx] = 0;
+        }
+        for (let i = 0; i < this._dyingLen; i++) {
+            const idx = this._dyingList[i];
+            this._dyingAges[idx] = cooldown;
+            this._inDying[idx] = 0;
+        }
+        this._coolingLen = 0;
+        this._dyingLen = 0;
+    }
+
+    resetActivity() {
+        if (this._useFallback) {
+            this._fallbackRenderer.resetActivity();
+            return;
+        }
+        if (this._activityAges) this._activityAges.fill(this._activityCooldown);
+        if (this._dyingAges) this._dyingAges.fill(this._activityCooldown);
+        if (this._inCooling) this._dropActivityLists();
     }
 
     // =========================================
     // API compatible con TriangleRenderer
     // =========================================
 
+    /** No-op: render() siempre redibuja todas las instancias. */
     markDirty(q, r) {
-        if (!this.gridManager) return;
-        if (q >= 0 && q < this.gridManager.width && r >= 0 && r < this.gridManager.height) {
-            this._dirtyCells.add((q << 16) | r);
-            if (this._fallbackRenderer) this._fallbackRenderer.markDirty(q, r);
-        }
+        if (this._useFallback) this._fallbackRenderer.markDirty(q, r);
     }
 
+    /** No-op: ver markDirty. */
     markAllDirty() {
-        if (!this.gridManager) return;
-        this._isFirstRender = true;
-        if (this._fallbackRenderer) this._fallbackRenderer.markAllDirty();
+        if (this._useFallback) this._fallbackRenderer.markAllDirty();
     }
 
     toggleGrid() {
         this.showGrid = !this.showGrid;
-        this._isFirstRender = true;
-        this.markAllDirty();
-        // Propagar al fallback si está activo
-        if (this._fallbackRenderer) {
-            this._fallbackRenderer.setConfig('showGrid', this.showGrid);
-        } else {
-            this._drawGridOverlay();
-        }
+        this._gridDirty = true;
+        if (this._useFallback) this._fallbackRenderer.setConfig('showGrid', this.showGrid);
         return this.showGrid;
     }
 
     /**
-     * Stub de compatibilidad con GridRenderer.toggleGridHighlights().
-     * El renderer triangular no diferencia entre grilla simple y resaltada
-     * (no tiene concepto de líneas mayores/menores), por lo que esta operación
-     * es un no-op que devuelve false para indicar que el estado no cambió.
+     * Stub de compatibilidad con GridRenderer.toggleGridHighlights(): el grid
+     * triangular no tiene líneas mayores/menores.
      * @returns {boolean} false — sin estado que conmutar
      */
     toggleGridHighlights() {
@@ -600,171 +726,44 @@ class TriangleWebGL2Renderer {
         return this.gridManager.fromCartesian(x, y, this.cellSize);
     }
 
-    updateActivityAges(changedCells) {
-        if (this._fallbackRenderer) this._fallbackRenderer.updateActivityAges(changedCells);
-    }
-
-    resetActivity() {
-        this._isFirstRender = true;
-        this.markAllDirty();
-        if (this._fallbackRenderer) this._fallbackRenderer.resetActivity();
-    }
-
     getConfig(key) {
         if (key === 'showGrid') return this.showGrid;
         if (key === 'showActivityEffect') return this.showActivityEffect;
+        if (key === 'destroboscope') return this.destroboscope;
         return undefined;
     }
 
     setConfig(key, value) {
         if (key === 'showGrid') {
             this.showGrid = value;
-            this._isFirstRender = true;
-            this.markAllDirty();
-            if (this._fallbackRenderer) this._fallbackRenderer.setConfig('showGrid', value);
+            this._gridDirty = true;
         } else if (key === 'showActivityEffect') {
             this.showActivityEffect = value;
-            // Volver a WebGL2 solo si gl está disponible; si no, mantener fallback.
-            this._useFallback = value || !this.gl;
-            if (this._fallbackRenderer) this._fallbackRenderer.setConfig('showActivityEffect', value);
-            this._isFirstRender = true;
-            this.markAllDirty();
+            if (!value) this.resetActivity();
         } else if (key === 'destroboscope') {
             this.destroboscope = value;
-            if (this._fallbackRenderer) this._fallbackRenderer.setConfig('destroboscope', value);
-            this._isFirstRender = true;
+            this.resetActivity();
+        } else {
+            return;
         }
-    }
-
-    // =========================================
-    // OVERLAY GRID (canvas 2D transparente sobre WebGL)
-    // =========================================
-
-    _ensureGridOverlay() {
-        if (this._overlayCanvas) return;
-
-        this._overlayCanvas = document.createElement('canvas');
-
-        // IMPORTANTE: `background:transparent` sobreescribe la regla global
-        //   canvas { background: #0f172a; }  (main.css)
-        // que de lo contrario convertiría el overlay en un rectángulo opaco
-        // que taparía completamente el canvas WebGL principal.
-        // `cursor:default` evita heredar el crosshair aunque pointer-events:none
-        // lo hace inerte; se declara por claridad.
-        this._overlayCanvas.style.cssText =
-            'position:absolute;pointer-events:none;' +
-            'background:transparent;cursor:default;';
-        this._overlayCtx = this._overlayCanvas.getContext('2d', {alpha: true});
-
-        // Insertar inmediatamente después del canvas WebGL
-        this.canvas.insertAdjacentElement('afterend', this._overlayCanvas);
-        this._syncOverlayToCanvas();
-    }
-
-    _syncOverlayToCanvas() {
-        if (!this._overlayCanvas) return;
-
-        this._overlayCanvas.width = this.canvas.width;
-        this._overlayCanvas.height = this.canvas.height;
-        this._overlayCanvas.style.width = this.canvas.style.width || this.canvas.width + 'px';
-        this._overlayCanvas.style.height = this.canvas.style.height || this.canvas.height + 'px';
-        this._overlayCanvas.style.left = this.canvas.offsetLeft + 'px';
-        this._overlayCanvas.style.top = this.canvas.offsetTop + 'px';
-    }
-
-    /**
-     * Dibuja el fondo de rejilla triangular sobre el overlay 2D.
-     * Replica la lógica de TriangleRenderer._drawBackgroundGrid().
-     */
-    _drawGridOverlay() {
-        if (!this._overlayCanvas || !this._overlayCtx || !this.gridManager) return;
-
-        const ctx = this._overlayCtx;
-        const cw = this._overlayCanvas.width;
-        const ch = this._overlayCanvas.height;
-
-        ctx.clearRect(0, 0, cw, ch);
-        if (!this.showGrid) return;
-
-        const size = this.cellSize;
-        const h = size * Math.sqrt(3) / 2;
-        const w = size / 2;
-        const gm = this.gridManager;
-        const step = 5; // gridStep
-
-        ctx.strokeStyle = this.colorGrid;
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-
-        // Líneas horizontales
-        for (let r = 0; r <= gm.height; r += step) {
-            const y = r * h;
-            if (y > ch) break;
-            ctx.moveTo(0, y);
-            ctx.lineTo(cw, y);
-        }
-
-        const xOff = w;
-
-        // Diagonales ↘ (\)
-        for (let k = -Math.ceil(ch / h); k <= Math.ceil(cw / w) + 1; k += step) {
-            const xBase = xOff + k * 2 * w;
-            const pts = [];
-            const yL = Math.sqrt(3) * xBase;
-            if (yL >= 0 && yL <= ch) pts.push({x: 0, y: yL});
-            const yR = -Math.sqrt(3) * (cw - xBase);
-            if (yR >= 0 && yR <= ch) pts.push({x: cw, y: yR});
-            if (xBase >= 0 && xBase <= cw) pts.push({x: xBase, y: 0});
-            const xB = xBase - ch / Math.sqrt(3);
-            if (xB >= 0 && xB <= cw) pts.push({x: xB, y: ch});
-            if (pts.length >= 2) {
-                pts.sort((a, b) => a.x - b.x);
-                ctx.moveTo(pts[0].x, pts[0].y);
-                ctx.lineTo(pts[1].x, pts[1].y);
-            }
-        }
-
-        // Diagonales ↗ (/)
-        for (let k = -Math.ceil(ch / h); k <= Math.ceil(cw / w) + 1; k += step) {
-            const xBase = xOff + k * 2 * w;
-            const pts = [];
-            const yL = -Math.sqrt(3) * xBase;
-            if (yL >= 0 && yL <= ch) pts.push({x: 0, y: yL});
-            const yR = Math.sqrt(3) * (cw - xBase);
-            if (yR >= 0 && yR <= ch) pts.push({x: cw, y: yR});
-            if (xBase >= 0 && xBase <= cw) pts.push({x: xBase, y: 0});
-            const xB = xBase + ch / Math.sqrt(3);
-            if (xB >= 0 && xB <= cw) pts.push({x: xB, y: ch});
-            if (pts.length >= 2) {
-                pts.sort((a, b) => a.x - b.x);
-                ctx.moveTo(pts[0].x, pts[0].y);
-                ctx.lineTo(pts[1].x, pts[1].y);
-            }
-        }
-
-        ctx.stroke();
+        if (this._useFallback) this._fallbackRenderer.setConfig(key, value);
     }
 
     destroy() {
-        if (this._overlayCanvas) {
-            this._overlayCanvas.remove();
-            this._overlayCanvas = null;
-            this._overlayCtx = null;
-        }
-
+        this._destroyOverlay();
+        this._releaseGL();
         if (this._fallbackRenderer) {
             this._fallbackRenderer.destroy();
             this._fallbackRenderer = null;
         }
-
-        if (this.gl) {
-            this.gl.deleteBuffer(this.positionBuffer);
-            this.gl.deleteBuffer(this.instanceBuffer);
-            this.gl.deleteVertexArray(this.vao);
-            this.gl.deleteProgram(this.program);
-        }
         this.gridManager = null;
-        this._dirtyCells.clear();
+        this._instances = null;
+        this._activityAges = null;
+        this._dyingAges = null;
+        this._inCooling = null;
+        this._inDying = null;
+        this._coolingLen = 0;
+        this._dyingLen = 0;
     }
 }
 

@@ -929,9 +929,8 @@
      *
      * Render: igual que SpecialEngineManager, TriangleWebGL2Renderer sobre un
      * canvas que ya tiene contexto 2D (#canvas lo recibe de GridRenderer al
-     * arrancar). Ahí getContext('webgl2') devuelve null y, además, con el efecto
-     * de actividad activo el renderer usa su fallback Canvas 2D: hoy la app
-     * pinta Triangle con TriangleRenderer, y es lo que se mide.
+     * arrancar): el renderer dibuja en su propio canvas WebGL y solo cae a
+     * Canvas 2D (sobre el canvas recibido) si WebGL2 no está disponible.
      */
     function triangleBench({id, name, detail, rule, density = 0.35}) {
         return {

@@ -359,7 +359,7 @@ class TriangleRenderer {
 
     /**
      * Avanza contadores de actividad.
-     * Acepta packed ints (q<<16|r) de _stepSync, o {x,y} del worker.
+     * Recibe packed ints (q<<16|r) de TriangleEngine (_stepSync y worker).
      * _activityAges usa índice plano (q*rows+r).
      * _dirtyCells usa formato (q<<16)|r para compatibilidad con _renderDirty.
      */
@@ -391,8 +391,8 @@ class TriangleRenderer {
 
         for (let i = 0; i < changedCells.length; i++) {
             const cell = changedCells[i];
-            const q = (typeof cell === 'object') ? cell.x : (cell >>> 16);
-            const r = (typeof cell === 'object') ? cell.y : (cell & 0xFFFF);
+            const q = cell >>> 16;
+            const r = cell & 0xFFFF;
             const idx = q * rows + r;
 
             if (grid[q]?.[r]) {
