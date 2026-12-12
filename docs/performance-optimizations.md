@@ -504,6 +504,31 @@ cooldown).
 | Regla 110 con actividad     | 10.5–13.1 ms | 3.4–3.5 ms  | **~3.4×**   |
 | Sin actividad               | 6.5–7.1 ms   | 3.1–3.4 ms  | **~2.1×**   |
 
+#### Hex — solo el área visible
+
+El canvas de Hex también crecía con el zoom: con el grid de pantalla completa (587×337
+hexágonos) medía 8 Mpx a zoom 4 y **206 Mpx a zoom 20** (~820 MB de bitmap, cerca del tope
+de canvas 2D), y el path vectorial dibujaba todos los hexágonos y blitteaba una grilla
+del tamaño completo aunque se viera una fracción. **Cambio:** `HexRenderer` usa
+`VisibleViewport` como Triangle — capa del tamaño visible, `#canvas` con bitmap 1×1. El
+path vectorial dibuja solo los hexágonos visibles; el path pixel conserva el mapa
+píxel→celda del contenido completo (se arma al cambiar zoom o grid, no con el scroll) y
+copia por frame la ventana visible; la grilla punteada se traza solo con las líneas que
+cruzan la región, completas desde y=0 para conservar la fase de los trazos.
+
+**Paridad** contra el renderer anterior, recorte de la región visible: sin grilla, 0
+píxeles distintos en ambos paths con scroll; con grilla, ≤60 de ~120k píxeles con
+diferencia ≤5 por canal (antialiasing de los extremos de los trazos, que se calcula bajo
+una traslación). Mouse: misma celda en todos los hexágonos visibles. En la app con scroll,
+color correcto en todos los hexágonos visibles a cualquier zoom.
+
+| Hex, pantalla completa (Chrome headless, tiempo real) | Antes   | Después    |
+|-------------------------------------------------------|---------|------------|
+| zoom 3 (pixel)                                        | 13 ms   | **1.6 ms** |
+| zoom 4 (vector)                                       | 135 ms  | **4.3 ms** |
+| zoom 11                                               | 115 ms  | **0.4 ms** |
+| zoom 20                                               | 497 ms  | **0.2 ms** |
+
 #### Triangle — worker eliminado
 
 `TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,

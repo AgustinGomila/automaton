@@ -1,14 +1,21 @@
 import {AppConfig} from '../utils/config.js';
 import {HexGridManager} from '../core/hex-grid-manager.js';
+import {VisibleViewport} from './visible-viewport.js';
 
 /**
  * HexRenderer — Renderer Canvas 2D para grids hexagonales (pointy-top, odd-r).
  *
- * Estrategia de render (siempre completo, ver render()):
+ * Región visible (VisibleViewport): dibuja en una capa propia del tamaño de la
+ * parte visible del contenido; #canvas solo aporta layout, scroll y mouse. Con
+ * zoom alto el contenido mide cientos de millones de píxeles (206 Mpx a zoom 20):
+ * un canvas de ese tamaño costaba ~0.5 s por render y rozaba el tope del navegador.
+ *
+ * Estrategia de render (siempre completo de la región visible, ver render()):
  *   - Hexágonos chicos (radio ≤ RENDER.HEX_PIXEL_PATH_MAX_SIZE): path pixel —
- *     mapa píxel→celda precalculado por geometría, color por celda y un único
- *     putImageData. Sin antialiasing.
- *   - Hexágonos grandes: path vectorial, un fill() por celda viva.
+ *     mapa píxel→celda del contenido completo, precalculado por geometría al
+ *     cambiar zoom o grid; por frame, color por celda y la ventana visible del
+ *     mapa a un único putImageData. Sin antialiasing.
+ *   - Hexágonos grandes: path vectorial, un fill() por celda viva visible.
  *
  * Efecto de actividad (showActivityEffect):
  *   born  (0→1): colorBorn   durante ACTIVITY_COOLDOWN generaciones
@@ -50,8 +57,15 @@ class HexRenderer {
      */
     constructor(options) {
         this.canvas = options.canvas;
-        this.ctx = this.canvas.getContext('2d', {alpha: false});
         this.container = options.container;
+
+        // Capa de dibujo sobre la región visible de #canvas (hermana de #canvas)
+        this._layer = document.createElement('canvas');
+        this._layer.style.cssText = 'position:absolute;pointer-events:none;';
+        this.ctx = this._layer.getContext('2d', {alpha: false});
+        this.canvas.insertAdjacentElement('afterend', this._layer);
+        this._viewport = new VisibleViewport(this.canvas, () => this.render());
+        this._layerKey = '';
         this.cellSize = options.cellSize || 8;
 
         this.showGrid = options.showGrid !== false;
@@ -78,12 +92,13 @@ class HexRenderer {
         this._coolingLen = 0;
         this._dyingLen = 0;
 
-        // Path pixel (hexágonos chicos): mapa píxel→celda, colores por celda y
-        // framebuffer. Se reconstruyen al cambiar canvas, radio o dimensiones.
-        this._pixMap = null;       // Int32Array(canvas px) — índice de celda; N = fondo
+        // Path pixel (hexágonos chicos): mapa píxel→celda del contenido completo y
+        // colores por celda (se reconstruyen al cambiar radio o dimensiones) y
+        // framebuffer del tamaño de la región visible.
+        this._pixMap = null;       // Int32Array(px del contenido) — índice de celda; N = fondo
         this._pixMapKey = '';
         this._cellColor32 = null;  // Uint32Array(N + 1) — color por celda; [N] = fondo
-        this._imageData = null;
+        this._imageData = null;    // ImageData de la región visible
         this._pix32 = null;        // Uint32Array sobre el buffer de _imageData
         this._color32Cache = new Map();
         this._colorLut = new Uint32Array(8);
@@ -284,6 +299,8 @@ class HexRenderer {
         if (!this.gridManager) return;
         if (!this._geom || !this._hexPath) this._rebuildPath();
         if (!this._geom) return;
+        this._viewport.update();
+        this._syncLayer();
 
         // HexRenderer siempre usa _renderFull: el dirty render produce artefactos
         // de borde porque el stroke del hexágono no coincide con las líneas reales
@@ -303,19 +320,22 @@ class HexRenderer {
         }
 
         const ctx = this.ctx;
+        const vp = this._viewport;
         const {w, stepV, halfW} = this._geom;
-        const rows = this.gridManager.height;
-        const cols = this.gridManager.width;
         const grid = this.gridManager.grid;
+        const {c0, c1, r0, r1} = this._visibleRange();
 
         // 1. Fondo
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = this.colorDead;
-        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.fillRect(0, 0, this._layer.width, this._layer.height);
 
-        // 2. Celdas — solo fill, sin stroke individual
-        for (let c = 0; c < cols; c++) {
+        // 2. Celdas visibles — solo fill, sin stroke individual; coordenadas del
+        //    contenido desplazadas a la región visible con una transformación
+        ctx.setTransform(1, 0, 0, 1, -vp.x, -vp.y);
+        for (let c = c0; c < c1; c++) {
             const col = grid[c];
-            for (let r = 0; r < rows; r++) {
+            for (let r = r0; r < r1; r++) {
                 const color = this._cellColor(c, r, col[r]);
                 if (color) {
                     ctx.fillStyle = color;
@@ -323,6 +343,7 @@ class HexRenderer {
                 }
             }
         }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
 
         // 3. Grilla — blit del offscreen, O(1) por frame
         if (this.showGrid) {
@@ -331,11 +352,28 @@ class HexRenderer {
         }
     }
 
+    /**
+     * Columnas y filas cuyas celdas tocan la región visible. La celda (c, r)
+     * ocupa x ∈ [cx − halfW, cx + halfW] (cx = c·w + halfW, +halfW en filas
+     * impares) e y ∈ [cy − size, cy + size] (cy = r·stepV + size).
+     */
+    _visibleRange() {
+        const vp = this._viewport;
+        const {size, w, stepV} = this._geom;
+        return {
+            c0: Math.max(0, Math.floor(vp.x / w) - 1),
+            c1: Math.min(this.gridManager.width, Math.ceil((vp.x + vp.w) / w) + 1),
+            r0: Math.max(0, Math.floor((vp.y - 2 * size) / stepV)),
+            r1: Math.min(this.gridManager.height, Math.ceil((vp.y + vp.h) / stepV) + 1),
+        };
+    }
+
     // ─── Path pixel (hexágonos chicos) ────────────────────────────────────
 
     _usePixelPath() {
+        // El tope aplica al contenido completo: el mapa píxel→celda lo cubre entero
         return this._geom.size <= AppConfig.RENDER.HEX_PIXEL_PATH_MAX_SIZE
-            && this.canvas.width * this.canvas.height <= AppConfig.RENDER.HEX_PIXEL_PATH_MAX_CANVAS_PIXELS;
+            && this._viewport.width * this._viewport.height <= AppConfig.RENDER.HEX_PIXEL_PATH_MAX_CANVAS_PIXELS;
     }
 
     /**
@@ -378,10 +416,15 @@ class HexRenderer {
         }
         colors[cols * rows] = dead32;
 
-        // 2. Píxeles
+        // 2. Píxeles de la región visible: cada fila toma su tramo del mapa
         const map = this._pixMap;
         const pix = this._pix32;
-        for (let p = 0, n = map.length; p < n; p++) pix[p] = colors[map[p]];
+        const vp = this._viewport;
+        const W = vp.width;
+        for (let y = 0, o = 0; y < vp.h; y++) {
+            const src = (vp.y + y) * W + vp.x;
+            for (let x = 0; x < vp.w; x++) pix[o++] = colors[map[src + x]];
+        }
         this.ctx.putImageData(this._imageData, 0, 0);
 
         // 3. Grilla — blit del offscreen
@@ -399,7 +442,15 @@ class HexRenderer {
      * única por celda. O(píxeles × 4 candidatos), solo al cambiar canvas/zoom.
      */
     _ensurePixelMap() {
-        const W = this.canvas.width, H = this.canvas.height;
+        // Framebuffer: tamaño de la región visible
+        const vp = this._viewport;
+        if (!this._imageData || this._imageData.width !== Math.max(1, vp.w) || this._imageData.height !== Math.max(1, vp.h)) {
+            this._imageData = new ImageData(Math.max(1, vp.w), Math.max(1, vp.h));
+            this._pix32 = new Uint32Array(this._imageData.data.buffer);
+        }
+
+        // Mapa: contenido completo, solo al cambiar radio o dimensiones (no con el scroll)
+        const W = vp.width, H = vp.height;
         const cols = this.gridManager.width, rows = this.gridManager.height;
         const {size, w, stepV, halfW} = this._geom;
         const key = `${W}x${H}|${size}|${cols}x${rows}`;
@@ -442,8 +493,6 @@ class HexRenderer {
         this._pixMap = map;
         this._pixMapKey = key;
         this._cellColor32 = new Uint32Array(n + 1);
-        this._imageData = new ImageData(W, H);
-        this._pix32 = new Uint32Array(this._imageData.data.buffer);
     }
 
     /**
@@ -526,8 +575,10 @@ class HexRenderer {
     _buildGridOffscreen() {
         if (!this.gridManager || !this._geom) return;
 
-        const cw = this.canvas.width;
-        const ch = this.canvas.height;
+        const vp = this._viewport;
+        const cw = this._layer.width;
+        const ch = this._layer.height;
+        const H = vp.height;   // alto del contenido: los trazos van de y=0 a H
 
         if (!this._gridOffscreen) {
             this._gridOffscreen = document.createElement('canvas');
@@ -539,6 +590,7 @@ class HexRenderer {
         }
 
         const octx = this._gridOffscreenCtx;
+        octx.setTransform(1, 0, 0, 1, 0, 0);
         octx.clearRect(0, 0, cw, ch);
 
         if (!this.showGrid) {
@@ -548,7 +600,13 @@ class HexRenderer {
 
         const {halfW, size} = this._geom;
         const SQRT3 = Math.sqrt(3);
+        const x0 = vp.x, x1 = vp.x + vp.w, y0 = vp.y, y1 = vp.y + vp.h;
 
+        // Coordenadas del contenido desplazadas a la región visible. Cada línea se
+        // traza completa desde y=0 (el canvas recorta): así el patrón de trazos
+        // conserva la fase que tiene en el contenido. Solo las líneas que cruzan
+        // la región visible.
+        octx.setTransform(1, 0, 0, 1, -x0, -y0);
         octx.strokeStyle = this.colorGrid;
         octx.lineWidth = 0.6;
         octx.setLineDash([size, 2 * size]);
@@ -556,42 +614,42 @@ class HexRenderer {
 
         // ── Familia A: verticales x = n×halfW ────────────────────────────
         octx.beginPath();
-        const nMaxA = Math.ceil(cw / halfW) + 1;
-        for (let n = 0; n <= nMaxA; n++) {
+        for (let n = Math.max(0, Math.floor(x0 / halfW)); n <= Math.ceil(x1 / halfW); n++) {
             const x = n * halfW;
             const yStart = (n & 1) ? 2 * size : size * 0.5;
             octx.moveTo(x, yStart);
-            octx.lineTo(x, ch);
+            octx.lineTo(x, H);
         }
         octx.stroke();
 
-        // ── Familia B: diagonales ↘ (slope +1/√3) ────────────────────────
+        // ── Familia B: diagonales ↘ x = n×halfW + y√3 (n impar) ──────────
         {
-            const nMin = Math.ceil(-ch * SQRT3 / halfW);
-            const nMax = Math.floor(cw / halfW);
+            const nMin = Math.max(Math.ceil(-H * SQRT3 / halfW), Math.floor((x0 - y1 * SQRT3) / halfW));
+            const nMax = Math.ceil((x1 - y0 * SQRT3) / halfW);
             const nStart = (nMin & 1) ? nMin : nMin + 1;
             octx.beginPath();
             for (let n = nStart; n <= nMax; n += 2) {
                 octx.moveTo(n * halfW, 0);
-                octx.lineTo(n * halfW + ch * SQRT3, ch);
+                octx.lineTo(n * halfW + H * SQRT3, H);
             }
             octx.stroke();
         }
 
-        // ── Familia C: diagonales ↗ (slope −1/√3) ────────────────────────
+        // ── Familia C: diagonales ↗ x = n×halfW − y√3 (n impar) ──────────
         {
-            const nMin = 1;
-            const nMax = Math.ceil((cw + ch * SQRT3) / halfW);
+            const nMin = Math.max(1, Math.floor((x0 + y0 * SQRT3) / halfW));
+            const nMax = Math.ceil((x1 + y1 * SQRT3) / halfW);
             const nStart = (nMin & 1) ? nMin : nMin + 1;
             octx.beginPath();
             for (let n = nStart; n <= nMax; n += 2) {
                 octx.moveTo(n * halfW, 0);
-                octx.lineTo(n * halfW - ch * SQRT3, ch);
+                octx.lineTo(n * halfW - H * SQRT3, H);
             }
             octx.stroke();
         }
 
         octx.setLineDash([]);
+        octx.setTransform(1, 0, 0, 1, 0, 0);
         this._gridDirty = false;
     }
 
@@ -626,22 +684,20 @@ class HexRenderer {
 
         const canvasW = Math.ceil(cols * w + w / 2);
         const canvasH = Math.ceil(rows * stepV + size * 0.5);
+        this._viewport.setSize(canvasW, canvasH, this.container);
+        this._syncLayer(true);
+    }
 
-        this.canvas.width = canvasW;
-        this.canvas.height = canvasH;
-        this.canvas.style.width = canvasW + 'px';
-        this.canvas.style.height = canvasH + 'px';
-
-        if (this.ctx) {
-            this.ctx.fillStyle = this.colorDead;
-            this.ctx.fillRect(0, 0, canvasW, canvasH);
-        }
-
-        if (this.container) {
-            this.container.style.width = (canvasW + 20) + 'px';
-            this.container.style.height = (canvasH + 20) + 'px';
-        }
-
+    /** Ajusta la capa de dibujo a la región visible si cambió. */
+    _syncLayer(force = false) {
+        const vp = this._viewport;
+        if (!force && vp.key === this._layerKey) return;
+        this._layerKey = vp.key;
+        this._layer.width = Math.max(1, vp.w);
+        this._layer.height = Math.max(1, vp.h);
+        vp.place(this._layer);
+        this.ctx.fillStyle = this.colorDead;
+        this.ctx.fillRect(0, 0, this._layer.width, this._layer.height);
         this._gridDirty = true;
     }
 
@@ -661,12 +717,8 @@ class HexRenderer {
     // ─── Interfaz pública ─────────────────────────────────────────────────
 
     getCellFromMouse(clientX, clientY) {
-        const rect = this.canvas.getBoundingClientRect();
-        const scaleX = this.canvas.width / rect.width;
-        const scaleY = this.canvas.height / rect.height;
-        const px = (clientX - rect.left) * scaleX;
-        const py = (clientY - rect.top) * scaleY;
-        return this.gridManager?.fromPixel(px, py, this.cellSize) ?? null;
+        const {x, y} = this._viewport.toContent(clientX, clientY);
+        return this.gridManager?.fromPixel(x, y, this.cellSize) ?? null;
     }
 
     // ─── Stubs de compatibilidad ──────────────────────────────────────────
@@ -702,6 +754,8 @@ class HexRenderer {
     }
 
     destroy() {
+        this._viewport.destroy();
+        this._layer.remove();
         this._hexPath = null;
         this._gridOffscreen = null;
         this._gridOffscreenCtx = null;

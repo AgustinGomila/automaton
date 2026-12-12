@@ -1,7 +1,7 @@
 /**
  * VisibleViewport — región visible de un canvas "anfitrión" dentro de su
  * contenedor con scroll, para los renderers cuyo contenido crece con el zoom
- * (Triangle: WebGL2 y Canvas 2D).
+ * (Hex y Triangle, WebGL2 y Canvas 2D).
  *
  * El anfitrión (#canvas) solo aporta layout, scroll y eventos del mouse: se
  * dimensiona por CSS al tamaño geométrico del contenido con un bitmap mínimo, y

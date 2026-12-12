@@ -293,7 +293,7 @@ automaton/
     │   ├── hex-renderer.js             # Hexagonal: pixel-based (small radius) or vector path
     │   ├── triangle-renderer.js        # Canvas 2D for triangular grid (fallback)
     │   ├── triangle-webgl2-renderer.js # WebGL2 instanced for triangular grid
-    │   └── visible-viewport.js         # Visible canvas region: Triangle draws only what is visible
+    │   └── visible-viewport.js         # Visible canvas region: Hex and Triangle draw only what is visible
     │
     ├── app/
     │   ├── automaton.js                # CellularAutomaton: main coordinator
