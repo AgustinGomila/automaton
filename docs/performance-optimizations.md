@@ -310,6 +310,99 @@ Con >20% de cambios ambos renderers saltean el efecto de actividad, pero vaciaba
 listas/`Set` sin restaurar las edades: esas celdas quedaban con *born/dying* fijo. Ahora
 vuelven a la edad `cooldown`. Con cambios oscilantes: celdas pegadas en 372/400 pasos → 0.
 
+### 2026-12 (III) — Triangle renderiza con WebGL2
+
+El benchmark (ya con el path real de cada motor) mostró a Triangle como el modo más caro
+por lejos: **render ~217–258 ms** a 400². La causa: `TriangleWebGL2Renderer` nunca se
+usaba. `#canvas` ya tiene un contexto 2D (de `GridRenderer`), así que
+`getContext('webgl2')` devolvía `null`; y aun con WebGL2 caía a Canvas 2D si el efecto de
+actividad estaba activo (el default). Triangle se pintaba siempre con un `fill()` de
+`Path2D` por triángulo.
+
+**Cambio** (`triangle-webgl2-renderer.js` reescrito):
+
+- Canvas WebGL **propio**, superpuesto a `#canvas` con `pointer-events:none`; `#canvas`
+  conserva layout, eventos y la escala de `getCellFromMouse`.
+- Instancing: un `uint32` por triángulo visible, `(q·rows + r)·4 + color`; el vertex
+  shader deriva `(q, r)` y la orientación con la geometría de `TriangleRenderer`.
+- Actividad born/dying con listas densas + flags (esquema de `HexRenderer`), sin `Set`.
+- Grilla en overlay 2D, redibujada solo al cambiar. Fallback a Canvas 2D sobre `#canvas`
+  si WebGL2 no inicializa o se pierde el contexto.
+- Bugs del renderer anterior que nunca se habían visto: orientación de los triángulos
+  invertida, tope fijo de 160k celdas, recorrido por filas sobre un grid por columnas.
+  El worker de Triangle devolvía las celdas cambiadas como `{x, y}`; ahora empaquetadas.
+
+**Paridad:** contra `TriangleRenderer`, mismo grid, color en el centroide de cada
+triángulo (vivas, born, dying, cooldown vencido, destroboscopio) y celda resuelta por el
+mouse: 0 diferencias en 7 configuraciones (Chrome headless, WebGL por software). Difieren
+solo píxeles de borde: Canvas 2D aplica antialiasing, WebGL pinta bordes nítidos (como el
+path pixel de Hex). Poblaciones del benchmark idénticas antes/después.
+
+**Resultado (navegador, `benchmark.html` 400×400, zoom 1):**
+
+| ETA          | Render antes | Render después | Mejora   | Paso antes | Paso después |
+|--------------|--------------|----------------|----------|------------|--------------|
+| Rule 50      | 216.7 ms     | 1.42 ms        | **153×** | 11.7 ms    | 4.55 ms      |
+| Rule 110     | 258.4 ms     | 1.52 ms        | **170×** | 23.2 ms    | 6.66 ms      |
+
+El paso del benchmark incluye el bookkeeping del renderer (actividad y marcas dirty, que
+eran dos `Set` por celda cambiada). En la app, pantalla completa a 10x: **42 fps, render
+3.8 ms, frame 24.5 ms** — el render dejó de ser el cuello de botella (ver *Pendientes*).
+
+### 2026-12 (IV) — Vecindades sin fastpath: conteo de todo el grid
+
+Todo lo que no es Moore radio 1 (Moore r2–r10, Von Neumann, vecindades custom) pasaba por
+el path genérico: `countNeighbors(x, y, getCell)` **por celda**, que recorre objetos
+`{dx, dy}`, aplica dos `%` por vecino y lee cada vecino vía callback
+(`gridManager.getCell`). El costo crece con K vecinos (48 en r3, 440 en r10). El
+benchmark lo hizo visible: Conway r3 a 400² medía **~60 ms/paso** contra ~2 ms de r1. El
+worker estándar (grids ≥ 600) tenía el mismo esquema.
+
+**Cambio** (`neighborhood-calculator.js`, `rule-engine.js`, `cellular-automaton.js` y una
+copia en `automaton-worker.js`): primero se cuentan los vecinos de todo el grid en un
+`Uint16Array`, después se aplica la regla (`RuleEngine.nextGenerationFromCounts`).
+
+- **Caja Moore de radio r** (o custom que sea la caja completa): suma separable con
+  ventanas deslizantes, vertical por columna y luego horizontal sobre columnas. **O(N)
+  para cualquier radio.**
+- **Resto** (Von Neumann, custom): por cada offset se suma la columna fuente desplazada;
+  el wrap se resuelve una vez por columna y partiendo el rango de y en tramos, sin `%` ni
+  callbacks en el bucle interno. O(N·K) con costo por vecino mucho menor.
+
+**Paridad:** conteo directo contra `countNeighbors()` celda a celda y evolución de 25
+pasos contra la versión anterior — Moore r1–r10, Von Neumann r1–r4, 11 vecindades custom
+(3 de caja completa), los 4 modos de wrap, grids no cuadrados y ventana mayor que el eje
+(r10 en 20×20): **10 400 chequeos, 0 diferencias**. Worker nuevo contra core nuevo: celdas
+cambiadas, valores y población idénticos (280 chequeos).
+
+**Bug corregido en el worker:** sus tablas de regla tenían 9 entradas; con radio > 1 un
+conteo ≥ 9 leía `undefined`, que se guardaba como 0 (resultado correcto de casualidad,
+las reglas solo admiten 0–8) pero `undefined !== 0` reportaba como *cambiada* una celda
+muerta que seguía muerta: repintes espurios. Ahora miden 441, como `RuleEngine.LUT_SIZE`.
+
+**Resultado (Node, B3/S23, wrap toroidal, corridas intercaladas, mediana de 3):**
+
+| Core, ms/paso | 400×400 antes | después  | Mejora   | 800×425 antes | después  | Mejora   |
+|---------------|---------------|----------|----------|---------------|----------|----------|
+| Moore r2      | 27.9          | 1.65     | **17×**  | 59.2          | 3.34     | **18×**  |
+| Moore r3      | 52.8          | 1.51     | **35×**  | 112.0         | 3.07     | **36×**  |
+| Moore r5      | 128.4         | 1.45     | **89×**  | 273.9         | 3.06     | **90×**  |
+| Moore r10     | 468.5         | 1.39     | **337×** | 1139.0        | 2.90     | **393×** |
+| Von Neumann r1 | 6.26         | 1.74     | **3.6×** | 13.2          | 3.54     | **3.7×** |
+| Von Neumann r2 | 14.9         | 3.20     | **4.6×** | 33.6          | 6.57     | **5.1×** |
+| Von Neumann r3 | 27.6         | 5.26     | **5.2×** | 65.7          | 11.3     | **5.8×** |
+
+| Worker 1600×850, ms/paso | Antes  | Después | Mejora   |
+|--------------------------|--------|---------|----------|
+| Moore r2                 | 605    | 26.8    | **23×**  |
+| Moore r3                 | 902    | 18.9    | **48×**  |
+| Moore r5                 | 1645   | 21.5    | **77×**  |
+| Von Neumann r1           | 65.1   | 18.8    | **3.5×** |
+| Von Neumann r2           | 315    | 44.1    | **7.1×** |
+
+> El paso del worker incluye armar el resultado (valores cambiados, población, copia del
+> buffer), por eso no baja tanto como el core.
+
 ---
 
 ## Evaluadas y descartadas
@@ -357,9 +450,11 @@ lo resolvió el path pixel.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — mismos patrones que GridRenderer/Hex.** `TriangleRenderer` usa `Set` para
-  dirty y actividad (`_dirtyCells`, `_coolingCells`, `_dyingCells`). Candidato al esquema
-  `DirtySet` + listas, si Triangle en grids grandes llegara a ser cuello de botella.
+- **Triangle — frame fuera del render.** Con WebGL2, a pantalla completa y 10x el frame
+  mide ~24.5 ms con render de 3.8 ms (42 fps). Sospechosos, a medir: por cada resultado del
+  worker `_onWorkerResult` copia el grid plano completo a columnas, `_syncToAutomaton()`
+  recorre todo el grid y `countPopulation()` otro recorrido N, más el evento de stats.
+  (`TriangleRenderer` con sus `Set` queda solo como fallback sin WebGL2.)
 - **Tier 3 (menor)** — `triangle-engine._stepSync`: reemplazar `% w`/`% h` por ternarios
   en el path wrap (el patrón ya probado en `generations-engine`). Prioridad baja: en la app
   real el path síncrono de Triangle solo corre por debajo del umbral de worker
