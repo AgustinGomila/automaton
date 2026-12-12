@@ -69,9 +69,11 @@ class TriangleGridManager {
                 const pos = this.toCartesian(cq, cr, size);
                 const orient = this.getOrientation(cq, cr);
 
-                // Centro del triángulo
+                // Centroide: △ tiene el vértice arriba (y = r·h) y la base abajo,
+                // así que su centroide está a 2h/3; ▽ a h/3. Con centroides correctos
+                // el más cercano es exacto (la teselación es el Voronoi de los centroides).
                 const cx = pos.x + size / 2;
-                const cy = pos.y + (orient === 'up' ? h / 3 : 2 * h / 3);
+                const cy = pos.y + (orient === 'up' ? 2 * h / 3 : h / 3);
 
                 const dx = x - cx, dy = y - cy;
                 const dist = dx * dx + dy * dy;
