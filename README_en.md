@@ -68,7 +68,8 @@ internationalization.
   counts the population in the same column-major sweep
 - **Neighborhoods with radius > 1**: Moore of any radius counts neighbors with a sliding box sum, O(N) regardless of
   the radius; Von Neumann and custom neighborhoods add shifted columns without modulo (Conway r3 ~35× faster)
-- WebGL2 accelerated renderer for the triangular grid (Canvas 2D fallback)
+- WebGL2 accelerated renderer for the triangular grid (Canvas 2D fallback); with small triangles it renders per
+  pixel: the state is uploaded as a texture and a fragment shader resolves each pixel's triangle
 - Grid up to 2000×2000 cells
 - 10 speed levels with steps-per-frame control
 

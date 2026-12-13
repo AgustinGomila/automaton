@@ -529,6 +529,32 @@ color correcto en todos los hexágonos visibles a cualquier zoom.
 | zoom 11                                               | 115 ms  | **0.4 ms** |
 | zoom 20                                               | 497 ms  | **0.2 ms** |
 
+#### Triangle — path pixel con triángulos chicos
+
+A zoom 1 a pantalla completa hay más triángulos (2.1M) que píxeles (~0.9M) y el render
+por instancias armaba y subía 4–6 MB por frame: con un patrón denso, render 7.2 ms (overlay,
+step 14.6 ms, 41 fps). **Cambio:** con lado ≤ `RENDER.TRIANGLE_PIXEL_PATH_MAX_SIZE` (2) el
+estado de las columnas visibles va a una textura `R8UI` (un código por triángulo: copia de
+memoria por columna y born/dying desde las listas de cooldown) y un único triángulo que
+cubre el viewport resuelve en el fragment shader el triángulo de cada píxel — centroide
+más cercano de su fila, la misma regla que `TriangleGridManager.fromCartesian`. Sin
+antialiasing (bordes nítidos, como el path pixel de Hex); si la textura excede
+`MAX_TEXTURE_SIZE` se usan instancias.
+
+**Verificado** (Chrome headless, WebGL por software): color de cada píxel idéntico al
+esperado por `fromCartesian` en zoom 1 y 2, con scroll, actividad, destroboscopio y sin
+actividad (0 píxeles distintos en ~650k); en la app, path pixel a zoom 1 y cambio de modo
+correcto.
+
+| Triangle, zoom 1, pantalla completa, 10x, patrón denso (overlay) | Antes   | Después     |
+|------------------------------------------------------------------|---------|-------------|
+| render                                                           | 7.2 ms  | **4.6 ms**  |
+| frame                                                            | 24.6 ms | **20.2 ms** |
+| fps                                                              | 41      | **50**      |
+
+Menos de lo estimado (~1–2 ms): queda la copia y subida de ~2 MB de estado por frame. El
+frame lo domina ahora el paso (~13 ms, simulación de 2.1M triángulos).
+
 #### Triangle — worker eliminado
 
 `TriangleEngine` tenía soporte de worker (`TriangleWorkerManager`, `triangle-worker.js`,

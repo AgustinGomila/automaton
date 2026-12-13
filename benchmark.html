@@ -791,7 +791,10 @@
     /** Etiqueta del path de render que el renderer usa con su estado actual. */
     function renderPathOf(r) {
         if (r instanceof HexRenderer) return r._usePixelPath() ? 'hex-pixel' : 'hex-vector';
-        if (r instanceof TriangleWebGL2Renderer) return r._useFallback ? 'canvas2d' : 'webgl2';
+        if (r instanceof TriangleWebGL2Renderer) {
+            if (r._useFallback) return 'canvas2d';
+            return r._usePixelPath() ? 'webgl2-pixel' : 'webgl2';
+        }
         if (!r._pixelBuf) return 'fillrect';
         if (r._useWasm()) return r._stateSource ? 'wasm-palette' : 'wasm';
         return r._stateSource ? 'imagedata-palette' : 'imagedata';
@@ -1138,6 +1141,7 @@
         'hex-pixel': '<span class="badge badge-js">Hex pixel</span>',
         'hex-vector': '<span class="badge badge-js">Hex vector</span>',
         'webgl2': '<span class="badge badge-webgl">WebGL2</span>',
+        'webgl2-pixel': '<span class="badge badge-webgl">WebGL2 pixel</span>',
         'canvas2d': '<span class="badge badge-js">Canvas 2D</span>',
     };
 

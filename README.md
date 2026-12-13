@@ -70,7 +70,8 @@ completa del grid e internacionalización ES/EN.
 - **Vecindades de radio > 1**: Moore de cualquier radio cuenta vecinos con una suma de caja deslizante, O(N) sin
   importar el radio; Von Neumann y las vecindades custom suman columnas desplazadas sin módulos (Conway r3 ~35× más
   rápido)
-- Renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D)
+- Renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D); con triángulos chicos pinta por píxeles:
+  el estado va como textura y un fragment shader resuelve el triángulo de cada píxel
 - Grid de hasta 2000×2000 celdas
 - 10 niveles de velocidad con control de pasos por frame
 

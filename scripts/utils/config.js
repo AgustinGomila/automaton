@@ -101,6 +101,16 @@ export const AppConfig = Object.freeze({
         HEX_PIXEL_PATH_MAX_CANVAS_PIXELS: 8_000_000,
 
         /**
+         * Lado de triángulo (px) máximo para que TriangleWebGL2Renderer pinte por
+         * píxeles (estado como textura, un fragment shader resuelve el triángulo
+         * de cada píxel) en lugar de una instancia por triángulo. A zoom 1 hay
+         * más triángulos que píxeles (2.1M en ~0.9M px a pantalla completa) y
+         * armar y subir las instancias (4–6 MB/frame) dominaba el render. Sin
+         * antialiasing: bordes nítidos, como el path pixel de Hex.
+         */
+        TRIANGLE_PIXEL_PATH_MAX_SIZE: 2,
+
+        /**
          * Frames de cooldown del efecto de actividad.
          * Controla cuántos frames permanece visible el color born/dying.
          */

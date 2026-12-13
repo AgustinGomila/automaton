@@ -7,6 +7,12 @@ const COLOR_ALIVE = 0;
 const COLOR_BORN = 1;
 const COLOR_DYING = 2;
 
+/** Códigos por triángulo del path pixel (textura R8UI); índice en u_colors. */
+const CODE_DEAD = 0;
+const CODE_ALIVE = 1;
+const CODE_BORN = 2;
+const CODE_DYING = 3;
+
 /**
  * TriangleWebGL2Renderer — Renderer WebGL2 para el grid triangular.
  *
@@ -26,6 +32,13 @@ const COLOR_DYING = 2;
  * de muerte), un uint32 cada una = (q·rows + r)·4 + color. El vertex shader
  * deriva (q, r) y la orientación (△ si q+r es par) y replica la geometría de
  * TriangleRenderer, así el mouse (gridManager.fromCartesian) sigue coincidiendo.
+ *
+ * Path pixel (lado ≤ RENDER.TRIANGLE_PIXEL_PATH_MAX_SIZE): con triángulos de
+ * 1–2 px hay más triángulos que píxeles. El estado de las columnas visibles se
+ * sube como textura R8UI (un código por triángulo, copia de memoria por columna
+ * más born/dying desde las listas) y un único triángulo que cubre el viewport
+ * resuelve en el fragment shader el triángulo de cada píxel: centroide más
+ * cercano de su fila, la misma regla que TriangleGridManager.fromCartesian.
  *
  * Efecto de actividad: born/dying con el esquema de HexRenderer (listas densas
  * de celdas enfriando + flags de pertenencia, sin Set). Destroboscopio lo apaga,
@@ -84,6 +97,15 @@ class TriangleWebGL2Renderer {
         this.instanceBuffer = null;
         this._uniforms = null;
 
+        // Path pixel: programa, VAO vacío, textura de códigos y su copia en CPU
+        this._pixProgram = null;
+        this._pixVao = null;
+        this._pixUniforms = null;
+        this._codeTex = null;
+        this._codes = null;            // Uint8Array(cols·rows), índice q·rows + r
+        this._codeTexOk = false;       // la textura entra en MAX_TEXTURE_SIZE
+        this._colors4 = new Float32Array(12);   // u_colors: dead, alive, born, dying
+
         // Región visible del contenido; las capas se ajustan cuando cambia su clave
         this._viewport = null;
         this._layersKey = '';
@@ -120,6 +142,8 @@ class TriangleWebGL2Renderer {
             this._releaseGL();
             return false;
         }
+        // Opcional: sin él se usa siempre el path de instancias
+        if (!this._initPixelProgram()) this._pixProgram = null;
 
         // background:transparent no hace falta (alpha:false pinta todo el bitmap);
         // la regla global `canvas { cursor: crosshair }` no aplica: sin eventos.
@@ -209,6 +233,90 @@ class TriangleWebGL2Renderer {
         return true;
     }
 
+    /**
+     * Programa del path pixel. Vértices: un triángulo que cubre el viewport
+     * (gl_VertexID, sin buffers). Fragmentos: centro del píxel en coordenadas
+     * del contenido → fila r = ⌊y/h⌋ → centroide más cercano entre las columnas
+     * candidatas de la fila (△ si q+r par, centroide a 2h/3 del borde superior
+     * de la fila; ▽ a h/3) → código de la textura → color.
+     */
+    _initPixelProgram() {
+        const gl = this.gl;
+        const vsSource = `#version 300 es
+        void main() {
+            vec2 v = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+            gl_Position = vec4(v * 2.0 - 1.0, 0.0, 1.0);
+        }`;
+
+        const fsSource = `#version 300 es
+        precision highp float;
+        precision highp int;
+        precision highp usampler2D;
+
+        uniform usampler2D u_codes;   // texel (r, q): 0 muerta, 1 viva, 2 born, 3 dying
+        uniform vec2 u_offset;        // esquina del viewport en px del contenido
+        uniform float u_viewH;        // alto del viewport (gl_FragCoord.y crece hacia arriba)
+        uniform float u_cellSize;
+        uniform ivec2 u_grid;         // columnas, filas
+        uniform vec3 u_colors[4];
+
+        out vec4 outColor;
+
+        void main() {
+            vec2 p = vec2(gl_FragCoord.x, u_viewH - gl_FragCoord.y) + u_offset;
+            float h = u_cellSize * 0.8660254037844386;
+            float halfW = u_cellSize * 0.5;
+            int r = int(floor(p.y / h));
+            float yl = p.y - float(r) * h;
+            int qa = int(floor(p.x / halfW));
+
+            int best = -1;
+            float bestD = 1e30;
+            for (int dq = -1; dq <= 1; dq++) {
+                int q = qa + dq;
+                float dx = p.x - (float(q) * halfW + halfW);
+                float dy = yl - ((((q + r) & 1) == 0) ? 2.0 * h / 3.0 : h / 3.0);
+                float d = dx * dx + dy * dy;
+                if (d < bestD) {
+                    bestD = d;
+                    best = q;
+                }
+            }
+
+            uint code = 0u;
+            if (r >= 0 && r < u_grid.y && best >= 0 && best < u_grid.x) {
+                code = texelFetch(u_codes, ivec2(r, best), 0).r;
+            }
+            outColor = vec4(u_colors[int(code)], 1.0);
+        }`;
+
+        const vs = this._compileShader(gl.VERTEX_SHADER, vsSource);
+        const fs = this._compileShader(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) return false;
+        const program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('WebGL2 pixel program link error:', gl.getProgramInfoLog(program));
+            gl.deleteProgram(program);
+            return false;
+        }
+        this._pixProgram = program;
+        this._pixVao = gl.createVertexArray();
+        this._pixUniforms = {
+            codes: gl.getUniformLocation(program, 'u_codes'),
+            offset: gl.getUniformLocation(program, 'u_offset'),
+            viewH: gl.getUniformLocation(program, 'u_viewH'),
+            cellSize: gl.getUniformLocation(program, 'u_cellSize'),
+            grid: gl.getUniformLocation(program, 'u_grid'),
+            colors: gl.getUniformLocation(program, 'u_colors'),
+        };
+        return true;
+    }
+
     _compileShader(type, source) {
         const gl = this.gl;
         const shader = gl.createShader(type);
@@ -252,9 +360,16 @@ class TriangleWebGL2Renderer {
             gl.deleteBuffer(this.instanceBuffer);
             gl.deleteVertexArray(this.vao);
             gl.deleteProgram(this.program);
+            gl.deleteVertexArray(this._pixVao);
+            gl.deleteProgram(this._pixProgram);
+            gl.deleteTexture(this._codeTex);
             gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
         this.gl = null;
+        this._pixProgram = null;
+        this._pixVao = null;
+        this._codeTex = null;
+        this._codeTexOk = false;
         this.program = null;
         this.vao = null;
         this.cornerBuffer = null;
@@ -351,6 +466,38 @@ class TriangleWebGL2Renderer {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, total * 4, gl.DYNAMIC_DRAW);
         this._gpuCapacity = total;
+
+        this._allocCodeTexture();
+    }
+
+    /** Textura de códigos del path pixel: ancho = filas, alto = columnas (texel (r, q)). */
+    _allocCodeTexture() {
+        const gl = this.gl;
+        if (this._codeTex) gl.deleteTexture(this._codeTex);
+        this._codeTex = null;
+        this._codeTexOk = false;
+        if (!this._pixProgram) return;
+
+        const cols = this.gridManager.width;
+        const rows = this.gridManager.height;
+        const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if (cols > max || rows > max) return;   // sin path pixel: instancias
+
+        this._codes = new Uint8Array(cols * rows);
+        this._codeTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this._codeTex);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8UI, rows, cols);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        this._codeTexOk = gl.getError() === gl.NO_ERROR;
+    }
+
+    /** true si este frame se pinta por píxeles (triángulos chicos y textura disponible). */
+    _usePixelPath() {
+        return this._codeTexOk && this.cellSize <= AppConfig.RENDER.TRIANGLE_PIXEL_PATH_MAX_SIZE;
     }
 
     /** Mismas dimensiones que TriangleRenderer._resizeCanvas(). */
@@ -393,6 +540,12 @@ class TriangleWebGL2Renderer {
         this._viewport.update();
         this._syncLayers();
 
+        if (this._usePixelPath()) {
+            this._renderPixel();
+            if (this._gridDirty) this._drawGridOverlay();
+            return;
+        }
+
         const n = this._fillInstances();
 
         const dead = this._rgb(this.colorDead);
@@ -421,6 +574,69 @@ class TriangleWebGL2Renderer {
         }
 
         if (this._gridDirty) this._drawGridOverlay();
+    }
+
+    /**
+     * Path pixel: códigos de las columnas visibles a la textura y un triángulo
+     * que cubre el viewport (ver _initPixelProgram).
+     */
+    _renderPixel() {
+        const gl = this.gl;
+        const gm = this.gridManager;
+        const rows = gm.height;
+        const grid = gm.grid;
+        const codes = this._codes;
+        const {q0, q1} = this._viewport.triangleRange(this.cellSize, gm.width, rows);
+
+        // 1. Estado de las columnas visibles: copia de memoria (0 muerta, 1 viva)
+        for (let q = q0; q < q1; q++) codes.set(grid[q], q * rows);
+
+        // 2. born/dying desde las listas de cooldown
+        if (this.showActivityEffect && !this.destroboscope) {
+            const cooldown = this._activityCooldown;
+            const lo = q0 * rows, hi = q1 * rows;
+            const ages = this._activityAges;
+            const cooling = this._coolingList;
+            for (let k = 0; k < this._coolingLen; k++) {
+                const idx = cooling[k];
+                if (idx >= lo && idx < hi && ages[idx] < cooldown && codes[idx] === CODE_ALIVE) codes[idx] = CODE_BORN;
+            }
+            const dAges = this._dyingAges;
+            const dying = this._dyingList;
+            for (let k = 0; k < this._dyingLen; k++) {
+                const idx = dying[k];
+                if (idx >= lo && idx < hi && dAges[idx] < cooldown && codes[idx] === CODE_DEAD) codes[idx] = CODE_DYING;
+            }
+        }
+
+        // 3. Subir solo el tramo de columnas visibles
+        gl.bindTexture(gl.TEXTURE_2D, this._codeTex);
+        if (q1 > q0) {
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, q0, rows, q1 - q0,
+                gl.RED_INTEGER, gl.UNSIGNED_BYTE, codes, q0 * rows);
+        }
+
+        // 4. Un triángulo que cubre el viewport
+        const colors = this._colors4;
+        colors.set(this._rgb(this.colorDead), CODE_DEAD * 3);
+        colors.set(this._rgb(this.colorAlive), CODE_ALIVE * 3);
+        colors.set(this._rgb(this.colorBorn), CODE_BORN * 3);
+        colors.set(this._rgb(this.colorDying), CODE_DYING * 3);
+
+        const u = this._pixUniforms;
+        gl.useProgram(this._pixProgram);
+        gl.bindVertexArray(this._pixVao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(u.codes, 0);
+        gl.uniform2f(u.offset, this._viewport.x, this._viewport.y);
+        gl.uniform1f(u.viewH, this._glCanvas.height);
+        gl.uniform1f(u.cellSize, this.cellSize);
+        gl.uniform2i(u.grid, gm.width, rows);
+        gl.uniform3fv(u.colors, colors);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
     /**
