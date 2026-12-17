@@ -94,7 +94,8 @@ class UIController {
             onSyncPlayButton: () => this._syncPlayButtonState(),
             onShowNotification: (msg, type, dur) => this._showNotification(msg, type, dur),
             onSyncActivityColors: (active) => this._syncActivityColorsBlock(active),
-            onToggleActivityEffect: (enabled) => this._toggleActivityEffect(enabled)
+            onToggleActivityEffect: (enabled) => this._toggleActivityEffect(enabled),
+            onModeChanged: () => this._gridController?.refitToScreen()
         });
 
         this._gridController = new GridController({
@@ -110,12 +111,10 @@ class UIController {
             getSelection: () => this._canvasController?.selection,
             onShowNotification: (msg, type, dur) => this._showNotification(msg, type, dur),
             onGridResized: (newSize) => {
-                // resizeGrid(newSize) deja el grid cuadrado. Se delega en el método
-                // canónico del gridController (sincroniza sliders W/H, displays y
-                // badge). El callback anterior apuntaba a #gridSize/#gridSizeValue,
-                // removidos al separar el control en ancho/alto (commit "Remove
-                // legacy GridSize"), por lo que no sincronizaba nada.
-                this._gridController?._syncAllGridDisplays(newSize, newSize);
+                // resizeGrid(newSize) deja el grid cuadrado: tamaño elegido por el
+                // patrón importado, no por la pantalla. El gridController sincroniza
+                // sliders W/H, displays y badge.
+                this._gridController?.onManualResize(newSize, newSize);
             },
             addEventListener: (target, event, handler, opts) =>
                 this._addEventListener(target, event, handler, opts)

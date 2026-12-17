@@ -4,6 +4,7 @@ import {SpecialEngineManager, WolframDirection} from '../core/engines/special-en
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {SpecialModeUI} from './special-mode-ui.js';
 import {parseCustomRule} from '../config/rules.js';
+import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
 
 /**
  * SpecialModeController — Coordinador de los modos especiales del autómata.
@@ -24,6 +25,8 @@ class SpecialModeController {
      * @param {Function} options.onShowNotification      — (msg, type, duration) => void
      * @param {Function} [options.onSyncActivityColors]  — (generationsActive: boolean) => void
      * @param {Function} [options.onToggleActivityEffect]— (enabled: boolean) => void
+     * @param {Function} [options.onModeChanged]         — () => void, tras activar un modo o
+     *   volver al estándar (reajuste del grid a la geometría nueva)
      */
     constructor({
                     automaton,
@@ -33,6 +36,8 @@ class SpecialModeController {
                     onSyncActivityColors = () => {
                     },
                     onToggleActivityEffect = () => {
+                    },
+                    onModeChanged = () => {
                     }
                 }) {
         this.automaton = automaton;
@@ -41,6 +46,7 @@ class SpecialModeController {
         this._onShowNotification = onShowNotification;
         this._onSyncActivityColors = onSyncActivityColors;
         this._onToggleActivityEffect = onToggleActivityEffect;
+        this._onModeChanged = onModeChanged;
 
         // Capa de presentación pura — operaciones DOM sin conocimiento de engines
         this._ui = new SpecialModeUI(automaton);
@@ -617,6 +623,7 @@ class SpecialModeController {
         this._ui.updateModeIndicator(mode);
         this._onShowNotification(successMsg, 'info', 2000);
         this._onSyncPlayButton();
+        this._onModeChanged();
     }
 
     /**
@@ -671,6 +678,7 @@ class SpecialModeController {
 
         this._onUpdateHeader();
         this._onSyncPlayButton();
+        this._onModeChanged();
     }
 
     /**
@@ -802,19 +810,10 @@ class SpecialModeController {
             const survival = this._readHexSurvival();
             const wrap = this._readWrapEnabled();
             const cs = this.automaton.cellSize;   // ya fue ajustado por special-engine-manager
-            const SQRT3 = Math.sqrt(3);
 
-            // Medir área disponible para calcular dimensiones del grid hex
-            const wrapper = document.querySelector('.canvas-wrapper');
-            const wrapperRect = wrapper ? wrapper.getBoundingClientRect() : null;
-            const availW = wrapperRect ? Math.floor(wrapperRect.width - 20) : 400;
-            const availH = wrapperRect ? Math.floor(wrapperRect.height - 20) : 400;
-            const hexCols = Math.max(10, Math.min(2000,
-                Math.floor((availW - cs * SQRT3 / 2) / (cs * SQRT3))
-            ));
-            const hexRows = Math.max(10, Math.min(2000,
-                Math.floor((availH - cs * 0.5) / (cs * 1.5))
-            ));
+            // Dimensiones del grid hex: las que ocupan el área disponible del canvas
+            const area = measureCanvasArea() ?? {w: 400, h: 400};
+            const {width: hexCols, height: hexRows} = fitGridSize(area, cs, GridGeometry.HEX);
 
             // 1. Activar el engine: crea un HexGridManager del tamaño del grid rectangular actual
             this.automaton.hexEngine.activate({birth, survival, wrap});

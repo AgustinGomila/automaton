@@ -18,6 +18,8 @@ internationalization.
 - Custom rule: define your own B/S parameters
 - Moore (8 neighbors) or Von Neumann (4 neighbors) neighborhood, with configurable radius (1–10)
 - Rectangular grid: independent width and height with aspect-ratio lock and presets
+- Fit to window: on startup and with the fit button the grid fills all available space; switching modes refits it
+  to the cell geometry (Triangle and Hex rows have a different height), unless the size was set by hand
 - Configurable toroidal wrap
 
 ### Special Engines
@@ -324,6 +326,7 @@ automaton/
         ├── special-mode-controller.js  # Special mode activation/deactivation
         ├── special-mode-ui.js          # Panels, toggles, mode indicators
         ├── grid-controller.js          # Grid dimensions, zoom, autofit
+        ├── grid-fit.js                 # Grid size that fits on screen per geometry (rect, triangle, hex)
         ├── import-export-controller.js # RLE and MCL import/export
         ├── rule-neighborhood-controller.js # B/S selector and neighborhood grid
         ├── effects-controller.js       # Colors, activity effect, influence area

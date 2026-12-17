@@ -1,13 +1,15 @@
 import {AppConfig} from '../utils/config.js';
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
+import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
 
 /**
  * GridController — Controlador de tamaño de grid y zoom.
  *
  * Responsabilidades:
  *   - Sliders de gridWidth, gridHeight y cellSize
- *   - Autofit del grid al espacio disponible del canvas
+ *   - Autofit del grid al espacio disponible del canvas, y reajuste al cambiar de
+ *     modo mientras el tamaño siga a la pantalla (refitToScreen)
  *   - Aspect lock y presets de dimensiones
  *   - Toggle de grilla visual y highlights
  *   - Display y sincronización de badges de dimensiones
@@ -46,6 +48,11 @@ class GridController {
         this._gridSizePendingValue = null;
         this._gridSizePendingHeight = undefined;  // undefined = cuadrado; number = rect
         this._rectAspectRatio = 1;          // ratio w/h cuando el candado está activo
+
+        // true mientras el tamaño del grid venga del autoajuste (inicial o botón): al
+        // cambiar de modo se reajusta a la geometría nueva (las filas triangulares
+        // miden √3/2 de una cuadrada). Un tamaño elegido a mano lo apaga.
+        this._followScreen = true;
 
         // Referencia al thumbnail random (si PatternManager lo necesita)
         // No corresponde a este controlador — está en patterns.js
@@ -151,74 +158,68 @@ class GridController {
     // =========================================
 
     /**
-     * Calcula el máximo grid que cabe en el espacio disponible del canvas
-     * manteniendo el cellSize actual, y redimensiona sin tocar el zoom.
-     *
-     * En modo Triangle usa la geometría del canvas triangular para calcular
-     * gh correctamente: gh = floor(availH / (√3/2 × cs)).
+     * Botón de autoajuste: el máximo grid que cabe en el espacio disponible del
+     * canvas con el cellSize actual, según la geometría del modo. El tamaño vuelve
+     * a seguir a la pantalla en los cambios de modo.
      */
     autoSizeGrid() {
-        const automaton = this.automaton;
-        const isMobile = window.innerWidth <= 768;
-        const MARGIN = 6;
-        const MIN_CELLS = AppConfig.GRID.MIN_CELLS;
-        const MAX_CELLS = AppConfig.GRID.MAX_CELLS;
+        this._followScreen = true;
+        const size = this._fitToScreen();
+        if (size) this._showNotification(`Grid: ${size.width}×${size.height}`, 'info', 1200);
+    }
 
-        let availW, availH;
-        if (isMobile) {
-            const headerH = document.querySelector('header')?.getBoundingClientRect().height ?? 60;
-            const statsH = document.querySelector('.stats')?.getBoundingClientRect().height ?? 40;
-            const patH = document.querySelector('.patterns-horizontal-container')?.getBoundingClientRect().height ?? 120;
-            availW = Math.floor(window.innerWidth - MARGIN * 2);
-            availH = Math.floor(window.innerHeight - headerH - statsH - patH - 40);
-        } else {
-            const wrapper = document.querySelector('.canvas-wrapper');
-            if (!wrapper) return;
-            const rect = wrapper.getBoundingClientRect();
-            availW = Math.floor(rect.width - AppConfig.GRID.CANVAS_MARGIN - MARGIN);
-            availH = Math.floor(rect.height - AppConfig.GRID.CANVAS_MARGIN - MARGIN);
-        }
+    /**
+     * Reajusta el grid a la geometría del modo activo si su tamaño sigue a la
+     * pantalla. Lo llama SpecialModeController al activar un modo y al volver al
+     * estándar (vía UIController).
+     */
+    refitToScreen() {
+        if (this._followScreen) this._fitToScreen();
+    }
 
-        if (availW <= 0 || availH <= 0) return;
-
-        const cs = automaton.cellSize;
-        let gw, gh;
-
-        if (automaton.specialMode === SpecialEngineManager.MODES.TRIANGLE
-            && automaton.triangleEngine?.isActive) {
-            // Geometría del canvas triangular:
-            //   canvasWidth  ≈ (gw + 0.5) × cs  →  gw = floor(availW/cs - 0.5)
-            //   canvasHeight = gh × (√3/2) × cs  →  gh = floor(availH / (√3/2 × cs))
-            const sqrt3_2 = Math.sqrt(3) / 2;
-            gw = Math.max(MIN_CELLS, Math.min(MAX_CELLS, Math.floor(availW / cs - 0.5)));
-            gh = Math.max(MIN_CELLS, Math.min(MAX_CELLS, Math.floor(availH / (sqrt3_2 * cs))));
-        } else if (automaton.specialMode === SpecialEngineManager.MODES.HEXAGONAL
-            && automaton.hexEngine?.isActive) {
-            // Geometría hex (pointy-top):
-            //   canvasW = cols × cs×√3 + cs×√3/2  →  cols = (availW - cs×√3/2) / (cs×√3)
-            //   canvasH = rows × cs×1.5 + cs×0.5  →  rows = (availH - cs×0.5)  / (cs×1.5)
-            const SQRT3 = Math.sqrt(3);
-            const hexCols = Math.max(MIN_CELLS, Math.min(MAX_CELLS,
-                Math.floor((availW - cs * SQRT3 / 2) / (cs * SQRT3))
-            ));
-            const hexRows = Math.max(MIN_CELLS, Math.min(MAX_CELLS,
-                Math.floor((availH - cs * 0.5) / (cs * 1.5))
-            ));
-            const hgm = automaton.hexEngine.gridManager;
-            if (hgm && hgm.width === hexCols && hgm.height === hexRows) return;
-            automaton.resizeGrid(hexCols, hexRows);
-            this._showNotification(`Grid hex: ${hexCols}×${hexRows}`, 'info', 1200);
-            return;
-        } else {
-            gw = Math.max(MIN_CELLS, Math.min(MAX_CELLS, Math.floor(availW / cs)));
-            gh = Math.max(MIN_CELLS, Math.min(MAX_CELLS, Math.floor(availH / cs)));
-        }
-
-        if (automaton.gridWidth === gw && automaton.gridHeight === gh) return;
-
-        automaton.resizeGrid(gw, gh);
+    /**
+     * Tamaño elegido a mano (sliders, presets, importación): deja de seguir a la
+     * pantalla y sincroniza los controles.
+     */
+    onManualResize(gw, gh) {
+        this._followScreen = false;
         this._syncAllGridDisplays(gw, gh);
-        this._showNotification(`Grid: ${gw}×${gh}`, 'info', 1200);
+    }
+
+    /** Geometría de celda del modo activo (Triangle y Hex tienen la suya). */
+    _activeGeometry() {
+        const a = this.automaton;
+        const M = SpecialEngineManager.MODES;
+        if (a.specialMode === M.TRIANGLE && a.triangleEngine?.isActive) return GridGeometry.TRIANGLE;
+        if (a.specialMode === M.HEXAGONAL && a.hexEngine?.isActive) return GridGeometry.HEX;
+        return GridGeometry.RECT;
+    }
+
+    /**
+     * Redimensiona al máximo grid que cabe en pantalla, sin tocar el zoom.
+     * @returns {{width: number, height: number}|null} el tamaño nuevo, o null si no
+     *   se pudo medir o ya tenía ese tamaño
+     */
+    _fitToScreen() {
+        const area = measureCanvasArea();
+        if (!area) return null;
+
+        const automaton = this.automaton;
+        const geometry = this._activeGeometry();
+        const {width, height} = fitGridSize(area, automaton.cellSize, geometry);
+
+        if (geometry === GridGeometry.HEX) {
+            // Hex tiene su propio gridManager (cols×rows hex); onResize lo redimensiona
+            const hgm = automaton.hexEngine.gridManager;
+            if (hgm && hgm.width === width && hgm.height === height) return null;
+        } else if (automaton.gridWidth === width && automaton.gridHeight === height) {
+            return null;
+        }
+
+        automaton.resizeGrid(width, height);
+        this._syncAllGridDisplays(width, height);
+        this._syncPlayButton();   // resizeGrid detiene la simulación
+        return {width, height};
     }
 
     // =========================================
@@ -341,7 +342,7 @@ class GridController {
 
         this.automaton.resizeGrid(w, h);
         this._gridSizeDebounceTimer = null;
-        this._syncAllGridDisplays(w, h);
+        this.onManualResize(w, h);
     }
 
     /**
@@ -354,6 +355,7 @@ class GridController {
         if (hSlider) hSlider.value = h;
         this._updateRectDisplays();
         this.automaton.resizeGrid(w, h);
+        this._followScreen = false;
     }
 
     // =========================================
@@ -379,7 +381,7 @@ class GridController {
 
     /**
      * Sincroniza todos los displays (legacy + rect) con los valores gw/gh dados.
-     * Usado por autoSizeGrid y _applyRectGridSizeChange.
+     * Usado por _fitToScreen y onManualResize.
      */
     _syncAllGridDisplays(gw, gh) {
         const _set = (id, prop, val) => {
@@ -497,7 +499,7 @@ class GridController {
                 }
 
                 this.automaton.resizeGrid(w, h);
-                this._syncAllGridDisplays(w, h);
+                this.onManualResize(w, h);
             });
         });
     }

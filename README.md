@@ -18,6 +18,9 @@ completa del grid e internacionalización ES/EN.
 - Regla personalizada: define tus propios parámetros B/S
 - Vecindad Moore (8 vecinos) o Von Neumann (4 vecinos), con radio configurable (1–10)
 - Grid rectangular: ancho y alto independientes con bloqueo de proporción y presets
+- Ajuste a la ventana: al iniciar y con el botón de ajuste el grid ocupa todo el espacio disponible; al cambiar de
+  modo se reajusta a la geometría de la celda (Triangle y Hex ocupan distinto alto por fila), salvo que el tamaño se
+  haya elegido a mano
 - Wrap toroidal configurable
 
 ### Motores Especiales
@@ -326,6 +329,7 @@ automaton/
         ├── special-mode-controller.js  # Activación/desactivación de modos especiales
         ├── special-mode-ui.js          # Paneles, toggles, indicadores de modo
         ├── grid-controller.js          # Dimensiones del grid, zoom, autofit
+        ├── grid-fit.js                 # Tamaño de grid que entra en pantalla por geometría (rect, triángulo, hex)
         ├── import-export-controller.js # Importación/exportación RLE y MCL
         ├── rule-neighborhood-controller.js # Selector B/S y grilla visual de vecindad
         ├── effects-controller.js       # Colores, activity effect, área de influencia
