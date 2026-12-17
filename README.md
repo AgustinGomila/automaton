@@ -21,6 +21,9 @@ completa del grid e internacionalización ES/EN.
 - Ajuste a la ventana: al iniciar y con el botón de ajuste el grid ocupa todo el espacio disponible; al cambiar de
   modo se reajusta a la geometría de la celda (Triangle y Hex ocupan distinto alto por fila), salvo que el tamaño se
   haya elegido a mano
+- Pincel con trazo suavizado: usa todas las posiciones que registra el mouse (no solo una por frame) y las une con
+  un spline Catmull-Rom, así un trazo rápido forma curvas en lugar de rectas; líneas finas, sin esquinas en L. Vale
+  para todos los modos, incluidos Triangle y Hex. Cada trazo es un solo paso de deshacer
 - Wrap toroidal configurable
 
 ### Motores Especiales
@@ -323,7 +326,8 @@ automaton/
         ├── i18n.js                     # Singleton i18n + t(), avisa cambios con onLocaleChange()
         ├── ui-controller.js            # Coordinador principal de UI
         ├── canvas-controller.js        # Mouse/touch, dibujo, pan, selección
-        ├── drawing-tool.js             # Pincel Bresenham + flood fill
+        ├── drawing-tool.js             # Pincel Bresenham sin esquinas en L + flood fill
+        ├── stroke-smoother.js          # Suavizado del trazo (spline Catmull-Rom centrípeto)
         ├── selection-manager.js        # Selección rectangular, drag, copy/paste
         ├── display-controller.js       # Header: regla, vecindad, modo activo
         ├── special-mode-controller.js  # Activación/desactivación de modos especiales

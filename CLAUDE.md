@@ -65,8 +65,8 @@ activarlos y gestiona su ciclo de vida. Dos familias:
 render completo y para dirty desde `RENDER.WASM_DIRTY_MIN_FRACTION`. La resolución de rasterizado (`_rcs`) puede ser
 menor que el zoom de display (`cellSize`); CSS escala con `image-rendering: pixelated`. `HexRenderer` pinta por
 píxeles con hexágonos chicos y por path vectorial con grandes; Triangle usa WebGL2 con fallback a Canvas 2D. Hex y
-Triangle dibujan solo la región visible (`VisibleViewport`): `#canvas` queda con bitmap 1×1 y tamaño por CSS, y las capas de dibujo cubren lo visible
-(con zoom alto el contenido supera los topes de canvas/WebGL).
+Triangle dibujan solo la región visible (`VisibleViewport`): `#canvas` queda con bitmap 1×1 y tamaño por CSS, y las
+capas de dibujo cubren lo visible (con zoom alto el contenido supera los topes de canvas/WebGL).
 
 **Configuración:** todo literal que afecte a más de un archivo vive en `AppConfig` (`utils/config.js`), documentado
 con el porqué de cada valor.

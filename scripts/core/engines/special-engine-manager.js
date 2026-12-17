@@ -487,25 +487,29 @@ class SpecialEngineManager {
         const M = SpecialEngineManager.MODES;
         if (this.specialMode === M.TRIANGLE && this.triangleEngine?.isActive) {
             const changed = this.triangleEngine.gridManager.setCell(coords.q, coords.r, state);
-            return {
-                handled: true,
-                changed: !!changed,
-                dirtyX: coords.q,
-                dirtyY: coords.r,
-                population: changed ? this.triangleEngine.gridManager.countPopulation() : null
-            };
+            return {handled: true, changed: !!changed, dirtyX: coords.q, dirtyY: coords.r};
         }
         if (this.specialMode === M.HEXAGONAL && this.hexEngine?.isActive) {
             const changed = this.hexEngine.gridManager.setCell(coords.col, coords.row, state);
-            return {
-                handled: true,
-                changed: !!changed,
-                dirtyX: coords.col,
-                dirtyY: coords.row,
-                population: changed ? this.hexEngine.gridManager.countPopulation() : null
-            };
+            return {handled: true, changed: !!changed, dirtyX: coords.col, dirtyY: coords.row};
         }
-        return {handled: false, changed: false, dirtyX: 0, dirtyY: 0, population: null};
+        return {handled: false, changed: false, dirtyX: 0, dirtyY: 0};
+    }
+
+    /**
+     * Población de los motores con grid propio (Triangle, Hex), o null si el modo
+     * activo dibuja sobre el grid rectangular. O(N): una vez por lote de edición.
+     * @returns {number|null}
+     */
+    getOwnGridPopulation() {
+        const M = SpecialEngineManager.MODES;
+        if (this.specialMode === M.TRIANGLE && this.triangleEngine?.isActive) {
+            return this.triangleEngine.gridManager.countPopulation();
+        }
+        if (this.specialMode === M.HEXAGONAL && this.hexEngine?.isActive) {
+            return this.hexEngine.gridManager.countPopulation();
+        }
+        return null;
     }
 
     /**

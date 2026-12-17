@@ -8,6 +8,7 @@
  */
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {DrawingTool} from './drawing-tool.js';
+import {StrokeSmoother} from './stroke-smoother.js';
 import {SelectionManager} from './selection-manager.js';
 import {getPatternWithRotation} from '../config/patterns.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
@@ -18,6 +19,19 @@ const WHEEL_ZOOM_STEP_PX = 40;
 
 /** px por línea al normalizar eventos wheel con deltaMode = DOM_DELTA_LINE. */
 const WHEEL_LINE_PX = 16;
+
+/**
+ * Paso máximo entre puntos del trazo suavizado, en fracción de celda: con ≤ 1/3 de
+ * celda ningún trazo saltea una celda en ninguna geometría (cuadrada, triángulo de
+ * lado cellSize, hexágono de radio cellSize).
+ */
+const STROKE_STEP_CELLS = 1 / 3;
+
+/**
+ * Con el puntero quieto y el botón apretado, se completa el último tramo del trazo
+ * (que espera la muestra siguiente para su tangente) tras este tiempo (ms).
+ */
+const STROKE_FLUSH_MS = 50;
 
 class CanvasController {
     /**
@@ -52,6 +66,10 @@ class CanvasController {
 
         // Estado de dibujo WireWorld (determinado al inicio del drag)
         this._wwDrawState = null;
+
+        // Trazo del pincel en curso: {smoother, drawAt, commit} (ver _beginStroke)
+        this._stroke = null;
+        this._strokeFlushTimer = null;
 
         // Herramienta bote de pintura
         this.bucketToolActive = false;
@@ -172,7 +190,13 @@ class CanvasController {
         if (!canvas) return;
 
         this._addEventListener(canvas, 'mousedown', (e) => this._handleMouseDown(e));
-        this._addEventListener(canvas, 'mousemove', this._throttledMouseMove);
+        // pointermove (no mousemove) para getCoalescedEvents(): durante un trazo se
+        // procesan todas las posiciones registradas, sin el throttle del hover
+        this._addEventListener(canvas, 'pointermove', (e) => {
+            if (e.pointerType === 'touch') return;   // el táctil tiene sus propios handlers
+            if (this._stroke) this._handleMouseMove(e);
+            else this._throttledMouseMove(e);
+        });
         this._addEventListener(canvas, 'mouseup', (e) => this._handleMouseUp(e));
         this._addEventListener(canvas, 'mouseleave', () => this._handleMouseLeave());
         this._addEventListener(canvas, 'contextmenu', (e) => this._handleRightClick(e));
@@ -306,6 +330,8 @@ class CanvasController {
         e.preventDefault();
 
         this.isMouseDown = true;
+        // Un hover pendiente del throttle llegaría con una posición vieja
+        this._throttledMouseMove.cancel();
 
         // Pan toroidal: Alt tiene prioridad sobre cualquier modo de dibujo
         if (this.altPressed) {
@@ -340,6 +366,8 @@ class CanvasController {
             if (result) {
                 this.lastCell = {q: result.q, r: result.r, mode: SpecialEngineManager.MODES.TRIANGLE};
                 this.automaton.drawCellAt(result, !this.ctrlPressed ? 1 : 0);
+                this._beginStroke(e, (px, py) => this._drawOwnGridAt(px, py, 'q', 'r'),
+                    () => this.automaton.commitDraw());
             }
             return;
         }
@@ -358,15 +386,16 @@ class CanvasController {
             if (result) {
                 this.lastCell = {col: result.col, row: result.row, mode: SpecialEngineManager.MODES.HEXAGONAL};
                 this.automaton.drawCellAt(result, !this.ctrlPressed ? 1 : 0);
+                this._beginStroke(e, (px, py) => this._drawOwnGridAt(px, py, 'col', 'row'),
+                    () => this.automaton.commitDraw());
             }
             return;
         }
 
         const {x, y} = this.automaton.getCellFromMouse(e);
         this.lastCell = {x, y};
-        // Sincronizar lastCell del DrawingTool para que el primer segmento
-        // del trazo continuo arranque desde la celda del clic, no desde null.
-        this._drawingTool.lastCell = {x, y};
+        // El trazo del pincel (y de Langton/WireWorld) arranca desde la celda del clic
+        this._drawingTool.beginStroke(x, y);
 
         // Bote de pintura: flood fill en el área cerrada
         if (this.bucketToolActive) {
@@ -408,6 +437,11 @@ class CanvasController {
                 this.automaton.addEngineAgentAt(x, y);
             }
             eventBus.emit(Events.AUTOMATON_RULE_CHANGED);
+            this._beginStroke(e, (px, py) => this._drawLangtonAt(px, py), () => {
+                    this.automaton.render();
+                    eventBus.emit(Events.AUTOMATON_RULE_CHANGED);
+                },
+                () => this._applyLangton(this._drawingTool.flushStroke()));
             return;
         }
 
@@ -417,6 +451,8 @@ class CanvasController {
             const newState = this.automaton.getEngineStateAt(x, y) === 3 ? 0 : 3;
             this._wwDrawState = newState;
             this.automaton.setEngineStateAt(x, y, newState);
+            this._beginStroke(e, (px, py) => this._drawWireworldAt(px, py), () => this._commitRectStroke(),
+                () => this._applyWireworld(this._drawingTool.flushStroke()));
             return;
         }
 
@@ -425,6 +461,140 @@ class CanvasController {
             this.automaton.updateStats();
             this.automaton.render();
         }
+        const tool = this._drawingTool;
+        this._beginStroke(e, (px, py) => {
+            const cell = this.automaton.getCellFromMouse({clientX: px, clientY: py});
+            return tool.handleContinuousDrawing(cell.x, cell.y);
+        }, () => this._commitRectStroke(), () => tool.paintCells(tool.flushStroke()));
+    }
+
+    // =========================================
+    // TRAZO DEL PINCEL
+    // =========================================
+
+    /**
+     * Inicia un trazo en la posición de `e` (el llamador ya dibujó esa celda).
+     * @param {MouseEvent} e
+     * @param {(clientX: number, clientY: number) => boolean} drawAt - dibuja en un
+     *   punto del trazo, sin renderizar; devuelve si algo cambió
+     * @param {() => void} commit - refresco una vez por lote (stats, render o evento)
+     * @param {() => boolean} [flush] - dibuja lo que drawAt dejó pendiente (la última
+     *   celda del filtro de L en el grid rectangular); devuelve si algo cambió
+     */
+    _beginStroke(e, drawAt, commit, flush = () => false) {
+        const step = Math.max(0.5, this.automaton.cellSize * STROKE_STEP_CELLS);
+        const smoother = new StrokeSmoother(step);
+        smoother.begin(e.clientX, e.clientY);
+        this._stroke = {smoother, drawAt, commit, flush, seq: 0};
+    }
+
+    /**
+     * Avanza el trazo con todas las posiciones registradas desde el evento anterior
+     * (getCoalescedEvents; sin soporte, la del evento), suavizadas por StrokeSmoother.
+     * Un solo commit por evento.
+     * @param {PointerEvent|MouseEvent} e
+     */
+    _continueStroke(e) {
+        const stroke = this._stroke;
+        const coalesced = e.getCoalescedEvents?.() ?? [];
+        const samples = coalesced.length ? coalesced : [e];
+        let changed = false;
+        for (const sample of samples) {
+            if (this._drawStrokePoints(stroke.smoother.add(sample.clientX, sample.clientY))) changed = true;
+        }
+        if (changed) stroke.commit();
+
+        // Puntero quieto con el botón apretado: completar el último tramo. El timer
+        // confirma en un rAF que no llegaron eventos (la entrada se despacha antes
+        // de los rAF del frame): un hilo atrasado no debe cerrar tramos a mitad del
+        // trazo, porque la tangente y la celda pendiente quedan fijas
+        const seq = ++stroke.seq;
+        clearTimeout(this._strokeFlushTimer);
+        this._strokeFlushTimer = setTimeout(() => requestAnimationFrame(() => {
+            if (this._stroke !== stroke || stroke.seq !== seq) return;
+            let flushed = this._drawStrokePoints(stroke.smoother.flush());
+            if (stroke.flush()) flushed = true;
+            if (flushed) stroke.commit();
+        }), STROKE_FLUSH_MS);
+    }
+
+    /**
+     * Termina el trazo dibujando lo pendiente. La posición del mouseup no se agrega:
+     * la del último pointermove es la misma y más precisa (MouseEvent redondea
+     * clientX/Y a enteros; en zoom 1 ese redondeo retrocede una celda y forma una L).
+     */
+    _endStroke() {
+        const stroke = this._stroke;
+        if (!stroke) return;
+        clearTimeout(this._strokeFlushTimer);
+        this._stroke = null;
+        let changed = this._drawStrokePointsOf(stroke, stroke.smoother.flush());
+        if (stroke.flush()) changed = true;
+        if (changed) stroke.commit();
+        this._drawingTool.endStroke();
+    }
+
+    _drawStrokePoints(points) {
+        return this._drawStrokePointsOf(this._stroke, points);
+    }
+
+    _drawStrokePointsOf(stroke, points) {
+        let changed = false;
+        for (let i = 0; i < points.length; i++) {
+            if (stroke.drawAt(points[i].x, points[i].y)) changed = true;
+        }
+        return changed;
+    }
+
+    /** Commit de los trazos sobre el grid rectangular (pincel, WireWorld). */
+    _commitRectStroke() {
+        this.automaton.updateStats();
+        this.automaton.render();
+    }
+
+    /**
+     * Triangle / Hex: dibuja la celda bajo (px, py) si es distinta de la anterior.
+     * kx/ky: nombres de las coordenadas del motor ('q'/'r' o 'col'/'row').
+     */
+    _drawOwnGridAt(px, py, kx, ky) {
+        const coords = this.automaton.getCellCoords(px, py);
+        if (!coords) return false;
+        const last = this.lastCell;
+        if (last && last[kx] === coords[kx] && last[ky] === coords[ky]) return false;
+        this.lastCell = {[kx]: coords[kx], [ky]: coords[ky], mode: last?.mode};
+        return this.automaton.drawCellAt(coords, !this.ctrlPressed ? 1 : 0, {render: false});
+    }
+
+    /** Langton: arrastrar coloca/borra hormigas a lo largo del trazo. */
+    _drawLangtonAt(px, py) {
+        const {x, y} = this.automaton.getCellFromMouse({clientX: px, clientY: py});
+        return this._applyLangton(this._drawingTool.advanceStroke(x, y));
+    }
+
+    _applyLangton(cells) {
+        for (const cell of cells) {
+            if (this.ctrlPressed) {
+                this.automaton.eraseEngineAt(cell.x, cell.y, {render: false});
+            } else {
+                this.automaton.addEngineAgentAt(cell.x, cell.y, 0, {render: false});
+            }
+        }
+        return cells.length > 0;
+    }
+
+    /** WireWorld: arrastrar aplica el estado decidido al inicio del drag. */
+    _drawWireworldAt(px, py) {
+        const {x, y} = this.automaton.getCellFromMouse({clientX: px, clientY: py});
+        return this._applyWireworld(this._drawingTool.advanceStroke(x, y));
+    }
+
+    _applyWireworld(cells) {
+        if (this._wwDrawState === null) return false;
+        let changed = false;
+        for (const cell of cells) {
+            if (this.automaton.setEngineStateAt(cell.x, cell.y, this._wwDrawState, {render: false})) changed = true;
+        }
+        return changed;
     }
 
     _handleMouseMove(e) {
@@ -466,35 +636,15 @@ class CanvasController {
 
         if (this.automaton.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.automaton.triangleEngine?.isActive) {
             const result = this.automaton.getCellCoords(e.clientX, e.clientY);
-            if (result) {
-                this._updateMouseCoords(result.q, result.r);
-
-                if (this.isMouseDown && this.lastCell?.mode === SpecialEngineManager.MODES.TRIANGLE) {
-                    const {q, r} = result;
-                    if (this.lastCell.q === q && this.lastCell.r === r) return;
-
-                    if (this.automaton.drawCellAt(result, !this.ctrlPressed ? 1 : 0)) {
-                        this.lastCell = {q, r, mode: SpecialEngineManager.MODES.TRIANGLE};
-                    }
-                }
-            }
+            if (result) this._updateMouseCoords(result.q, result.r);
+            if (this._stroke) this._continueStroke(e);
             return;
         }
 
         if (this.automaton.specialMode === SpecialEngineManager.MODES.HEXAGONAL && this.automaton.hexEngine?.isActive) {
             const result = this.automaton.getCellCoords(e.clientX, e.clientY);
-            if (result) {
-                this._updateMouseCoords(result.col, result.row);
-
-                if (this.isMouseDown && this.lastCell?.mode === SpecialEngineManager.MODES.HEXAGONAL) {
-                    const {col, row} = result;
-                    if (this.lastCell.col === col && this.lastCell.row === row) return;
-
-                    if (this.automaton.drawCellAt(result, !this.ctrlPressed ? 1 : 0)) {
-                        this.lastCell = {col, row, mode: SpecialEngineManager.MODES.HEXAGONAL};
-                    }
-                }
-            }
+            if (result) this._updateMouseCoords(result.col, result.row);
+            if (this._stroke) this._continueStroke(e);
             return;
         }
 
@@ -514,52 +664,8 @@ class CanvasController {
                 this._selectionManager.updateSelection(x, y);
             } else if (this.isDragging) {
                 this._selectionManager.updateDrag(x, y);
-            } else if (this.automaton.specialMode === SpecialEngineManager.MODES.LANGTON && this.automaton.langtonEngine?.isActive && !this._patternState.pattern) {
-                // Langton: arrastrar coloca/borra hormigas a lo largo del trazo
-                if (!this.lastCell || (this.lastCell.x === x && this.lastCell.y === y)) {
-                    this.lastCell = {x, y};
-                } else {
-                    const cells = this._drawingTool._getLineCells(this.lastCell.x, this.lastCell.y, x, y);
-                    let changed = false;
-                    for (const cell of cells) {
-                        if (cell.x === this.lastCell.x && cell.y === this.lastCell.y) continue;
-                        if (this.ctrlPressed) {
-                            this.automaton.eraseEngineAt(cell.x, cell.y);
-                        } else {
-                            this.automaton.addEngineAgentAt(cell.x, cell.y);
-                        }
-                        changed = true;
-                    }
-                    this.lastCell = {x, y};
-                    if (changed) {
-                        eventBus.emit(Events.AUTOMATON_RULE_CHANGED);
-                    }
-                }
-            } else if (this.automaton.specialMode === SpecialEngineManager.MODES.WIREWORLD && this.automaton.wireworldEngine?.isActive && !this._patternState.pattern) {
-                // WireWorld: arrastrar aplica el estado decidido al inicio del drag
-                if (this._wwDrawState === null) {
-                    this.lastCell = {x, y};
-                    return;
-                }
-                if (!this.lastCell || (this.lastCell.x === x && this.lastCell.y === y)) {
-                    this.lastCell = {x, y};
-                } else {
-                    const cells = this._drawingTool._getLineCells(this.lastCell.x, this.lastCell.y, x, y);
-                    let needsRender = false;
-                    for (const cell of cells) {
-                        if (cell.x === this.lastCell.x && cell.y === this.lastCell.y) continue;
-                        if (this.automaton.setEngineStateAt(cell.x, cell.y, this._wwDrawState)) {
-                            needsRender = true;
-                        }
-                    }
-                    this.lastCell = {x, y};
-                    if (needsRender) {
-                        this.automaton.updateStats();
-                        this.automaton.render();
-                    }
-                }
-            } else if (!this._patternState.pattern) {
-                this._drawingTool.handleContinuousDrawing(x, y);
+            } else if (this._stroke) {
+                this._continueStroke(e);
             }
         }
     }
@@ -567,6 +673,7 @@ class CanvasController {
     _handleMouseUp(e) {
         if (e.button !== 0) return;
 
+        this._endStroke();
         this.isMouseDown = false;
         this._wwDrawState = null;
 
@@ -582,7 +689,7 @@ class CanvasController {
         if (this.isDragging) this._selectionManager.endDrag();
 
         this.lastCell = null;
-        this._drawingTool.lastCell = null;
+        this._drawingTool.endStroke();
 
         // Sincronizar el worker tras cualquier edición con el pincel (o con el
         // drag de selección). Sin esta llamada, en grids ≥ 600 donde el worker
@@ -593,6 +700,7 @@ class CanvasController {
     }
 
     _handleMouseLeave() {
+        this._endStroke();
         this.isMouseDown = false;
         if (this._isPanning) {
             this._isPanning = false;
@@ -607,7 +715,7 @@ class CanvasController {
         if (this.showInfluenceArea) this._getPatternManager()?.hideInfluenceArea();
 
         this.lastCell = null;
-        this._drawingTool.lastCell = null;
+        this._drawingTool.endStroke();
 
         // Sincronizar el worker por si el usuario dibujó y salió del canvas
         // sin soltar el botón (el mouseup no se dispara fuera del canvas).
@@ -683,11 +791,12 @@ class CanvasController {
         }
     }
 
+    /** Throttle con llamada final diferida; cancel() descarta la llamada pendiente. */
     _throttle(func, limit) {
         let inThrottle = false;
         let lastArgs = null, lastContext = null;
 
-        return (...args) => {
+        const throttled = (...args) => {
             if (!inThrottle) {
                 func.apply(this, args);
                 inThrottle = true;
@@ -703,6 +812,10 @@ class CanvasController {
                 lastContext = this;
             }
         };
+        throttled.cancel = () => {
+            lastArgs = lastContext = null;
+        };
+        return throttled;
     }
 
     _addEventListener(target, event, handler, options) {

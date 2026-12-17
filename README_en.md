@@ -20,6 +20,9 @@ internationalization.
 - Rectangular grid: independent width and height with aspect-ratio lock and presets
 - Fit to window: on startup and with the fit button the grid fills all available space; switching modes refits it
   to the cell geometry (Triangle and Hex rows have a different height), unless the size was set by hand
+- Smoothed brush strokes: uses every position the mouse reports (not just one per frame) and joins them with a
+  Catmull-Rom spline, so a fast stroke draws curves instead of straight lines; thin lines without L-shaped corners.
+  Works in every mode, including Triangle and Hex. Each stroke is a single undo step
 - Configurable toroidal wrap
 
 ### Special Engines
@@ -320,7 +323,8 @@ automaton/
         ├── i18n.js                     # i18n singleton + t(), notifies changes via onLocaleChange()
         ├── ui-controller.js            # Main UI coordinator
         ├── canvas-controller.js        # Mouse/touch, drawing, pan, selection
-        ├── drawing-tool.js             # Bresenham brush + flood fill
+        ├── drawing-tool.js             # Bresenham brush without L-shaped corners + flood fill
+        ├── stroke-smoother.js          # Stroke smoothing (centripetal Catmull-Rom spline)
         ├── selection-manager.js        # Rectangular selection, drag, copy/paste
         ├── display-controller.js       # Header: rule, neighborhood, active mode
         ├── special-mode-controller.js  # Special mode activation/deactivation

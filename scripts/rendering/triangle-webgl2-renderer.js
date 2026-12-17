@@ -122,6 +122,25 @@ class TriangleWebGL2Renderer {
     // INICIALIZACIÓN WEBGL2
     // =========================================
 
+    static _parseColor(css) {
+        const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(css);
+        if (m) return [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255];
+        // Cualquier otro formato CSS: resolverlo pintando 1 px
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0] / 255, d[1] / 255, d[2] / 255];
+    }
+
+    static _growList(list) {
+        const grown = new Uint32Array(list.length * 2);
+        grown.set(list);
+        return grown;
+    }
+
     _initWebGL2() {
         if (!this.canvas) return false;
 
@@ -330,6 +349,10 @@ class TriangleWebGL2Renderer {
         return shader;
     }
 
+    // =========================================
+    // FALLBACK CANVAS 2D
+    // =========================================
+
     _initBuffers() {
         const gl = this.gl;
 
@@ -382,10 +405,6 @@ class TriangleWebGL2Renderer {
         this._layersKey = '';
     }
 
-    // =========================================
-    // FALLBACK CANVAS 2D
-    // =========================================
-
     _createFallback() {
         return new TriangleRenderer({
             canvas: this.canvas, container: this.container,
@@ -397,6 +416,10 @@ class TriangleWebGL2Renderer {
             colorBorn: this.colorBorn, colorDying: this.colorDying,
         });
     }
+
+    // =========================================
+    // GRID MANAGER Y DIMENSIONES
+    // =========================================
 
     /** Contexto WebGL perdido: seguir con Canvas 2D sobre #canvas. */
     _switchToFallback() {
@@ -420,10 +443,6 @@ class TriangleWebGL2Renderer {
         f.colorBorn = this.colorBorn;
         f.colorDying = this.colorDying;
     }
-
-    // =========================================
-    // GRID MANAGER Y DIMENSIONES
-    // =========================================
 
     setGridManager(gridManager) {
         this.gridManager = gridManager;
@@ -500,6 +519,10 @@ class TriangleWebGL2Renderer {
         return this._codeTexOk && this.cellSize <= AppConfig.RENDER.TRIANGLE_PIXEL_PATH_MAX_SIZE;
     }
 
+    // =========================================
+    // RENDER
+    // =========================================
+
     /** Mismas dimensiones que TriangleRenderer._resizeCanvas(). */
     _resizeCanvas() {
         const size = this.cellSize;
@@ -522,10 +545,6 @@ class TriangleWebGL2Renderer {
         this.gl.viewport(0, 0, this.gl.drawingBufferWidth, this.gl.drawingBufferHeight);
         this._gridDirty = true;
     }
-
-    // =========================================
-    // RENDER
-    // =========================================
 
     render(options = {}) {
         if (!this.gridManager) return;
@@ -713,6 +732,10 @@ class TriangleWebGL2Renderer {
         return grown;
     }
 
+    // =========================================
+    // GRILLA (overlay 2D, redibujado solo al cambiar)
+    // =========================================
+
     /** Color CSS → [r, g, b] normalizado, cacheado por string. */
     _rgb(css) {
         let rgb = this._colorCache.get(css);
@@ -722,23 +745,6 @@ class TriangleWebGL2Renderer {
         }
         return rgb;
     }
-
-    static _parseColor(css) {
-        const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(css);
-        if (m) return [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255];
-        // Cualquier otro formato CSS: resolverlo pintando 1 px
-        const c = document.createElement('canvas');
-        c.width = c.height = 1;
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = css;
-        ctx.fillRect(0, 0, 1, 1);
-        const d = ctx.getImageData(0, 0, 1, 1).data;
-        return [d[0] / 255, d[1] / 255, d[2] / 255];
-    }
-
-    // =========================================
-    // GRILLA (overlay 2D, redibujado solo al cambiar)
-    // =========================================
 
     _drawGridOverlay() {
         this._gridDirty = false;
@@ -770,20 +776,14 @@ class TriangleWebGL2Renderer {
         strokeTriangleGrid(this._overlayCtx, vp, this.cellSize, this.gridManager.height, this.colorGrid);
     }
 
-    _destroyOverlay() {
-        this._overlayCanvas?.remove();
-        this._overlayCanvas = null;
-        this._overlayCtx = null;
-    }
-
     // =========================================
     // EFECTO DE ACTIVIDAD
     // =========================================
 
-    static _growList(list) {
-        const grown = new Uint32Array(list.length * 2);
-        grown.set(list);
-        return grown;
+    _destroyOverlay() {
+        this._overlayCanvas?.remove();
+        this._overlayCanvas = null;
+        this._overlayCtx = null;
     }
 
     /**

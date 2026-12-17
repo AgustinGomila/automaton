@@ -1040,23 +1040,36 @@ class CellularAutomaton {
         return this.renderer.getCellFromMouse({clientX, clientY});
     }
 
-    drawCellAt(coords, state) {
+    /**
+     * Dibuja una celda en las coordenadas de getCellCoords().
+     * @param {Object} coords
+     * @param {number|boolean} state
+     * @param {{render?: boolean}} [options] - render: false marca la celda sin
+     *   refrescar stats ni render (trazos del pincel: un commitDraw() por lote)
+     * @returns {boolean} si la celda cambió
+     */
+    drawCellAt(coords, state, {render = true} = {}) {
         const result = this._engineManager.onDrawCell(coords, state);
         if (result.handled) {
             if (result.changed) {
                 this.renderer.markDirty(result.dirtyX, result.dirtyY);
-                this.render();
-                if (result.population !== null) this.updateStats(result.population);
+                if (render) this.commitDraw();
             }
             return result.changed;
         }
         // Path estándar — grid rectangular
         const changed = this.setCell(coords.x, coords.y, state ? 1 : 0);
-        if (changed) {
-            this.updateStats();
-            this.render();
-        }
+        if (changed && render) this.commitDraw();
         return changed;
+    }
+
+    /**
+     * Refresca stats y render tras ediciones con drawCellAt(…, {render: false}).
+     * Triangle y Hex cuentan la población en su propio grid (O(N), una vez por lote).
+     */
+    commitDraw() {
+        this.updateStats(this._engineManager.getOwnGridPopulation());
+        this.render();
     }
 
     getEngineStateAt(x, y) {
@@ -1066,10 +1079,14 @@ class CellularAutomaton {
         return this.core.getCell(x, y);
     }
 
-    setEngineStateAt(x, y, state) {
+    /**
+     * Las ediciones de motor aceptan {render: false} para los trazos del pincel:
+     * marcan la celda sin stats ni render (el llamador refresca una vez por lote).
+     */
+    setEngineStateAt(x, y, state, {render = true} = {}) {
         if (this.specialMode === SpecialEngineManager.MODES.WIREWORLD && this.wireworldEngine?.isActive) {
             const changed = this.wireworldEngine.setStateAt(x, y, state);
-            if (changed) {
+            if (changed && render) {
                 this.updateStats();
                 this.render();
             }
@@ -1078,11 +1095,11 @@ class CellularAutomaton {
         return this.setCell(x, y, state);
     }
 
-    eraseEngineAt(x, y) {
+    eraseEngineAt(x, y, {render = true} = {}) {
         if (this.specialMode === SpecialEngineManager.MODES.LANGTON && this.langtonEngine?.isActive) {
             this.langtonEngine.eraseAt(x, y);
             this.renderer.markDirty(x, y);
-            this.render();
+            if (render) this.render();
             return;
         }
         const changed = this.setCell(x, y, 0);
@@ -1092,11 +1109,11 @@ class CellularAutomaton {
         }
     }
 
-    addEngineAgentAt(x, y, dir = 0) {
+    addEngineAgentAt(x, y, dir = 0, {render = true} = {}) {
         if (this.specialMode === SpecialEngineManager.MODES.LANGTON && this.langtonEngine?.isActive) {
             this.langtonEngine.addAnt(x, y, dir);
             this.renderer.markDirty(x, y);
-            this.render();
+            if (render) this.render();
             return;
         }
         this.drawCellAt({x, y}, 1);

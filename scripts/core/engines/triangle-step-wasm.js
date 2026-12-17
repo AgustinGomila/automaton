@@ -23,37 +23,6 @@ class TriangleStepWasm {
     /** Módulo compilado una vez: undefined = sin intentar, null = no disponible. */
     static _module = undefined;
 
-    static _getModule() {
-        if (TriangleStepWasm._module === undefined) {
-            TriangleStepWasm._module = null;
-            try {
-                if (typeof WebAssembly === 'undefined') return null;
-                const bytes = Uint8Array.from(atob(TriangleStepWasm.WASM_BASE64), (c) => c.charCodeAt(0));
-                // validate() es false sin soporte de SIMD
-                if (WebAssembly.validate(bytes)) TriangleStepWasm._module = new WebAssembly.Module(bytes);
-            } catch (e) {
-                console.debug('[TriangleStepWasm] No disponible:', e.message);
-            }
-        }
-        return TriangleStepWasm._module;
-    }
-
-    /**
-     * @param {number} w - columnas (q)
-     * @param {number} h - filas (r)
-     * @returns {TriangleStepWasm|null} null si WebAssembly SIMD no está disponible
-     */
-    static create(w, h) {
-        const module = TriangleStepWasm._getModule();
-        if (!module) return null;
-        try {
-            return new TriangleStepWasm(module, w, h);
-        } catch (e) {
-            console.debug('[TriangleStepWasm] No se pudo instanciar:', e.message);
-            return null;
-        }
-    }
-
     constructor(module, w, h) {
         const align16 = (n) => (n + 15) & ~15;
         this.width = w;
@@ -87,6 +56,37 @@ class TriangleStepWasm {
         /** Celdas cambiadas del último paso, (q << 16) | r: una entrada por celda. */
         this.changed = new Uint32Array(buffer, this._out, w * h);
         this._table = new Uint8Array(buffer, this._tbl, 8);   // bytes 8..15 quedan en 0
+    }
+
+    static _getModule() {
+        if (TriangleStepWasm._module === undefined) {
+            TriangleStepWasm._module = null;
+            try {
+                if (typeof WebAssembly === 'undefined') return null;
+                const bytes = Uint8Array.from(atob(TriangleStepWasm.WASM_BASE64), (c) => c.charCodeAt(0));
+                // validate() es false sin soporte de SIMD
+                if (WebAssembly.validate(bytes)) TriangleStepWasm._module = new WebAssembly.Module(bytes);
+            } catch (e) {
+                console.debug('[TriangleStepWasm] No disponible:', e.message);
+            }
+        }
+        return TriangleStepWasm._module;
+    }
+
+    /**
+     * @param {number} w - columnas (q)
+     * @param {number} h - filas (r)
+     * @returns {TriangleStepWasm|null} null si WebAssembly SIMD no está disponible
+     */
+    static create(w, h) {
+        const module = TriangleStepWasm._getModule();
+        if (!module) return null;
+        try {
+            return new TriangleStepWasm(module, w, h);
+        } catch (e) {
+            console.debug('[TriangleStepWasm] No se pudo instanciar:', e.message);
+            return null;
+        }
     }
 
     /** true si `cols` es uno de los grids de esta instancia (no reemplazado por otro array). */

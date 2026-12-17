@@ -51,6 +51,20 @@ class VisibleViewport {
         }
     }
 
+    /** Clave de la región actual: las capas se re-dimensionan cuando cambia. */
+    get key() {
+        return `${this.x},${this.y},${this.w},${this.h}`;
+    }
+
+    /** Primer ancestro con scroll (overflow auto/scroll), o null. */
+    static scrollParent(el) {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+            const o = getComputedStyle(p);
+            if (/(auto|scroll)/.test(o.overflow + o.overflowX + o.overflowY)) return p;
+        }
+        return null;
+    }
+
     /**
      * Fija el tamaño del contenido: #canvas lo toma por CSS (layout y escala del
      * mouse) con un bitmap de 1×1, que no se dibuja.
@@ -98,11 +112,6 @@ class VisibleViewport {
         return true;
     }
 
-    /** Clave de la región actual: las capas se re-dimensionan cuando cambia. */
-    get key() {
-        return `${this.x},${this.y},${this.w},${this.h}`;
-    }
-
     /**
      * Ubica una capa (canvas absoluto, hermano de #canvas) sobre la región visible.
      * @param {HTMLCanvasElement} el
@@ -137,15 +146,6 @@ class VisibleViewport {
             r0: Math.max(0, Math.floor(this.y / h)),
             r1: Math.min(rows, Math.ceil((this.y + this.h) / h) + 1),
         };
-    }
-
-    /** Primer ancestro con scroll (overflow auto/scroll), o null. */
-    static scrollParent(el) {
-        for (let p = el.parentElement; p; p = p.parentElement) {
-            const o = getComputedStyle(p);
-            if (/(auto|scroll)/.test(o.overflow + o.overflowX + o.overflowY)) return p;
-        }
-        return null;
     }
 
     destroy() {

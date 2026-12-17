@@ -4,7 +4,7 @@ import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
  * DrawingTool — Herramientas de dibujo sobre el grid celular.
  *
  * Responsabilidades:
- *   - Dibujo continuo con interpolación Bresenham entre celdas
+ *   - Dibujo continuo con interpolación Bresenham entre celdas y sin esquinas en L
  *   - Flood fill (bote de pintura) con BFS iterativo
  *
  * Recibe el automaton por referencia directa para acceder al grid, el
@@ -22,7 +22,86 @@ class DrawingTool {
     constructor({automaton, getCtrlPressed}) {
         this.automaton = automaton;
         this._getCtrl = getCtrlPressed;
-        this.lastCell = null;   // {x, y} de la última celda dibujada (pincel continuo)
+        this.lastCell = null;   // {x, y} de la última celda alcanzada por el trazo
+        this._drawn = null;     // última celda emitida por advanceStroke
+        this._pending = null;   // celda alcanzada que espera a la siguiente (filtro de L)
+    }
+
+    // =========================================
+    // TRAZO SOBRE EL GRID RECTANGULAR
+    // =========================================
+
+    /** Inicia un trazo en (x, y); el llamador ya dibujó esa celda. */
+    beginStroke(x, y) {
+        this.lastCell = {x, y};
+        this._drawn = {x, y};
+        this._pending = null;
+    }
+
+    /**
+     * Celdas a dibujar al llegar el trazo a (x, y): Bresenham desde la última celda,
+     * sin esquinas en L ("pixel perfect"): si dos pasos ortogonales forman uno
+     * diagonal, la celda del medio se omite y la línea queda 8-conexa y fina. Un ida
+     * y vuelta (temblor del puntero) descarta la celda intermedia. La última celda
+     * queda pendiente hasta conocer la siguiente (flushStroke la emite).
+     * @returns {{x: number, y: number}[]}
+     */
+    advanceStroke(x, y) {
+        const maxX = this.automaton.gridWidth - 1;
+        const maxY = this.automaton.gridHeight - 1;
+        x = Math.max(0, Math.min(x, maxX));
+        y = Math.max(0, Math.min(y, maxY));
+
+        const last = this.lastCell;
+        if (!last) {
+            this.beginStroke(x, y);
+            return [];
+        }
+        if (last.x === x && last.y === y) return [];
+
+        const out = [];
+        for (const c of this._getLineCells(last.x, last.y, x, y)) {
+            if (c.x === last.x && c.y === last.y) continue;
+            const p = this._pending;
+            const d = this._drawn;
+            if (d && c.x === d.x && c.y === d.y) {
+                this._pending = null;   // volvió a la última celda dibujada: p era una espuela
+                continue;
+            }
+            if (p) {
+                const corner = d
+                    && Math.abs(c.x - d.x) === 1 && Math.abs(c.y - d.y) === 1
+                    && Math.abs(p.x - d.x) + Math.abs(p.y - d.y) === 1
+                    && Math.abs(c.x - p.x) + Math.abs(c.y - p.y) === 1;
+                if (!corner) {
+                    out.push(p);
+                    this._drawn = p;
+                }
+            }
+            this._pending = c;
+        }
+        this.lastCell = {x, y};
+        return out;
+    }
+
+    /**
+     * Emite la celda pendiente (fin del trazo o puntero quieto). Si el trazo sigue,
+     * continúa desde ella.
+     * @returns {{x: number, y: number}[]}
+     */
+    flushStroke() {
+        const p = this._pending;
+        if (!p) return [];
+        this._pending = null;
+        this._drawn = p;
+        return [p];
+    }
+
+    /** Fin del trazo: descarta el estado (las celdas pendientes ya se emitieron). */
+    endStroke() {
+        this.lastCell = null;
+        this._drawn = null;
+        this._pending = null;
     }
 
     // =========================================
@@ -30,38 +109,32 @@ class DrawingTool {
     // =========================================
 
     /**
-     * Dibuja interpolando en línea recta desde la última posición hasta (x, y).
-     * Llamado en cada mousemove mientras el botón izquierdo está presionado.
+     * Pincel: dibuja las celdas que advanceStroke() emite al llegar el trazo a (x, y),
+     * o las que quedaban pendientes si flush. Llamado por cada punto del trazo
+     * suavizado (CanvasController), sin stats ni render: el llamador los refresca
+     * una vez por lote.
      *
      * @param {number} x
      * @param {number} y
+     * @returns {boolean} si alguna celda cambió
      */
     handleContinuousDrawing(x, y) {
-        const maxX = this.automaton.gridWidth - 1;
-        const maxY = this.automaton.gridHeight - 1;
-        x = Math.max(0, Math.min(x, maxX));
-        y = Math.max(0, Math.min(y, maxY));
+        return this.paintCells(this.advanceStroke(x, y));
+    }
 
-        if (!this.lastCell || (this.lastCell.x === x && this.lastCell.y === y)) {
-            this.lastCell = {x, y};
-            return;
-        }
-
-        const cells = this._getLineCells(this.lastCell.x, this.lastCell.y, x, y);
-        let needsRender = false;
-
+    /**
+     * Pinta (o borra, con Ctrl) las celdas dadas, sin stats ni render. Sin guardar
+     * estado de undo: el trazo es un solo paso, guardado por el setCell del clic
+     * (serializar el grid por celda trababa el trazo a pantalla completa).
+     * @returns {boolean} si alguna celda cambió
+     */
+    paintCells(cells) {
+        const state = !this._getCtrl();
+        let changed = false;
         for (const cell of cells) {
-            if (cell.x === this.lastCell.x && cell.y === this.lastCell.y) continue;
-            const changed = this.automaton.setCell(cell.x, cell.y, !this._getCtrl());
-            if (changed) needsRender = true;
+            if (this.automaton.setCell(cell.x, cell.y, state, false)) changed = true;
         }
-
-        this.lastCell = {x, y};
-
-        if (needsRender) {
-            this.automaton.updateStats();
-            this.automaton.render();
-        }
+        return changed;
     }
 
     /**
