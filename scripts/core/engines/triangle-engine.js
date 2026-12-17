@@ -1,8 +1,11 @@
 import {TriangleGridManager} from '../triangle-grid-manager.js';
+import {TriangleStepWasm} from './triangle-step-wasm.js';
 
 /**
  * TriangleEngine - Motor de Autómatas Triangulares Elementales (ETA)
- * El paso corre en el hilo principal (_stepSync), en el batch de modos especiales.
+ * El paso corre en el hilo principal (_stepSync), en el batch de modos especiales:
+ * en WebAssembly SIMD (TriangleStepWasm, con los grids sobre su memoria) o, sin
+ * soporte, en JS (_applyRuleJs).
  *
  * Basado en la investigación de Paul Cousin:
  * "Triangular Automata: The 256 Elementary Cellular Automata of the 2D Plane" (2024)
@@ -27,10 +30,32 @@ class TriangleEngine {
         this._changedBuf = new Uint32Array(0);
         this._changedCells = this._changedBuf;
         this._newGrid = null;
-        this._zeroCol = null;   // columna vacía: vecino fuera del borde sin wrap
+        this._twinGrid = null;
+        this._zeroCol = null;   // columna vacía: vecino fuera del borde sin wrap (JS)
+        this._wasm = null;      // TriangleStepWasm del tamaño actual, o null sin soporte
 
         this.initialized = false;
 
+    }
+
+    /**
+     * Crea el gridManager y los buffers del paso para w×h: sobre la memoria de
+     * TriangleStepWasm si está disponible, o como columnas JS.
+     */
+    _allocGrids(w, h) {
+        this._wasm = TriangleStepWasm.create(w, h);
+        if (this._wasm) {
+            const [grid, next, twin] = this._wasm.grids;
+            this.gridManager = new TriangleGridManager(w, h, grid);
+            this._newGrid = next;
+            this._twinGrid = twin;
+            this._changedBuf = this._wasm.changed;
+        } else {
+            this.gridManager = new TriangleGridManager(w, h);
+            this._newGrid = Array.from({length: w}, () => new Uint8Array(h));
+            this._twinGrid = null;   // se crea al activar el destroboscopio
+        }
+        this._changedCells = this._changedBuf.subarray(0, 0);
     }
 
     activate(options = {}) {
@@ -46,8 +71,7 @@ class TriangleEngine {
 
         // Solo recrear grid si no existe o cambiaron dimensiones
         if (!this.gridManager || this.gridManager.width !== width || this.gridManager.height !== height) {
-            this.gridManager = new TriangleGridManager(width, height);
-            this._newGrid = Array.from({length: width}, () => new Uint8Array(height));
+            this._allocGrids(width, height);
             this.initialized = false;
             this.isActive = true;
         } else if (!this.isActive) {
@@ -118,8 +142,8 @@ class TriangleEngine {
         const copyW = Math.min(oldWidth, newWidth);
         const copyH = Math.min(oldHeight, newHeight);
 
-        this.gridManager = new TriangleGridManager(newWidth, newHeight);
-        this._newGrid = Array.from({length: newWidth}, () => new Uint8Array(newHeight));
+        // oldGrid sigue siendo válido: cada tamaño tiene su propia memoria WASM
+        this._allocGrids(newWidth, newHeight);
 
         for (let q = 0; q < copyW; q++) {
             const srcCol = oldGrid[q];
@@ -190,14 +214,27 @@ class TriangleEngine {
 
     /**
      * Aplica `table` de src → dst y registra en _changedBuf las celdas que
-     * cambian. Recorrido por columna (layout grid[q][r]) con las columnas vecinas
-     * resueltas una vez por q; sin wrap, el vecino fuera del borde es _zeroCol.
+     * cambian: en WASM si ambos grids están en su memoria, si no en JS.
      *   △ (q+r par): vecinos izquierda, derecha y abajo
      *   ▽ (q+r impar): arriba, izquierda y derecha
      * Índice de regla: estado·4 + suma de vecinos.
      * @returns {number} celdas cambiadas
      */
     _applyRule(src, dst, table, w, h, wrap) {
+        const wasm = this._wasm;
+        if (wasm && wasm.height === h && wasm.owns(src) && wasm.owns(dst) && this._changedBuf === wasm.changed) {
+            return wasm.step(src, dst, table, wrap);
+        }
+        return this._applyRuleJs(src, dst, table, w, h, wrap);
+    }
+
+    /**
+     * Paso en JS (sin WebAssembly SIMD). Recorrido por columna (layout grid[q][r])
+     * con las columnas vecinas resueltas una vez por q; sin wrap, el vecino fuera
+     * del borde es _zeroCol. Mismo resultado y mismo orden de cambios que el WASM.
+     * @returns {number} celdas cambiadas
+     */
+    _applyRuleJs(src, dst, table, w, h, wrap) {
         if (!this._zeroCol || this._zeroCol.length !== h) this._zeroCol = new Uint8Array(h);
         const zero = this._zeroCol;
         const buf = this._changedBuf;
@@ -419,6 +456,8 @@ class TriangleEngine {
         this.isActive = false;
         this.gridManager = null;
         this._newGrid = null;
+        this._twinGrid = null;
+        this._wasm = null;
         console.debug('🔺 Triangle Engine desactivado');
     }
 }

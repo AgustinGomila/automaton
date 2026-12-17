@@ -25,7 +25,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
   `{"type":"module"}` e importar los motores reales. Nunca dejar ese `package.json` dentro del repo.
 - **WASM:** la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido como base64 en
   `WasmRenderer.WASM_BASE64` (`wasm-renderer.js`). Al cambiar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y
-  pegar el base64 nuevo.
+  pegar el base64 nuevo. Igual el paso de Triangle: `core/engines/triangle-step.wat` → `TriangleStepWasm.WASM_BASE64`
+  (usa SIMD: `wat2wasm --enable-simd`). `wat2wasm` no está instalado: sirve el paquete npm `wabt` fuera del repo.
 
 ## Arquitectura
 

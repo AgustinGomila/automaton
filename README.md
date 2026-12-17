@@ -72,6 +72,9 @@ completa del grid e internacionalización ES/EN.
   rápido)
 - Renderer WebGL2 acelerado para el grid triangular (fallback a Canvas 2D); con triángulos chicos pinta por píxeles:
   el estado va como textura y un fragment shader resuelve el triángulo de cada píxel
+- **Triangle — paso en WebAssembly SIMD** (`triangle-step-wasm.js`, fuente en `triangle-step.wat`): 16 triángulos
+  por instrucción, con el grid en la memoria WASM (las columnas son vistas, sin copias); ~5× más rápido que en JS,
+  que queda como fallback sin soporte de SIMD
 - Grid de hasta 2000×2000 celdas
 - 10 niveles de velocidad con control de pasos por frame
 
@@ -287,6 +290,8 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 estados
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
     │       ├── triangle-engine.js      # Motor ETA, paso por columna
+    │       ├── triangle-step-wasm.js   # Paso de Triangle en WASM SIMD (grids sobre su memoria)
+    │       ├── triangle-step.wat       # Fuente WAT del paso de Triangle (embebido en base64)
     │       └── generations-engine.js   # Generations multiestado
     │
     ├── rendering/
@@ -371,7 +376,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
   El costo de rasterizar en canvas solo se mide en el navegador, con el overlay de rendimiento (tecla I).
 - **WASM**: la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido en base64 en
   `WasmRenderer.WASM_BASE64`. Tras modificar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y reemplazar el
-  base64.
+  base64. El paso de Triangle sigue el mismo esquema: `scripts/core/engines/triangle-step.wat` →
+  `TriangleStepWasm.WASM_BASE64`, compilado con `wat2wasm --enable-simd`.
 - **Textos de UI**: se agregan en ambos diccionarios de `scripts/ui/i18n.js` (es y en) y se referencian en
   `index.html` con `data-i18n`.
 

@@ -564,6 +564,57 @@ resultado la copia del grid completo a columnas, un resync y un recuento de pobl
 sin ganancia esperable — el mismo caso que el worker de Hex. Eliminados ambos archivos,
 el código del worker en el motor, `WORKER.TRIANGLE_THRESHOLD` y el `step()` asíncrono.
 
+### 2026-12 (VI) — Triangle: paso en WebAssembly SIMD
+
+Con el render en el path pixel (4.6 ms), el frame a pantalla completa lo dominaba el paso
+(~13 ms en el overlay, 50 fps). Perfil en Node (2990×713, A al 35%, evolución real):
+`_applyRule` era el 85% del paso — 6.7 ms con la regla 50 (8% de celdas cambiadas por
+paso) y 11.9 ms con la 110 (58%); el resto, la sincronización con `automaton.grid`.
+
+**Cambio:** `triangle-step.wat` (host: `TriangleStepWasm`, binario embebido en base64)
+procesa 16 triángulos por iteración: el vecino vertical se elige con `v128.bitselect` y
+una máscara de paridad por columna, la regla con `i8x16.swizzle` sobre la tabla de 8
+entradas, y las celdas cambiadas salen de `i8x16.bitmask` + `ctz` (costo proporcional a
+los cambios), en el mismo orden que el JS. Columnas con stride múltiplo de 16 y ≥ h+2: el
+paso escribe en src el padding vertical (fila −1 y fila h, con wrap o 0) antes de cada
+columna, así el borde no necesita ramas; los bytes sobrantes se descartan con una máscara.
+
+Para no copiar, **los grids viven en la memoria WASM**: `gridManager.grid`, `_newGrid` y
+`_twinGrid` son arrays de vistas `Uint8Array` sobre ella, y `_changedBuf` una vista
+`Uint32Array`. El resto del código (renderer, edición, sync) los usa igual. Una
+`WebAssembly.Memory` por tamaño (sin `grow`): al redimensionar, las vistas del grid anterior
+siguen válidas mientras se copian. `TriangleGridManager.shift()` ahora escribe sobre las
+columnas existentes en lugar de reemplazarlas. Sin WASM SIMD (`WebAssembly.validate`
+falso) o si un grid no está en la memoria WASM, el paso cae a `_applyRuleJs` (el de antes).
+
+**Verificado:** paridad exacta del kernel con el JS (grid y lista de cambios, en orden) en 7
+reglas × 6 tamaños (h múltiplo de 16 y no, 2×1, w impar) con y sin wrap; paridad del motor
+completo WASM vs. JS en 5376 pasos con destroboscopio, `shift`, `setCell`, resize y
+reactivación (grid, cambios, `automaton.grid`, generación). En la app (Chrome headless):
+paso por WASM, paridad tras correr, desplazar y reactivar, consola sin errores.
+
+| Triangle, 2990×713, evolución real (corridas intercaladas, 3 rep.) | JS           | WASM          |
+|--------------------------------------------------------------------|--------------|---------------|
+| `_applyRule`, regla 50 (Node)                                      | 7.1–7.3 ms   | **1.35 ms**   |
+| `_applyRule`, regla 110 (Node)                                     | 12.3–12.7 ms | **1.97 ms**   |
+| `step()` completo, regla 50 (Node)                                 | 6.9 ms       | **1.6 ms**    |
+| `step()` completo, regla 110 (Node)                                | 10.8–11.1 ms | **3.0 ms**    |
+| `_applyRule`, regla 110 (Chrome, 3064×689)                         | 11.2 ms      | **2.1 ms**    |
+
+| Triangle, zoom 1, pantalla completa, 10x, patrón denso (overlay) | Antes   | Después     |
+|------------------------------------------------------------------|---------|-------------|
+| step                                                             | 13.2 ms | **6.3 ms**  |
+| render                                                           | 4.6 ms  | 3.5 ms      |
+| step + render                                                    | 17.8 ms | **9.8 ms**  |
+| fps                                                              | 50      | **61**      |
+
+El frame queda limitado por el refresco (16.6 ms, jitter ±0.6 ms): 61 gen/s con N/frame 1.
+En el navegador el step del overlay incluye más que el `step()` medido en Node (actividad
+y stats del lote).
+
+Memoria: los tres grids van siempre reservados (el twin antes se creaba al activar el
+destroboscopio): ~2 MB más a pantalla completa.
+
 ---
 
 ## Evaluadas y descartadas
@@ -624,7 +675,11 @@ sobre el caso real, no sobre un estado sintético.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — subida de instancias.** A pantalla completa con un patrón denso se suben
-  4–6 MB por frame (un `uint32` por triángulo visible). Alternativa a evaluar si el
-  overlay lo señala: subir el estado como textura y que el vertex shader decida (sin
-  recorrido en CPU). Medir en el navegador antes.
+- **Triangle — sincronización con `automaton.grid` por paso.** Con el paso en WASM, la
+  sync es ~1 ms de los ~3 ms del paso con la regla 110 (recorrido completo al superar el
+  25% de cambios) y se repite en cada paso del lote, aunque las stats se leen una vez por
+  frame. Evaluar sincronizar una vez por lote (recorrido completo) o hacerlo en WASM.
+- **Triangle — copia y subida del estado al render.** El path pixel copia y sube ~2 MB de
+  estado por frame (columnas visibles a una textura `R8UI`). Con el grid ya en memoria
+  WASM contigua por columna, evaluar subir directo desde esa memoria. Medir en el
+  navegador (overlay).

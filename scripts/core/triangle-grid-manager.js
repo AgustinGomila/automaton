@@ -2,10 +2,17 @@
  * TriangleGridManager - Gestión de grid triangular
  */
 class TriangleGridManager {
-    constructor(width, height) {
+    /**
+     * @param {number} width
+     * @param {number} height
+     * @param {Uint8Array[]|null} [grid] - columnas ya creadas (p. ej. vistas sobre la
+     *   memoria WASM del paso); las operaciones que modifican el grid escriben sobre
+     *   ellas en lugar de reemplazarlas
+     */
+    constructor(width, height, grid = null) {
         this.width = width;
         this.height = height;
-        this.grid = this._createEmptyGrid();
+        this.grid = grid ?? this._createEmptyGrid();
     }
 
     _createEmptyGrid() {
@@ -117,6 +124,7 @@ class TriangleGridManager {
         return count;
     }
 
+    /** Desplaza el grid con wrap. Escribe sobre las mismas columnas (pueden ser vistas WASM). */
     shift(dx, dy) {
         const w = this.width, h = this.height;
         const dst = Array.from({length: w}, () => new Uint8Array(h));
@@ -128,7 +136,7 @@ class TriangleGridManager {
                 dstCol[r] = srcCol[((r - dy) % h + h) % h];
             }
         }
-        this.grid = dst;
+        for (let q = 0; q < w; q++) this.grid[q].set(dst[q]);
     }
 }
 

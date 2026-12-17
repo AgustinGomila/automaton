@@ -70,6 +70,9 @@ internationalization.
   the radius; Von Neumann and custom neighborhoods add shifted columns without modulo (Conway r3 ~35× faster)
 - WebGL2 accelerated renderer for the triangular grid (Canvas 2D fallback); with small triangles it renders per
   pixel: the state is uploaded as a texture and a fragment shader resolves each pixel's triangle
+- **Triangle — WebAssembly SIMD step** (`triangle-step-wasm.js`, source in `triangle-step.wat`): 16 triangles per
+  instruction, with the grid living in WASM memory (columns are views, no copies); ~5× faster than JS, which remains
+  the fallback without SIMD support
 - Grid up to 2000×2000 cells
 - 10 speed levels with steps-per-frame control
 
@@ -285,6 +288,8 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 states
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── triangle-engine.js      # ETA engine, column-major step
+    │       ├── triangle-step-wasm.js   # Triangle step in WASM SIMD (grids in its memory)
+    │       ├── triangle-step.wat       # WAT source of the Triangle step (embedded as base64)
     │       └── generations-engine.js   # Multi-state Generations
     │
     ├── rendering/
@@ -369,7 +374,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (class
   rasterization cost can only be measured in the browser, with the performance overlay (I key).
 - **WASM**: the source is `scripts/rendering/grid-fill.wat`; the binary is embedded as base64 in
   `WasmRenderer.WASM_BASE64`. After changing the WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` and replace the
-  base64.
+  base64. The Triangle step follows the same scheme: `scripts/core/engines/triangle-step.wat` →
+  `TriangleStepWasm.WASM_BASE64`, compiled with `wat2wasm --enable-simd`.
 - **UI text**: added to both dictionaries in `scripts/ui/i18n.js` (es and en) and referenced from `index.html` with
   `data-i18n`.
 
