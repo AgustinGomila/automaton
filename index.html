@@ -105,14 +105,18 @@
                                             <label for="birthInput">
                                                 <i class="fas fa-seedling"></i> B (<span data-i18n="header.rules.birth">Nacimiento</span>):
                                             </label>
-                                            <input id="birthInput" placeholder="Ej: 3,7" type="text" value="3">
+                                            <input id="birthInput" inputmode="numeric" maxlength="9" placeholder="0–8"
+                                                   type="text" value="3">
                                         </div>
                                         <div class="config-group">
                                             <label for="survivalInput">
                                                 <i class="fas fa-heart"></i> S (<span data-i18n="header.rules.survival">Supervivencia</span>):
                                             </label>
-                                            <input id="survivalInput" placeholder="Ej: 4,5,6,7" type="text" value="2,3">
+                                            <input id="survivalInput" inputmode="numeric" maxlength="9" placeholder="0–8"
+                                                   type="text" value="23">
                                         </div>
+                                        <!-- Texto según la vecindad: lo escribe RuleController.updateRuleFormatHint() -->
+                                        <p class="rule-format-hint" id="ruleFormatHint"></p>
                                         <!-- Selector de estados: C=2 → modo estándar, C>2 → Generaciones -->
                                         <div class="config-group">
                                             <label for="generationsStates">

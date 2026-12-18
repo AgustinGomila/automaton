@@ -1,5 +1,6 @@
 import {t} from './i18n.js';
 import {rulesLoader} from '../config/rules-loader.js';
+import {formatNeighborCounts} from '../config/rules.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 
@@ -152,12 +153,16 @@ class DisplayController {
     updateRuleInfo(rule) {
         if (!document.getElementById('rulesSpecific')) return;
 
+        // Notación con la vecindad activa (B3/S23, o HROT con radio > 1); listas con
+        // rangos para que una regla de vecindad grande no sean decenas de números
+        const notation = this.automaton.formatRule(rule.birth, rule.survival);
+        const list = values => formatNeighborCounts(values, Infinity, ', ');
         this._setRulesSpecific(`
-            <p><span class="birth"><i class="fas fa-seedling"></i> ${t('header.rules.birth')}</span> ${rule.birth.join(', ')} ${t('header.rules.neighbors')}</p>
-            <p><span class="survival"><i class="fas fa-heart"></i> ${t('header.rules.survival')}</span> ${rule.survival.join(', ')} ${t('header.rules.neighbors')}</p>
-            <p class="notation">${t('header.rules.notation')} <span class="highlight">${rule.ruleString}</span></p>
+            <p><span class="birth"><i class="fas fa-seedling"></i> ${t('header.rules.birth')}</span> ${list(rule.birth)} ${t('header.rules.neighbors')}</p>
+            <p><span class="survival"><i class="fas fa-heart"></i> ${t('header.rules.survival')}</span> ${list(rule.survival)} ${t('header.rules.neighbors')}</p>
+            <p class="notation">${t('header.rules.notation')} <span class="highlight">${notation}</span></p>
         `);
-        this._setTitle(`${t('app.title')} - ${rule.name} ${rule.ruleString}`);
+        this._setTitle(`${t('app.title')} - ${rule.name} ${notation}`);
         this._setH1('fas fa-cogs', t('header.title', {ruleName: rule.name}));
 
         const nType = this.automaton.neighborhoodType;

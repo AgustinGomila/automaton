@@ -22,6 +22,7 @@ import {SimulationLimiter} from './simulator-limiter.js';
 import {StateChange, StateManager} from './state-manager.js';
 import {EditCoordinator} from './edit-coordinator.js';
 import {rulesLoader} from '../config/rules-loader.js';
+import {formatRuleString} from '../config/rules.js';
 
 class CellularAutomaton {
     constructor(gridWidth = AppConfig.GRID.DEFAULT_WIDTH, gridHeight = gridWidth, cellSize = AppConfig.GRID.DEFAULT_CELL_SIZE) {
@@ -236,6 +237,22 @@ class CellularAutomaton {
 
     get neighborhoodRadius() {
         return this.core?.neighborhood?.radius || AppConfig.NEIGHBORHOOD.MIN_RADIUS;
+    }
+
+    /** Cantidad de vecinos de la vecindad activa (8 con Moore radio 1). */
+    get neighborCount() {
+        return this.core?.neighborhood?.getInfo().neighborCount ?? 8;
+    }
+
+    /**
+     * Notación de una regla con la vecindad activa: "B3/S23" con Moore radio 1, o
+     * HROT de Golly ("R5,C0,S34-58,B34-45,NM") con radio > 1, Von Neumann o custom.
+     * @param {number[]} [birth]    — por defecto, la regla activa
+     * @param {number[]} [survival]
+     * @returns {string}
+     */
+    formatRule(birth = this.rule.birth, survival = this.rule.survival) {
+        return formatRuleString(birth, survival, this.core?.neighborhood?.toHrot() ?? null);
     }
 
     get wrapEdges() {

@@ -1,6 +1,12 @@
 import {t} from './i18n.js';
 import {eventBus, Events} from '../infrastructure/event-bus.js';
-import {parseCustomRule} from '../config/rules.js';
+import {
+    formatNeighborCounts,
+    parseCustomRule,
+    parseNeighborCounts,
+    ruleCountLimit,
+    usesDigitNotation
+} from '../config/rules.js';
 import {rulesLoader} from '../config/rules-loader.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType} from '../core/neighborhood-calculator.js';
@@ -12,6 +18,10 @@ import {NeighborhoodType} from '../core/neighborhood-calculator.js';
  *   - Poblar #ruleSelector con las reglas de rulesLoader.RULES
  *   - Cambiar la regla activa (changeRule)
  *   - Aplicar una regla custom B/S/C (applyCustomRule)
+ *   - Formato de los campos B y S según la vecindad (syncRuleFields): un dígito
+ *     por conteo hasta 9 vecinos ("23"); con más, números y rangos ("34-45 50").
+ *     El límite con que están escritos queda en data-count-limit de cada campo:
+ *     cualquier lector los parsea con ese formato (readRuleFields).
  *
  * Dependencias externas (inyectadas):
  *   - automaton               — instancia de CellularAutomaton
@@ -19,6 +29,7 @@ import {NeighborhoodType} from '../core/neighborhood-calculator.js';
  *   - onDeactivateGenerations — () desactiva Generations
  *   - onUpdateHeader          — () actualiza el header
  *   - onUpdateRuleInfo        — (rule) actualiza el display de info de regla
+ *   - onShowNotification      — (message, type, duration) muestra un aviso
  *   - addEventListener        — helper compartido de registro+cleanup
  */
 class RuleController {
@@ -29,6 +40,7 @@ class RuleController {
                     onDeactivateGenerations,
                     onUpdateHeader,
                     onUpdateRuleInfo,
+                    onShowNotification,
                     addEventListener
                 }) {
         this.automaton = automaton;
@@ -36,6 +48,7 @@ class RuleController {
         this._onDeactivateGenerations = onDeactivateGenerations;
         this._onUpdateHeader = onUpdateHeader;
         this._onUpdateRuleInfo = onUpdateRuleInfo;
+        this._onShowNotification = onShowNotification;
         this._addEventListener = addEventListener;
     }
 
@@ -46,6 +59,144 @@ class RuleController {
         this._addEventListener(
             document.getElementById('applyCustomRuleBtn'), 'click', () => this.applyCustomRule()
         );
+        for (const input of RuleController._ruleFields()) {
+            this._addEventListener(input, 'input', () => RuleController._sanitizeRuleInput(input));
+            // Al salir del campo se compacta ("34 35 36 40" → "34-36 40"); si no es
+            // válido queda como está y el error aparece al aplicar
+            this._addEventListener(input, 'change', () => RuleController._normalizeRuleInput(input));
+        }
+        this.syncRuleFields();
+    }
+
+    /** @returns {HTMLInputElement[]} campos B y S de la regla custom */
+    static _ruleFields() {
+        return ['birthInput', 'survivalInput'].map(id => document.getElementById(id)).filter(Boolean);
+    }
+
+    /** Límite de conteo con que está escrito el campo (8 hasta la primera sincronización). */
+    static _fieldLimit(input) {
+        return Number(input?.dataset.countLimit) || 8;
+    }
+
+    /**
+     * Lee y parsea los campos B y S con el formato en que están escritos. Para
+     * cualquier lector de los campos (también Generations).
+     * @returns {{birth: number[], survival: number[]}}
+     * @throws {RuleFormatError}
+     */
+    static readRuleFields() {
+        const [birth, survival] = RuleController._ruleFields();
+        return parseCustomRule(birth?.value ?? '', survival?.value ?? '', RuleController._fieldLimit(birth));
+    }
+
+    /**
+     * Mensaje de un error de regla para la UI: los de rules.js traen clave de i18n.
+     * @param {Error} error
+     * @returns {string}
+     */
+    static errorMessage(error) {
+        return error?.key ? t(error.key, error.params) : error?.message;
+    }
+
+    /**
+     * Ajusta los campos B y S a la vecindad activa: formato (dígitos o números y
+     * rangos), placeholder, largo máximo y pista. Convierte lo escrito desde el
+     * formato anterior y quita, con un aviso, los conteos que superan el nuevo
+     * límite. Llamar al iniciar y al cambiar la vecindad.
+     */
+    syncRuleFields() {
+        const limit = ruleCountLimit(this.automaton.neighborCount);
+        const digits = usesDigitNotation(limit);
+        const dropped = new Set();
+
+        for (const input of RuleController._ruleFields()) {
+            const prev = RuleController._fieldLimit(input);
+            if (prev !== limit) {
+                let values = null;
+                try {
+                    values = parseNeighborCounts(input.value, prev);
+                } catch {
+                    // Texto inválido: se conserva si el formato no cambia; si cambia, se
+                    // descarta (en el formato nuevo significaría otra cosa: "36" ≠ 3 y 6)
+                }
+                if (values) {
+                    for (const n of values) if (n > limit) dropped.add(n);
+                    input.value = formatNeighborCounts(values.filter(n => n <= limit), limit);
+                } else if (usesDigitNotation(prev) !== digits) {
+                    input.value = '';
+                }
+            }
+            input.dataset.countLimit = String(limit);
+            input.placeholder = `0–${limit}`;
+            input.maxLength = digits ? limit + 1 : 400;
+        }
+
+        this.updateRuleFormatHint();
+        this._refreshCustomRuleLabel();
+        if (dropped.size > 0) {
+            this._onShowNotification?.(t('notif.rule.countsDropped', {
+                max: limit, values: formatNeighborCounts([...dropped], Infinity, ', ')
+            }), 'warning', 4000);
+        }
+    }
+
+    /** Texto de la pista de formato bajo los campos (también al cambiar de idioma). */
+    updateRuleFormatHint() {
+        const hint = document.getElementById('ruleFormatHint');
+        if (!hint) return;
+        const limit = RuleController._fieldLimit(RuleController._ruleFields()[0]);
+        hint.textContent = usesDigitNotation(limit)
+            ? t('config.rule.hint.digits')
+            : t('config.rule.hint.list', {max: limit});
+    }
+
+    /** Notación de la regla custom en el selector: depende de la vecindad activa. */
+    _refreshCustomRuleLabel() {
+        const custom = rulesLoader.RULES?.custom;
+        if (!custom || (custom.birth.length === 0 && custom.survival.length === 0)) return;
+        custom.ruleString = this.automaton.formatRule(custom.birth, custom.survival);
+        const option = [...(document.getElementById('ruleSelector')?.options ?? [])]
+            .find(o => o.value === 'custom');
+        if (option) option.textContent = `${t('config.rule.custom')} (${custom.ruleString})`;
+    }
+
+    /**
+     * Filtra lo que se escribe o pega en un campo B/S según su formato:
+     *  - dígitos: solo 0 al límite y sin repetir (cada dígito es un conteo).
+     *  - números y rangos: dígitos, espacios, comas, "-" y ".".
+     * Conserva la posición del cursor.
+     * @param {HTMLInputElement} input
+     */
+    static _sanitizeRuleInput(input) {
+        const limit = RuleController._fieldLimit(input);
+        const digits = usesDigitNotation(limit);
+        const maxDigit = String(Math.min(limit, 9));
+        const raw = input.value;
+        const caret = input.selectionStart ?? raw.length;
+        let clean = '', caretClean = 0;
+        for (let i = 0; i < raw.length; i++) {
+            const ch = raw[i];
+            const keep = digits
+                ? ch >= '0' && ch <= maxDigit && !clean.includes(ch)
+                : /[\d\s,.\-]/.test(ch);
+            if (keep) {
+                clean += ch;
+                if (i < caret) caretClean++;
+            }
+        }
+        if (clean === raw) return;
+        input.value = clean;
+        input.setSelectionRange(caretClean, caretClean);
+    }
+
+    /** Reescribe el campo en su forma canónica si es válido (rangos compactados, ordenado). */
+    static _normalizeRuleInput(input) {
+        const limit = RuleController._fieldLimit(input);
+        try {
+            input.value = formatNeighborCounts(parseNeighborCounts(input.value, limit), limit);
+        } catch {
+            // inválido: el error se muestra al aplicar
+        }
     }
 
     loadRules() {
@@ -76,13 +227,11 @@ class RuleController {
         const selector = document.getElementById('ruleSelector');
 
         if (selector.value === 'custom') {
-            document.getElementById('birthInput').value = this.automaton.rule.birth.join(',');
-            document.getElementById('survivalInput').value = this.automaton.rule.survival.join(',');
+            this._fillRuleFields(this.automaton.rule);
 
         } else if (rulesLoader.RULES?.[selector.value]) {
             const rule = rulesLoader.RULES[selector.value];
-            document.getElementById('birthInput').value = rule.birth.join(',');
-            document.getElementById('survivalInput').value = rule.survival.join(',');
+            this._fillRuleFields(rule);
 
             if (this.automaton.specialMode === SpecialEngineManager.MODES.GENERATIONS) {
                 const numStates = parseInt(document.getElementById('generationsStates')?.value) || 3;
@@ -105,13 +254,19 @@ class RuleController {
         selector.blur();
     }
 
+    /** Escribe una regla en los campos B y S con su formato actual. */
+    _fillRuleFields({birth, survival}) {
+        const [birthInput, survivalInput] = RuleController._ruleFields();
+        const limit = RuleController._fieldLimit(birthInput);
+        birthInput.value = formatNeighborCounts(birth, limit);
+        survivalInput.value = formatNeighborCounts(survival, limit);
+    }
+
     applyCustomRule() {
-        const birthInput = document.getElementById('birthInput').value;
-        const survivalInput = document.getElementById('survivalInput').value;
         const numStates = parseInt(document.getElementById('generationsStates')?.value) || 2;
 
         try {
-            const customRule = parseCustomRule(birthInput, survivalInput);
+            const customRule = RuleController.readRuleFields();
 
             if (numStates > 2) {
                 this._onActivateGenerations(customRule.birth, customRule.survival, numStates);
@@ -127,7 +282,7 @@ class RuleController {
             if (rulesLoader.RULES?.custom) {
                 rulesLoader.RULES.custom.survival = customRule.survival;
                 rulesLoader.RULES.custom.birth = customRule.birth;
-                rulesLoader.RULES.custom.ruleString = `B${customRule.birth.join('')}/S${customRule.survival.join('')}`;
+                rulesLoader.RULES.custom.ruleString = this.automaton.formatRule(customRule.birth, customRule.survival);
 
                 const selector = document.getElementById('ruleSelector');
                 const selectedOption = selector.options[selector.selectedIndex];
@@ -140,7 +295,7 @@ class RuleController {
                 });
             }
         } catch (error) {
-            alert(`Error: ${error.message}`);
+            alert(`Error: ${RuleController.errorMessage(error)}`);
         }
     }
 }

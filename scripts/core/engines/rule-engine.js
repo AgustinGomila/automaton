@@ -6,7 +6,7 @@
  * El índice plano es x * height + y (column-major consistente).
  */
 
-import {parseRuleString} from '../../config/rules.js';
+import {formatRuleString, parseRuleString} from '../../config/rules.js';
 
 class RuleEngine {
     static PRESETS = {
@@ -41,7 +41,7 @@ class RuleEngine {
 
     setRule(rule) {
         if (!this._isValidRuleArray(rule.birth) || !this._isValidRuleArray(rule.survival)) {
-            throw new Error('Regla inválida: birth y survival deben ser arrays de enteros 0-8');
+            throw new Error(`Regla inválida: birth y survival deben ser arrays de enteros 0-${RuleEngine.LUT_SIZE - 1}`);
         }
         this.birth = [...rule.birth].sort((a, b) => a - b);
         this.survival = [...rule.survival].sort((a, b) => a - b);
@@ -56,11 +56,12 @@ class RuleEngine {
         for (const b of this.birth) this._birthLUT[b] = 1;
         for (const s of this.survival) this._survivalLUT[s] = 1;
 
-        this.ruleString = `B${this.birth.join('')}/S${this.survival.join('')}`;
+        this.ruleString = formatRuleString(this.birth, this.survival);
     }
 
     _isValidRuleArray(arr) {
-        return Array.isArray(arr) && arr.every(n => Number.isInteger(n) && n >= 0 && n <= 8);
+        // Hasta el máximo de vecinos (Moore radio 10): con radio > 1 los conteos pasan de 8
+        return Array.isArray(arr) && arr.every(n => Number.isInteger(n) && n >= 0 && n < RuleEngine.LUT_SIZE);
     }
 
     // =========================================

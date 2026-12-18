@@ -126,6 +126,7 @@ class UIController {
             onDeactivateGenerations: () => this._specialModeController.deactivateGenerationsMode(),
             onUpdateHeader: () => this._displayController?.updateHeaderInfo(),
             onUpdateRuleInfo: (rule) => this._displayController?.updateRuleInfo(rule),
+            onShowNotification: (msg, type, duration) => this._showNotification(msg, type, duration),
             addEventListener: (t, e, h, o) => this._addEventListener(t, e, h, o)
         });
 
@@ -171,6 +172,7 @@ class UIController {
     }
 
     _onLocaleChanged() {
+        this._ruleController?.updateRuleFormatHint();
         this._displayController?.updateHeaderInfo();
         this.updateSpeedDisplay();
         this._displayController?.updateNeighborhoodInfo();
@@ -276,6 +278,8 @@ class UIController {
             eventBus.on(Events.AUTOMATON_NEIGHBORHOOD_CHANGED, () => {
                 const ui = weakThis.deref();
                 if (ui) {
+                    // Formato de los campos B/S según la nueva cantidad de vecinos
+                    ui._ruleController?.syncRuleFields();
                     ui._displayController?.updateHeaderInfo();
                     ui._displayController?.updateNeighborhoodInfo();
                 }

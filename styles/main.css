@@ -1705,7 +1705,8 @@ canvas {
     background: rgba(245, 158, 11, 0.08);
 }
 
-.hex-rule-hint {
+.hex-rule-hint,
+.rule-format-hint {
     font-size: 0.72rem;
     color: var(--gray-text);
     margin: 6px 0 0;

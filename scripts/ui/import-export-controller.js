@@ -85,8 +85,9 @@ class ImportExportController {
         }
 
         const codec = new RLECodec();
+        // Notación de Golly: B/S con Moore radio 1, HROT con el resto de las vecindades
         const ruleString = this.automaton.rule
-            ? `B${this.automaton.rule.birth.join('')}/S${this.automaton.rule.survival.join('')}`
+            ? this.automaton.formatRule()
             : 'B3/S23';
 
         const rleText = codec.encode({

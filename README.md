@@ -15,7 +15,8 @@ completa del grid e internacionalización ES/EN.
 ### Autómata Estándar 2D
 
 - Más de 30 reglas B/S predefinidas: Conway B3/S23, HighLife, Day & Night, Kauffman y muchas más
-- Regla personalizada: define tus propios parámetros B/S
+- Regla personalizada: define tus propios parámetros B/S. Con hasta 9 vecinos, un dígito por cantidad (`B3/S23`);
+  con vecindades mayores, números y rangos separados por espacios (`34-45 50`), como Bosco's Rule en radio 5
 - Vecindad Moore (8 vecinos) o Von Neumann (4 vecinos), con radio configurable (1–10)
 - Grid rectangular: ancho y alto independientes con bloqueo de proporción y presets
 - Ajuste a la ventana: al iniciar y con el botón de ajuste el grid ocupa todo el espacio disponible; al cambiar de
@@ -48,7 +49,8 @@ completa del grid e internacionalización ES/EN.
 - Mover, copiar y pegar áreas seleccionadas con soporte de estados extendidos (Generations, WireWorld, Langton, RD-2D)
 - Rotación de patrones (clic derecho o tecla R)
 - Historial undo/redo ilimitado (Ctrl+Z / Ctrl+Shift+Z)
-- Importar y exportar patrones en formato RLE y MCL (WireWorld)
+- Importar y exportar patrones en formato RLE y MCL (WireWorld). La regla se exporta en la notación de Golly:
+  `B3/S23` con Moore radio 1 y HROT con el resto de las vecindades (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`)
 - Librería de patrones predefinidos filtrada por modo activo
 - Randomize con densidad configurable
 

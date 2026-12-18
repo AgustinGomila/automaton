@@ -3,7 +3,7 @@ import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {SpecialModeUI} from './special-mode-ui.js';
-import {parseCustomRule} from '../config/rules.js';
+import {RuleController} from './rule-neighborhood-controller.js';
 import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
 
 /**
@@ -524,14 +524,12 @@ class SpecialModeController {
      * @private
      */
     _activateGenerationsFromUI() {
-        const birthVal = document.getElementById('birthInput')?.value || '3';
-        const survivalVal = document.getElementById('survivalInput')?.value || '23';
         const numStates = parseInt(document.getElementById('generationsStates')?.value) || 3;
         try {
-            const parsed = parseCustomRule(birthVal, survivalVal);
+            const parsed = RuleController.readRuleFields();
             this.activateGenerationsMode(parsed.birth, parsed.survival, numStates);
         } catch (e) {
-            this._onShowNotification(`Error en regla: ${e.message}`, 'warning', 3000);
+            this._onShowNotification(t('notif.rule.error', {message: RuleController.errorMessage(e)}), 'warning', 3000);
         }
     }
 
@@ -646,10 +644,8 @@ class SpecialModeController {
 
         if (isEffectivelyGenerations) {
             // Reactivar Generations con los valores actuales del DOM
-            const birthVal = document.getElementById('birthInput')?.value || '3';
-            const survivalVal = document.getElementById('survivalInput')?.value || '23';
             try {
-                const parsed = parseCustomRule(birthVal, survivalVal);
+                const parsed = RuleController.readRuleFields();
                 this._prepareEngine(SpecialEngineManager.MODES.GENERATIONS);
                 this.automaton.generationsEngine.activate({
                     birth: parsed.birth,

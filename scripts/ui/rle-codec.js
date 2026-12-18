@@ -144,7 +144,9 @@ class RLECodec {
                 // Línea de cabecera: x = w, y = h[, rule = ...]
                 const xMatch = trimmed.match(/x\s*=\s*(\d+)/i);
                 const yMatch = trimmed.match(/y\s*=\s*(\d+)/i);
-                const ruleMatch = trimmed.match(/rule\s*=\s*([^\s,]+)/i);
+                // La regla va al final de la cabecera y puede llevar comas (HROT de
+                // Golly: "R5,C0,S34-58,B34-45,NM"): se toma hasta el fin de línea
+                const ruleMatch = trimmed.match(/rule\s*=\s*(\S+)\s*$/i);
 
                 if (!xMatch || !yMatch) throw new Error('Cabecera RLE inválida: faltan x o y');
 

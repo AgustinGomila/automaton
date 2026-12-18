@@ -347,6 +347,38 @@ class NeighborhoodCalculator {
         return neighbors;
     }
 
+    /**
+     * Vecindad en la notación HROT de Golly (el R y el N de "R5,C0,S…,B…,NM"), o
+     * null para Moore radio 1, que usa la notación B/S. Custom: "N@" + hex del
+     * cuadrado (2R+1)² sin la célula central, fila por fila desde arriba (dy = −R)
+     * y de izquierda a derecha, con el primer bit como el más significativo. Son
+     * 4R(R+1) bits: siempre múltiplo de 4, sin relleno.
+     * @returns {{radius: number, code: string}|null}
+     */
+    toHrot() {
+        if (this.type === NeighborhoodType.MOORE) {
+            return this.radius === 1 ? null : {radius: this.radius, code: 'NM'};
+        }
+        if (this.type === NeighborhoodType.NEUMANN) return {radius: this.radius, code: 'NN'};
+
+        let r = 1;
+        for (const {dx, dy} of this._offsets) r = Math.max(r, Math.abs(dx), Math.abs(dy));
+        const active = new Set(this._offsets.map(({dx, dy}) => dx + ',' + dy));
+        let hex = '', nibble = 0, bits = 0;
+        for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                nibble = (nibble << 1) | (active.has(dx + ',' + dy) ? 1 : 0);
+                if (++bits === 4) {
+                    hex += nibble.toString(16);
+                    nibble = 0;
+                    bits = 0;
+                }
+            }
+        }
+        return {radius: r, code: `N@${hex}`};
+    }
+
     getInfo() {
         return {
             type: this.type,

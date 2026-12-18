@@ -15,7 +15,8 @@ internationalization.
 ### Standard 2D Automaton
 
 - Over 30 predefined B/S rules: Conway B3/S23, HighLife, Day & Night, Kauffman, and many more
-- Custom rule: define your own B/S parameters
+- Custom rule: define your own B/S parameters. Up to 9 neighbors, one digit per count (`B3/S23`); with larger
+  neighborhoods, numbers and ranges separated by spaces (`34-45 50`), like Bosco's Rule at radius 5
 - Moore (8 neighbors) or Von Neumann (4 neighbors) neighborhood, with configurable radius (1–10)
 - Rectangular grid: independent width and height with aspect-ratio lock and presets
 - Fit to window: on startup and with the fit button the grid fills all available space; switching modes refits it
@@ -46,7 +47,8 @@ internationalization.
 - Move, copy, and paste selected areas with extended-state support (Generations, WireWorld, Langton, RD-2D)
 - Pattern rotation (right-click or R key)
 - Unlimited undo/redo history (Ctrl+Z / Ctrl+Shift+Z)
-- Import and export patterns in RLE and MCL (WireWorld) formats
+- Import and export patterns in RLE and MCL (WireWorld) formats. The rule is exported in Golly notation:
+  `B3/S23` for Moore radius 1 and HROT for every other neighborhood (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`)
 - Predefined pattern library filtered by active mode
 - Randomize with configurable density
 
