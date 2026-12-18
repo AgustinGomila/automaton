@@ -52,22 +52,6 @@ class RuleController {
         this._addEventListener = addEventListener;
     }
 
-    bindEvents() {
-        this._addEventListener(
-            document.getElementById('ruleSelector'), 'change', () => this.changeRule()
-        );
-        this._addEventListener(
-            document.getElementById('applyCustomRuleBtn'), 'click', () => this.applyCustomRule()
-        );
-        for (const input of RuleController._ruleFields()) {
-            this._addEventListener(input, 'input', () => RuleController._sanitizeRuleInput(input));
-            // Al salir del campo se compacta ("34 35 36 40" → "34-36 40"); si no es
-            // válido queda como está y el error aparece al aplicar
-            this._addEventListener(input, 'change', () => RuleController._normalizeRuleInput(input));
-        }
-        this.syncRuleFields();
-    }
-
     /** @returns {HTMLInputElement[]} campos B y S de la regla custom */
     static _ruleFields() {
         return ['birthInput', 'survivalInput'].map(id => document.getElementById(id)).filter(Boolean);
@@ -96,6 +80,61 @@ class RuleController {
      */
     static errorMessage(error) {
         return error?.key ? t(error.key, error.params) : error?.message;
+    }
+
+    /**
+     * Filtra lo que se escribe o pega en un campo B/S según su formato:
+     *  - dígitos: solo 0 al límite y sin repetir (cada dígito es un conteo).
+     *  - números y rangos: dígitos, espacios, comas, "-" y ".".
+     * Conserva la posición del cursor.
+     * @param {HTMLInputElement} input
+     */
+    static _sanitizeRuleInput(input) {
+        const limit = RuleController._fieldLimit(input);
+        const digits = usesDigitNotation(limit);
+        const maxDigit = String(Math.min(limit, 9));
+        const raw = input.value;
+        const caret = input.selectionStart ?? raw.length;
+        let clean = '', caretClean = 0;
+        for (let i = 0; i < raw.length; i++) {
+            const ch = raw[i];
+            const keep = digits
+                ? ch >= '0' && ch <= maxDigit && !clean.includes(ch)
+                : /[\d\s,.\-]/.test(ch);
+            if (keep) {
+                clean += ch;
+                if (i < caret) caretClean++;
+            }
+        }
+        if (clean === raw) return;
+        input.value = clean;
+        input.setSelectionRange(caretClean, caretClean);
+    }
+
+    /** Reescribe el campo en su forma canónica si es válido (rangos compactados, ordenado). */
+    static _normalizeRuleInput(input) {
+        const limit = RuleController._fieldLimit(input);
+        try {
+            input.value = formatNeighborCounts(parseNeighborCounts(input.value, limit), limit);
+        } catch {
+            // inválido: el error se muestra al aplicar
+        }
+    }
+
+    bindEvents() {
+        this._addEventListener(
+            document.getElementById('ruleSelector'), 'change', () => this.changeRule()
+        );
+        this._addEventListener(
+            document.getElementById('applyCustomRuleBtn'), 'click', () => this.applyCustomRule()
+        );
+        for (const input of RuleController._ruleFields()) {
+            this._addEventListener(input, 'input', () => RuleController._sanitizeRuleInput(input));
+            // Al salir del campo se compacta ("34 35 36 40" → "34-36 40"); si no es
+            // válido queda como está y el error aparece al aplicar
+            this._addEventListener(input, 'change', () => RuleController._normalizeRuleInput(input));
+        }
+        this.syncRuleFields();
     }
 
     /**
@@ -158,45 +197,6 @@ class RuleController {
         const option = [...(document.getElementById('ruleSelector')?.options ?? [])]
             .find(o => o.value === 'custom');
         if (option) option.textContent = `${t('config.rule.custom')} (${custom.ruleString})`;
-    }
-
-    /**
-     * Filtra lo que se escribe o pega en un campo B/S según su formato:
-     *  - dígitos: solo 0 al límite y sin repetir (cada dígito es un conteo).
-     *  - números y rangos: dígitos, espacios, comas, "-" y ".".
-     * Conserva la posición del cursor.
-     * @param {HTMLInputElement} input
-     */
-    static _sanitizeRuleInput(input) {
-        const limit = RuleController._fieldLimit(input);
-        const digits = usesDigitNotation(limit);
-        const maxDigit = String(Math.min(limit, 9));
-        const raw = input.value;
-        const caret = input.selectionStart ?? raw.length;
-        let clean = '', caretClean = 0;
-        for (let i = 0; i < raw.length; i++) {
-            const ch = raw[i];
-            const keep = digits
-                ? ch >= '0' && ch <= maxDigit && !clean.includes(ch)
-                : /[\d\s,.\-]/.test(ch);
-            if (keep) {
-                clean += ch;
-                if (i < caret) caretClean++;
-            }
-        }
-        if (clean === raw) return;
-        input.value = clean;
-        input.setSelectionRange(caretClean, caretClean);
-    }
-
-    /** Reescribe el campo en su forma canónica si es válido (rangos compactados, ordenado). */
-    static _normalizeRuleInput(input) {
-        const limit = RuleController._fieldLimit(input);
-        try {
-            input.value = formatNeighborCounts(parseNeighborCounts(input.value, limit), limit);
-        } catch {
-            // inválido: el error se muestra al aplicar
-        }
     }
 
     loadRules() {

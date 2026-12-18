@@ -244,17 +244,6 @@ class CellularAutomaton {
         return this.core?.neighborhood?.getInfo().neighborCount ?? 8;
     }
 
-    /**
-     * Notación de una regla con la vecindad activa: "B3/S23" con Moore radio 1, o
-     * HROT de Golly ("R5,C0,S34-58,B34-45,NM") con radio > 1, Von Neumann o custom.
-     * @param {number[]} [birth]    — por defecto, la regla activa
-     * @param {number[]} [survival]
-     * @returns {string}
-     */
-    formatRule(birth = this.rule.birth, survival = this.rule.survival) {
-        return formatRuleString(birth, survival, this.core?.neighborhood?.toHrot() ?? null);
-    }
-
     get wrapEdges() {
         return this.core?.neighborhood?.wrapEdges ?? true;
     }
@@ -394,6 +383,17 @@ class CellularAutomaton {
     }
 
     set isRunning(_) { /* no-op — compatibilidad */
+    }
+
+    /**
+     * Notación de una regla con la vecindad activa: "B3/S23" con Moore radio 1, o
+     * HROT de Golly ("R5,C0,S34-58,B34-45,NM") con radio > 1, Von Neumann o custom.
+     * @param {number[]} [birth]    — por defecto, la regla activa
+     * @param {number[]} [survival]
+     * @returns {string}
+     */
+    formatRule(birth = this.rule.birth, survival = this.rule.survival) {
+        return formatRuleString(birth, survival, this.core?.neighborhood?.toHrot() ?? null);
     }
 
     // =========================================
