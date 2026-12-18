@@ -50,7 +50,9 @@ internationalization.
 - Import and export patterns in RLE and MCL (WireWorld) formats. The rule is exported in Golly notation:
   `B3/S23` for Moore radius 1 and HROT for every other neighborhood (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
   Importing applies the file's rule with its neighborhood: B/S (also `S/B` and the `V` suffix), Generations
-  (`/2/3`, `B2/S/C3`), HROT and Larger than Life with `NM`, `NN` or `N@…` neighborhoods
+  (`/2/3`, `B2/S/C3`), HROT and Larger than Life with the Golly neighborhoods that are a set of neighbors: `NM`,
+  `NN`, `N@…`, circular (`NC`), Euclidean (`N2`), checkerboards (`NB`, `ND`), cross (`N+`), saltire (`NX`),
+  star (`N*`), hash (`N#`), hexagonal (`NH`), asterisk (`NA`) and tripod (`N3`), loaded as a custom neighborhood
 - Predefined pattern library filtered by active mode
 - Randomize with configurable density
 

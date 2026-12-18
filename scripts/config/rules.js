@@ -173,11 +173,69 @@ function decodeHrotNeighborhood(hex, radius) {
 }
 
 /**
+ * Vecindades con forma de HROT que son un conjunto de vecinos (sin pesos ni
+ * paridad por celda), como las calcula Golly (gollybase/ltlalgo.cpp) sobre el
+ * grid cuadrado, con dy < 0 hacia arriba. Sin la célula central: las cuentas
+ * de HROT no la incluyen. Hexagonal, Asterisco y Trípode se definen para un
+ * grid hexagonal, pero Golly las calcula con estos offsets en el cuadrado: la
+ * evolución es la misma, solo cambia cómo se ve.
+ */
+const HROT_SHAPES = Object.freeze({
+    C: (dx, dy, r) => dx * dx + dy * dy <= r * r + r,                    // circular
+    2: (dx, dy, r) => dx * dx + dy * dy <= r * r,                        // L2 / euclídea
+    B: (dx, dy) => ((dx + dy) & 1) === 1,                                // tablero
+    D: (dx, dy) => ((dx + dy) & 1) === 0,                                // tablero alineado
+    '+': (dx, dy) => dx === 0 || dy === 0,                               // cruz
+    X: (dx, dy) => Math.abs(dx) === Math.abs(dy),                        // aspa
+    '*': (dx, dy) => dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy), // estrella
+    '#': (dx, dy) => Math.abs(dy) === 1 || (Math.abs(dx) === 1 && dy !== 0)
+        || (Math.abs(dx) <= 1 && dy === 0),                              // numeral
+    H: (dx, dy, r) => Math.abs(dx - dy) <= r,                            // hexagonal
+    A: (dx, dy) => dy === 0 || dx === 0 || dx === dy,                    // asterisco
+    3: (dx, dy) => (dx === 0 && dy < 0) || (dy === 0 && dx < 0) || (dx === dy && dy > 0) // trípode
+});
+
+/**
+ * Offsets de una vecindad HROT con forma (letra de HROT_SHAPES) y radio r.
+ * @param   {string} letter
+ * @param   {number} radius
+ * @returns {{dx: number, dy: number}[]}
+ */
+function hrotShapeOffsets(letter, radius) {
+    const inShape = HROT_SHAPES[letter];
+    const offsets = [];
+    for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+            if ((dx !== 0 || dy !== 0) && inShape(dx, dy, radius)) offsets.push({dx, dy});
+        }
+    }
+    return offsets;
+}
+
+/**
+ * Vecindad de offsets como tipo del simulador: Moore o Von Neumann si coincide
+ * con una (p. ej. NC radio 1 es Moore radio 1; N2 radio 1, Von Neumann), si no custom.
+ * @param   {{dx: number, dy: number}[]} offsets
+ * @param   {number} radius
+ * @returns {{type: 'moore'|'neumann'|'custom', radius: number, offsets?: {dx: number, dy: number}[]}}
+ */
+function classifyOffsets(offsets, radius) {
+    const r = offsets.reduce((m, {dx, dy}) => Math.max(m, Math.abs(dx), Math.abs(dy)), 0);
+    const box = (2 * r + 1) ** 2 - 1;
+    const isNeumann = offsets.every(({dx, dy}) => Math.abs(dx) + Math.abs(dy) <= r);
+    if (r > 0 && offsets.length === box) return {type: 'moore', radius: r};
+    if (r > 0 && isNeumann && offsets.length === 2 * r * (r + 1)) return {type: 'neumann', radius: r};
+    return {type: 'custom', radius, offsets};
+}
+
+/**
  * Parsea la regla de un archivo de Golly (cabecera "rule =" de un RLE):
  *  - B/S: "B3/S23", "B3S23", "S23/B3", la forma vieja "23/3" (S/B) y el sufijo "V"
  *    (Von Neumann radio 1).
  *  - Generations: "B2/S/C3", "B2/S/3", "/2/3" (S/B/C).
- *  - HROT: "R5,C0,S33-57,B34-45,NM", con NN (Von Neumann) o N@hex (custom).
+ *  - HROT: "R5,C0,S33-57,B34-45,NM", con NN (Von Neumann), N@hex (custom) o una
+ *    vecindad con forma (NC, N2, NB, ND, N+, NX, N*, N#, NH, NA, N3; ver HROT_SHAPES).
+ *    No: NL (cambia con la paridad de la celda) ni NG/NW (pesos).
  *  - Larger than Life: "R5,C0,M1,S34..58,B34..45,NM". Con M1 la célula central
  *    cuenta: la supervivencia se pasa a conteo sin ella (resta 1).
  *  - "Life" (B3/S23).
@@ -241,9 +299,12 @@ function parseGollyRule(text) {
         } else if (code === 'N') {
             neighborhood = {type: 'neumann', radius};
         } else if (code?.startsWith('@')) {
-            const offsets = decodeHrotNeighborhood(code.slice(1), radius);
+            // Sufijo H: solo pide verla en grid hexagonal; el cálculo es el mismo
+            const offsets = decodeHrotNeighborhood(code.slice(1).replace(/H$/, ''), radius);
             if (!offsets) throw unsupported();
-            neighborhood = {type: 'custom', radius, offsets};
+            neighborhood = classifyOffsets(offsets, radius);
+        } else if (code?.length === 1 && code in HROT_SHAPES) {
+            neighborhood = classifyOffsets(hrotShapeOffsets(code, radius), radius);
         } else {
             throw unsupported();
         }

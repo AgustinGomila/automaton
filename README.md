@@ -52,7 +52,9 @@ completa del grid e internacionalización ES/EN.
 - Importar y exportar patrones en formato RLE y MCL (WireWorld). La regla se exporta en la notación de Golly:
   `B3/S23` con Moore radio 1 y HROT con el resto de las vecindades (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
   Al importar se aplica la regla del archivo con su vecindad: B/S (también `S/B` y el sufijo `V`), Generations
-  (`/2/3`, `B2/S/C3`), HROT y Larger than Life con vecindades `NM`, `NN` o `N@…`
+  (`/2/3`, `B2/S/C3`), HROT y Larger than Life con las vecindades de Golly que son un conjunto de vecinos: `NM`,
+  `NN`, `N@…`, circular (`NC`), euclídea (`N2`), tableros (`NB`, `ND`), cruz (`N+`), aspa (`NX`), estrella (`N*`),
+  numeral (`N#`), hexagonal (`NH`), asterisco (`NA`) y trípode (`N3`), que se cargan como vecindad personalizada
 - Librería de patrones predefinidos filtrada por modo activo
 - Randomize con densidad configurable
 
