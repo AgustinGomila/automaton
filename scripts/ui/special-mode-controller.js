@@ -485,7 +485,6 @@ class SpecialModeController {
 
             this.automaton.langtonEngine.activate({rule, antCount});
             this._finalizeActivation(SpecialEngineManager.MODES.LANGTON, t('notif.langton.enabled'));
-            eventBus.emit(Events.AUTOMATON_MODE_CHANGED, {mode: SpecialEngineManager.MODES.LANGTON});
         } catch (error) {
             console.error('Error cargando LangtonEngine:', error);
             this._onShowNotification(t('notif.langton.error'), 'warning', 3000);
@@ -494,7 +493,6 @@ class SpecialModeController {
 
     deactivateLangtonMode() {
         this._returnToStandard();
-        eventBus.emit(Events.AUTOMATON_MODE_CHANGED, {mode: SpecialEngineManager.MODES.STANDARD});
     }
 
     async activateWireworldMode() {
@@ -506,7 +504,6 @@ class SpecialModeController {
 
             this.automaton.wireworldEngine.activate();
             this._finalizeActivation(SpecialEngineManager.MODES.WIREWORLD, t('notif.wireworld.enabled'));
-            eventBus.emit(Events.AUTOMATON_MODE_CHANGED, {mode: SpecialEngineManager.MODES.WIREWORLD});
         } catch (error) {
             console.error('Error cargando WireWorldEngine:', error);
             this._onShowNotification(t('notif.wireworld.error'), 'warning', 3000);
@@ -515,7 +512,6 @@ class SpecialModeController {
 
     deactivateWireworldMode() {
         this._returnToStandard();
-        eventBus.emit(Events.AUTOMATON_MODE_CHANGED, {mode: SpecialEngineManager.MODES.STANDARD});
     }
 
     /**
@@ -622,6 +618,9 @@ class SpecialModeController {
         this._onShowNotification(successMsg, 'info', 2000);
         this._onSyncPlayButton();
         this._onModeChanged();
+        // Todo cambio de modo pasa por acá o por _returnToStandard: el cursor del canvas
+        // (hormiga, rayo) depende del modo activo, también al saltar de un modo a otro
+        eventBus.emit(Events.AUTOMATON_MODE_CHANGED, {mode});
     }
 
     /**
@@ -675,6 +674,8 @@ class SpecialModeController {
         this._onUpdateHeader();
         this._onSyncPlayButton();
         this._onModeChanged();
+        eventBus.emit(Events.AUTOMATON_MODE_CHANGED,
+            {mode: this.automaton.specialMode ?? SpecialEngineManager.MODES.STANDARD});
     }
 
     /**
