@@ -659,6 +659,50 @@ En el overlay el frame queda en el tope del refresco (16.8 ms) con ambas reglas.
 regla 50 el paso lo domina `updateActivityAges` (3.6 ms headless, ~8% de cambios por paso,
 bajo el umbral del 20% que lo pausa): la 110 lo saltea porque cambia más del 20%.
 
+### 2026-12 (VIII) — Triangle: efecto de actividad por lote, un byte por celda
+
+Perfil headless (3062×795, regla 50, ~190K cambios por paso): `updateActivityAges` 3.6 ms
+por paso, el doble que `_applyRule`. Se repartía en registrar los cambios (~2.5 ms: cada
+cambio tocaba 4 arrays de 2.4M — `ages`, `dAges`, `inCooling`, `inDying` — y el grid) y en
+avanzar y compactar las dos listas (~1.1 ms), en cada paso.
+
+**Cambio (`TriangleWebGL2Renderer`):**
+- **Avance una vez por lote:** `updateActivityAges` solo registra. `advanceActivity()`
+  avanza y compacta desde `SpecialEngineManager.finishBatch()`. El cooldown pasa a
+  contarse en frames, como documenta `ACTIVITY_COOLDOWN`. Antes, con N pasos por frame,
+  una celda nacida al principio del lote casi no llegaba a verse. Con N = 1 no cambia nada.
+- **Un byte por celda y una lista:** `_activity` guarda los frames desde el último cambio
+  (bits 0-6) y si fue un nacimiento (bit 7). Una celda está en `_activityList` si y solo si
+  su edad es < cooldown: no hay entradas obsoletas ni flags de pertenencia. Registrar toca
+  un array y lee el grid con la columna cacheada (los cambios vienen ordenados por
+  columna). Born/dying se sigue comprobando contra el estado al pintar: una celda editada
+  en pausa pierde el color igual que antes.
+- `TriangleRenderer` (fallback Canvas 2D) separa registro y avance con sus `Set`.
+
+**Verificado (headless):** born/dying igual a un modelo independiente (mapa celda → frame
+del último cambio, con la pausa del 20%) en cada frame, con pasos sueltos y lotes de 3–4
+pasos (~119K celdas born por frame), sin duplicados en la lista. Códigos del path pixel
+correctos antes y después de editar en pausa. La regla 110 vacía la lista.
+
+| Triangle, 3062×795, 10x, regla 50 (2 rep. intercaladas, headless) | Antes       | Después                    |
+|-------------------------------------------------------------------|-------------|----------------------------|
+| actividad                                                         | 3.67 ms/paso | **1.19 ms/paso + 0.49 ms/lote** |
+| N/frame                                                           | 1           | **2**                      |
+| gen/s                                                             | 60          | **119–120**                |
+
+| Triangle, 2990×713, zoom 1, 10x, regla 50 (overlay, Chrome 159) | Antes   | Después     |
+|------------------------------------------------------------------|---------|-------------|
+| gen/s                                                            | 112     | **178**     |
+| N/frame                                                          | 2       | **3**       |
+| render                                                           | 1.6 ms  | 2.2 ms      |
+| fps                                                              | 61      | 61          |
+
+El render sube porque la lista de actividad junta los cambios de 3 pasos. El frame sigue
+en el tope del refresco (16.6 ms, jitter ±0.2 ms).
+
+Prototipo sin leer el grid al registrar (estado deducido al pintar): 0.46 ms/paso, pero
+una celda editada en pausa cambiaba de color. Se descartó por eso.
+
 ---
 
 ## Evaluadas y descartadas
@@ -719,10 +763,9 @@ sobre el caso real, no sobre un estado sintético.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — efecto de actividad por paso.** Con la regla 50 (~8% de cambios por paso)
-  `updateActivityAges` cuesta 3.6 ms por paso, el doble que `_applyRule`, y limita el lote
-  a 1 paso por frame. Evaluar avanzar los cooldowns una vez por lote, o un umbral menor
-  que el 20% para pausar el efecto.
+- **Triangle — estado nuevo en la lista de cambios.** Registrar la actividad lee el grid
+  por cambio (1.19 ms/paso contra 0.46 ms sin leerlo). El kernel WASM podría marcar en un
+  bit libre del índice empaquetado si la celda nació (q < 32768). Requiere cambiar el WAT.
 - **Triangle — copia y subida del estado al render.** El path pixel copia y sube ~2 MB de
   estado por frame (columnas visibles a una textura `R8UI`). Con el grid ya en memoria
   WASM contigua por columna, evaluar subir directo desde esa memoria. Medir en el

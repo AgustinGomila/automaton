@@ -239,7 +239,8 @@ class TriangleRenderer {
     }
 
     /**
-     * Avanza contadores de actividad.
+     * Registra las celdas que cambiaron en un paso; las edades avanzan una vez
+     * por lote en advanceActivity() (cooldown en frames).
      * Recibe packed ints (q<<16|r) de TriangleEngine; _activityAges usa índice
      * plano (q*rows+r).
      */
@@ -281,7 +282,12 @@ class TriangleRenderer {
                 this._coolingCells.delete(idx);
             }
         }
+    }
 
+    /** Avanza un frame las edades de actividad (una vez por lote, tras el último paso). */
+    advanceActivity() {
+        if (!this._activityAges) return;
+        const cooldown = this._activityCooldown;
         for (const idx of this._coolingCells) {
             this._activityAges[idx]++;
             if (this._activityAges[idx] >= cooldown) this._coolingCells.delete(idx);

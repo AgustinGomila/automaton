@@ -13,6 +13,10 @@ const CODE_ALIVE = 1;
 const CODE_BORN = 2;
 const CODE_DYING = 3;
 
+/** Bit de _activity: el último cambio de la celda fue un nacimiento (si no, una muerte). */
+const ACT_BORN = 0x80;
+const ACT_AGE = 0x7F;
+
 /**
  * TriangleWebGL2Renderer — Renderer WebGL2 para el grid triangular.
  *
@@ -65,16 +69,13 @@ class TriangleWebGL2Renderer {
 
         this.gridManager = null;
 
-        // Actividad — mismo esquema que HexRenderer
+        // Actividad: un byte por celda, frames desde su último cambio (bits 0-6) y
+        // si ese cambio fue un nacimiento (ACT_BORN). Está en _activityList si y
+        // solo si su edad es < cooldown. Cada cambio toca un solo array.
         this._activityCooldown = AppConfig.RENDER.ACTIVITY_COOLDOWN;
-        this._activityAges = null;   // Uint8Array — edad desde el nacimiento
-        this._dyingAges = null;      // Uint8Array — edad desde la muerte
-        this._inCooling = null;      // Uint8Array — flag: está en _coolingList
-        this._inDying = null;
-        this._coolingList = new Uint32Array(1024);
-        this._dyingList = new Uint32Array(1024);
-        this._coolingLen = 0;
-        this._dyingLen = 0;
+        this._activity = null;       // Uint8Array
+        this._activityList = new Uint32Array(1024);
+        this._activityLen = 0;
 
         // Instancias: CPU (cota = nº de celdas) y capacidad del buffer GPU
         this._instances = null;
@@ -135,8 +136,8 @@ class TriangleWebGL2Renderer {
         return [d[0] / 255, d[1] / 255, d[2] / 255];
     }
 
-    static _growList(list) {
-        const grown = new Uint32Array(list.length * 2);
+    static _growList(list, needed = 0) {
+        const grown = new Uint32Array(Math.max(list.length * 2, needed));
         grown.set(list);
         return grown;
     }
@@ -470,13 +471,8 @@ class TriangleWebGL2Renderer {
 
     _allocCellArrays() {
         const total = this.gridManager.width * this.gridManager.height;
-        const cooldown = this._activityCooldown;
-        this._activityAges = new Uint8Array(total).fill(cooldown);
-        this._dyingAges = new Uint8Array(total).fill(cooldown);
-        this._inCooling = new Uint8Array(total);
-        this._inDying = new Uint8Array(total);
-        this._coolingLen = 0;
-        this._dyingLen = 0;
+        this._activity = new Uint8Array(total).fill(this._activityCooldown);
+        this._activityLen = 0;
 
         // Cota inicial: todas las celdas (el llenado sin ramas escribe hasta la
         // última celda visible); con born/dying se agranda si hace falta
@@ -610,21 +606,20 @@ class TriangleWebGL2Renderer {
         // 1. Estado de las columnas visibles: copia de memoria (0 muerta, 1 viva)
         for (let q = q0; q < q1; q++) codes.set(grid[q], q * rows);
 
-        // 2. born/dying desde las listas de cooldown
+        // 2. born/dying desde la lista de actividad (sus celdas tienen edad < cooldown).
+        //    El estado se comprueba: una edición puede haberla cambiado sin pasar por la actividad.
         if (this.showActivityEffect && !this.destroboscope) {
-            const cooldown = this._activityCooldown;
             const lo = q0 * rows, hi = q1 * rows;
-            const ages = this._activityAges;
-            const cooling = this._coolingList;
-            for (let k = 0; k < this._coolingLen; k++) {
-                const idx = cooling[k];
-                if (idx >= lo && idx < hi && ages[idx] < cooldown && codes[idx] === CODE_ALIVE) codes[idx] = CODE_BORN;
-            }
-            const dAges = this._dyingAges;
-            const dying = this._dyingList;
-            for (let k = 0; k < this._dyingLen; k++) {
-                const idx = dying[k];
-                if (idx >= lo && idx < hi && dAges[idx] < cooldown && codes[idx] === CODE_DEAD) codes[idx] = CODE_DYING;
+            const act = this._activity;
+            const list = this._activityList;
+            for (let k = 0; k < this._activityLen; k++) {
+                const idx = list[k];
+                if (idx < lo || idx >= hi) continue;
+                if (act[idx] & ACT_BORN) {
+                    if (codes[idx] === CODE_ALIVE) codes[idx] = CODE_BORN;
+                } else if (codes[idx] === CODE_DEAD) {
+                    codes[idx] = CODE_DYING;
+                }
             }
         }
 
@@ -688,29 +683,21 @@ class TriangleWebGL2Renderer {
         }
         if (!this.showActivityEffect || this.destroboscope) return n;
 
-        const extra = this._coolingLen + this._dyingLen;
-        if (n + extra > out.length) out = this._growInstances(n + extra, n);
-        const cooldown = this._activityCooldown;
+        const len = this._activityLen;
+        if (n + len > out.length) out = this._growInstances(n + len, n);
 
-        const cooling = this._coolingList;
-        const ages = this._activityAges;
-        for (let k = 0; k < this._coolingLen; k++) {
-            const idx = cooling[k];
+        const list = this._activityList;
+        const act = this._activity;
+        for (let k = 0; k < len; k++) {
+            const idx = list[k];
             const q = (idx / rows) | 0;
             const r = idx - q * rows;
-            // edad < cooldown y viva (una edición puede haberla matado sin pasar por la actividad)
-            if (q >= q0 && q < q1 && r >= r0 && r < r1 && ages[idx] < cooldown && grid[q][r]) {
-                out[n++] = idx * 4 + COLOR_BORN;
-            }
-        }
-
-        const dying = this._dyingList;
-        const dAges = this._dyingAges;
-        for (let k = 0; k < this._dyingLen; k++) {
-            const idx = dying[k];
-            const q = (idx / rows) | 0;
-            const r = idx - q * rows;
-            if (q >= q0 && q < q1 && r >= r0 && r < r1 && dAges[idx] < cooldown && !grid[q][r]) {
+            if (q < q0 || q >= q1 || r < r0 || r >= r1) continue;
+            // born si sigue viva, dying si sigue muerta (una edición puede haberla
+            // cambiado sin pasar por la actividad)
+            if (act[idx] & ACT_BORN) {
+                if (grid[q][r]) out[n++] = idx * 4 + COLOR_BORN;
+            } else if (!grid[q][r]) {
                 out[n++] = idx * 4 + COLOR_DYING;
             }
         }
@@ -787,15 +774,17 @@ class TriangleWebGL2Renderer {
     }
 
     /**
-     * Avanza contadores de actividad para celdas que cambiaron de estado.
-     * Recibe índices empaquetados (q << 16) | r desde TriangleEngine.
+     * Registra las celdas que cambiaron en un paso: edad 0 y si nacieron o
+     * murieron. Las edades avanzan una vez por lote en advanceActivity(): el
+     * cooldown se cuenta en frames, no en pasos. Recibe índices empaquetados
+     * (q << 16) | r desde TriangleEngine, ordenados por columna.
      */
     updateActivityAges(changedCells) {
         if (this._useFallback) {
             this._fallbackRenderer.updateActivityAges(changedCells);
             return;
         }
-        if (!this.gridManager || !this._activityAges || !changedCells?.length) return;
+        if (!this.gridManager || !this._activity || !changedCells?.length) return;
 
         const cooldown = this._activityCooldown;
         const rows = this.gridManager.height;
@@ -803,99 +792,65 @@ class TriangleWebGL2Renderer {
         const grid = this.gridManager.grid;
 
         // Con más del 20% del grid cambiando el efecto es poco visible y caro:
-        // se pausa este frame y las celdas que enfriaban vuelven a su color base.
+        // se pausa este paso y las celdas que enfriaban vuelven a su color base.
         if (changedCells.length > total * 0.2) {
             this._dropActivityLists();
             return;
         }
 
-        const ages = this._activityAges;
-        const dAges = this._dyingAges;
-        const inCooling = this._inCooling;
-        const inDying = this._inDying;
-        let cooling = this._coolingList, coolingLen = this._coolingLen;
-        let dying = this._dyingList, dyingLen = this._dyingLen;
-
+        const act = this._activity;
+        let list = this._activityList, len = this._activityLen;
+        if (len + changedCells.length > list.length) {
+            list = this._activityList = TriangleWebGL2Renderer._growList(list, len + changedCells.length);
+        }
+        let colQ = -1, col = null;
         for (let i = 0; i < changedCells.length; i++) {
             const p = changedCells[i];
             const q = p >>> 16;
             const r = p & 0xFFFF;
+            if (q !== colQ) {
+                colQ = q;
+                col = grid[q];
+            }
             const idx = q * rows + r;
-            if (grid[q]?.[r]) {
-                ages[idx] = 0;
-                dAges[idx] = cooldown;     // su entrada en _dyingList queda obsoleta
-                if (!inCooling[idx]) {
-                    if (coolingLen === cooling.length) {
-                        cooling = this._coolingList = TriangleWebGL2Renderer._growList(cooling);
-                    }
-                    cooling[coolingLen++] = idx;
-                    inCooling[idx] = 1;
-                }
-            } else {
-                dAges[idx] = 0;
-                ages[idx] = cooldown;      // su entrada en _coolingList queda obsoleta
-                if (!inDying[idx]) {
-                    if (dyingLen === dying.length) {
-                        dying = this._dyingList = TriangleWebGL2Renderer._growList(dying);
-                    }
-                    dying[dyingLen++] = idx;
-                    inDying[idx] = 1;
-                }
-            }
+            // Edad >= cooldown: no está en la lista y entra. Si ya estaba, se reinicia.
+            if ((act[idx] & ACT_AGE) >= cooldown) list[len++] = idx;
+            act[idx] = col[r] ? ACT_BORN : 0;
         }
-
-        // Avanzar cooldown de nacimientos (compactando la lista in-place)
-        let w = 0;
-        for (let k = 0; k < coolingLen; k++) {
-            const idx = cooling[k];
-            const age = ages[idx];
-            if (age >= cooldown) {         // obsoleta: murió antes de expirar
-                inCooling[idx] = 0;
-                continue;
-            }
-            ages[idx] = age + 1;
-            if (age + 1 >= cooldown) {
-                inCooling[idx] = 0;
-                continue;
-            }
-            cooling[w++] = idx;
-        }
-        this._coolingLen = w;
-
-        // Avanzar cooldown de muertes
-        w = 0;
-        for (let k = 0; k < dyingLen; k++) {
-            const idx = dying[k];
-            const age = dAges[idx];
-            if (age >= cooldown) {         // obsoleta: renació antes de expirar
-                inDying[idx] = 0;
-                continue;
-            }
-            dAges[idx] = age + 1;
-            if (age + 1 >= cooldown) {
-                inDying[idx] = 0;
-                continue;
-            }
-            dying[w++] = idx;
-        }
-        this._dyingLen = w;
+        this._activityLen = len;
     }
 
-    /** Vacía las listas devolviendo sus celdas a la edad `cooldown` (sin efecto). */
+    /**
+     * Avanza un frame las edades de actividad y compacta la lista (una vez por
+     * lote, tras el último paso). Al llegar a `cooldown` la celda sale de la
+     * lista: la edad nunca pasa de ahí (cooldown < 128, bits 0-6).
+     */
+    advanceActivity() {
+        if (this._useFallback) {
+            this._fallbackRenderer.advanceActivity();
+            return;
+        }
+        if (!this._activity) return;
+        const cooldown = this._activityCooldown;
+        const act = this._activity;
+        const list = this._activityList;
+        let w = 0;
+        for (let k = 0; k < this._activityLen; k++) {
+            const idx = list[k];
+            const v = act[idx] + 1;
+            act[idx] = v;
+            if ((v & ACT_AGE) < cooldown) list[w++] = idx;
+        }
+        this._activityLen = w;
+    }
+
+    /** Vacía la lista devolviendo sus celdas a la edad `cooldown` (sin efecto). */
     _dropActivityLists() {
         const cooldown = this._activityCooldown;
-        for (let i = 0; i < this._coolingLen; i++) {
-            const idx = this._coolingList[i];
-            this._activityAges[idx] = cooldown;
-            this._inCooling[idx] = 0;
-        }
-        for (let i = 0; i < this._dyingLen; i++) {
-            const idx = this._dyingList[i];
-            this._dyingAges[idx] = cooldown;
-            this._inDying[idx] = 0;
-        }
-        this._coolingLen = 0;
-        this._dyingLen = 0;
+        const act = this._activity;
+        const list = this._activityList;
+        for (let k = 0; k < this._activityLen; k++) act[list[k]] = cooldown;
+        this._activityLen = 0;
     }
 
     resetActivity() {
@@ -903,9 +858,8 @@ class TriangleWebGL2Renderer {
             this._fallbackRenderer.resetActivity();
             return;
         }
-        if (this._activityAges) this._activityAges.fill(this._activityCooldown);
-        if (this._dyingAges) this._dyingAges.fill(this._activityCooldown);
-        if (this._inCooling) this._dropActivityLists();
+        if (this._activity) this._activity.fill(this._activityCooldown);
+        this._activityLen = 0;
     }
 
     // =========================================
@@ -977,12 +931,8 @@ class TriangleWebGL2Renderer {
         }
         this.gridManager = null;
         this._instances = null;
-        this._activityAges = null;
-        this._dyingAges = null;
-        this._inCooling = null;
-        this._inDying = null;
-        this._coolingLen = 0;
-        this._dyingLen = 0;
+        this._activity = null;
+        this._activityLen = 0;
     }
 }
 

@@ -198,11 +198,13 @@ class SpecialEngineManager {
 
     /**
      * Cierra un lote de pasos del motor activo (tras el último paso del frame).
-     * Triangle sincroniza grid[][] y cuenta la población en una sola pasada.
+     * Triangle sincroniza grid[][] y cuenta la población en una sola pasada, y
+     * avanza un frame el efecto de actividad (los pasos solo registran cambios).
      * @returns {number|null} población, o null si el motor no la calcula aquí
      */
     finishBatch() {
         if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
+            this._getRenderer()?.advanceActivity?.();
             return this.triangleEngine.syncBatch();
         }
         return null;
