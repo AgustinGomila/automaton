@@ -174,6 +174,39 @@ export const AppConfig = Object.freeze({
     }),
 
     // =========================================================================
+    // BLOQUES ESTABLES (paso Moore radio 1 del modo estándar)
+    // =========================================================================
+    /**
+     * El paso estándar Moore r1 se saltea los bloques del grid que no pueden
+     * cambiar: si un bloque y sus 8 vecinos quedaron iguales que dos generaciones
+     * atrás (quietos u oscilando con período 2, como la "ceniza" de Life), la
+     * próxima generación del bloque es la anterior, que ya está en el back buffer.
+     * Ver StableTiles (core/stable-tiles.js); el worker recibe estos valores en init.
+     */
+    STABLE_TILES: Object.freeze({
+        /**
+         * log2 del lado del bloque. 3 = bloques de 8×8: en una sopa de Life ya
+         * asentada (1600×850, gen 6000) quedan ~1% de bloques por calcular, contra
+         * 2% con 16×16 y 4% con 32×32; los bloques grandes casi siempre tienen
+         * algún oscilador cerca.
+         */
+        SHIFT: 3,
+
+        /**
+         * Fracción de bloques a calcular a partir de la cual conviene el paso denso
+         * (todo el grid, sin flags por bloque). Con todo activo el paso por bloques
+         * cuesta ~10–20% más por la comparación contra el back buffer.
+         */
+        DENSE_FRACTION: 0.85,
+
+        /**
+         * Pasos densos entre sondeos: cada tanto se calcula un paso por bloques
+         * (todo el grid, con flags) para ver si la actividad bajó.
+         */
+        PROBE_INTERVAL: 16,
+    }),
+
+    // =========================================================================
     // ESTADO / HISTORIAL
     // =========================================================================
     STATE: Object.freeze({

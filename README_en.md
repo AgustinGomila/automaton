@@ -69,6 +69,10 @@ internationalization.
 - **Pixel-based hexagonal rendering**: with small hexagons, a precomputed pixel→cell map and 1× putImageData instead
   of one vector path per cell
 - **Set-free activity effect**: born/dying ages are tracked in `Uint32Array` lists + `Uint8Array` flags
+- **Stable blocks** (`stable-tiles.js`): the standard-mode Moore radius 1 step splits the grid into 8×8 blocks and
+  skips those that, together with their neighbors, match the state two generations back (still or period-2
+  oscillating): their next generation is already in the back buffer. Settled Life at 1600×850 goes from 97 to
+  ~800 gen/s; with high activity it falls back to the whole-grid step
 - **Pipelined worker**: in standard mode, grids with a side ≥ 600 cells compute in a Web Worker; at max speed it
   chains batches and tunes steps per frame (adaptive N) to sustain ~60 fps
 - **Batched special modes**: they advance N steps per frame on the main thread with a single render and stats once
@@ -287,6 +291,7 @@ automaton/
     │   ├── cellular-automaton.js       # CA core: applies B/S rules, double buffer
     │   ├── grid-manager.js             # Uint8Array[] grid, serialization, toroidal shift
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann with configurable radius
+    │   ├── stable-tiles.js             # Skipping stable blocks in the Moore r1 step
     │   ├── hex-grid-manager.js         # Pointy-top hexagonal grid
     │   ├── triangle-grid-manager.js    # Triangular grid with neighborhood logic
     │   └── engines/

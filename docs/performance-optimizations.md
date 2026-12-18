@@ -792,6 +792,62 @@ diferencias. Sync de `automaton.grid` sin diferencias en todas las corridas.
 
 La 110 queda en el ruido: con su actividad pausada el bucle nuevo no trabaja.
 
+### 2026-12 (XI) — Modo estándar: salteo de bloques estables (Moore radio 1)
+
+Idea tomada de las técnicas "sparse" de [cell-auto.com/optimisation](https://cell-auto.com/optimisation/):
+calcular solo cerca de lo que cambia. La regla es local: si un bloque y sus 8 vecinos no
+cambiaron, el bloque tampoco cambia.
+
+**Solo con período 1 no servía.** En una sopa de Life (1600×850) en la generación 10 000
+cambia el 0.87% de las celdas, pero la ceniza está llena de blinkers: seguían activos el
+65% de los bloques de 8×8 y el 100% de los de 32×32. Con **período 2** (bloque y vecinos
+iguales que *dos* generaciones atrás) los activos bajan a 0–10%: la próxima generación del
+bloque es igual a la anterior, que ya está en el back buffer, así que ni se escribe.
+
+**Cambio** (`core/stable-tiles.js`, `rule-engine.js`, `cellular-automaton.js`, copia en
+`automaton-worker.js`): bloques de 8×8 (`AppConfig.STABLE_TILES`) con tres modos por paso:
+*calcular* (algún bloque de la vecindad 3×3 cambió respecto de dos generaciones atrás),
+*comparar* (oscila: los cambios para el renderer salen de comparar los dos buffers) y
+*saltear*. El paso por bloques recorre columna por columna los tramos de filas activos:
+misma lista de cambios en el mismo orden que el paso denso.
+
+- **Historial:** los flags solo valen si los buffers guardan dos generaciones
+  consecutivas de la regla actual. `begin()` detecta cambios de tamaño, de wrap y de
+  buffers (resize, shift, deserialize); el core invalida en `setCell`, `clear`,
+  `setNeighborhood`, `deserialize` e `invalidatePopulation()` (que `updateStats()` llama tras
+  toda edición masiva), y `RuleEngine` al cambiar de regla. Tras invalidar: un paso denso
+  rehace el historial y el siguiente es un sondeo con flags.
+- **Respaldo denso:** con todo activo el paso por bloques cuesta 10–20% más (compara cada
+  celda con el back buffer). Con ≥ 85% de bloques a calcular se usa el paso denso de
+  siempre y se sondea cada 16 pasos.
+- **Worker:** además del paso, la población pasa a incremental (antes, recuento completo
+  por lote) y los lotes de varios pasos acumulan cambios con marca + lista persistentes
+  (antes, un mapa del tamaño del grid nuevo por lote y recorrido entero). Con el paso en
+  ~1 ms esas pasadas completas dominaban.
+
+**Paridad:** core contra HEAD paso a paso — 4 tamaños (no múltiplos de 8) × 6 reglas (con
+B0) × 4 modos de wrap, con `setCell`, escrituras masivas + `invalidatePopulation()`, cambio
+de wrap, de regla, de vecindad ida y vuelta y shift: **86 400 pasos, 0 diferencias** (74% por
+bloques). Worker contra HEAD: 7 920 lotes de 1–8 pasos (23 760 pasos) con `sync` y `config`:
+0 diferencias. Mutaciones de control (sin invalidar en el core / en el `sync` del worker):
+34 953 y 2 254 diferencias, el test las detecta.
+
+| Node, Life desde sopa 35%, ms/paso (wrap) | Gen 0       | Gen 1000    | Gen 3000    | Gen 6000    |
+|-------------------------------------------|-------------|-------------|-------------|-------------|
+| 500×500                                   | 3.27 → 3.51 | 3.01 → 1.01 | 3.04 → 0.38 | 3.03 → 0.18 |
+| 1600×850                                  | 17.4 → 17.2 | 17.1 → 3.76 | 16.9 → 1.66 | 16.4 → 1.09 |
+| 1600×850, Day & Night (no se asienta)     | 17.1 → 17.2 | 16.3 → 12.9 | 17.2 → 14.0 | 16.4 → 12.9 |
+
+| App headless, 10x, 2 rep. intercaladas      | Antes        | Después          |
+|---------------------------------------------|--------------|------------------|
+| Life asentada (gen 5000), 1600×850 (worker) | 97–98 gen/s  | **780–837 gen/s** |
+| Life asentada (gen 5000), 560×560           | 334 gen/s    | **960 gen/s**    |
+| step, 560×560                               | 2.81–2.94 ms | **0.16–0.18 ms** |
+| Sopa nueva, Life 1600×850 (todo activo)     | 57–65 gen/s  | 55–68 gen/s      |
+| Sopa nueva, Day & Night 1600×850            | 60–73 gen/s  | 65–85 gen/s      |
+
+La población mostrada coincide con el recuento del grid en todas las corridas.
+
 ---
 
 ## Evaluadas y descartadas

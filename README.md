@@ -71,6 +71,10 @@ completa del grid e internacionalización ES/EN.
 - **Hexagonal por píxeles**: con hexágonos chicos, mapa píxel→celda precalculado y 1× putImageData en lugar de un
   path vectorial por celda
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
+- **Bloques estables** (`stable-tiles.js`): el paso Moore radio 1 del modo estándar divide el grid en bloques de 8×8
+  y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u oscilando con período 2):
+  su próxima generación ya está en el back buffer. Life asentada en 1600×850 pasa de 97 a ~800 gen/s; con mucha
+  actividad vuelve al paso de todo el grid
 - **Worker pipelineado**: en modo estándar, los grids con lado ≥ 600 celdas calculan en un Web Worker; a máxima
   velocidad encadena lotes y ajusta los pasos por frame (N adaptativo) para sostener ~60 fps
 - **Modos especiales por lotes**: avanzan N pasos por frame en el hilo principal con un único render y stats una vez
@@ -290,6 +294,7 @@ automaton/
     │   ├── cellular-automaton.js       # Core CA: aplica reglas B/S, doble buffer
     │   ├── grid-manager.js             # Grid Uint8Array[], serialización, shift toroidal
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann con radio configurable
+    │   ├── stable-tiles.js             # Salteo de bloques estables del paso Moore r1
     │   ├── hex-grid-manager.js         # Grid hexagonal pointy-top
     │   ├── triangle-grid-manager.js    # Grid triangular con lógica de vecindad
     │   └── engines/

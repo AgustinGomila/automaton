@@ -150,8 +150,10 @@ class CellularAutomatonCore {
     setCell(x, y, state) {
         const changed = this.gridManager.setCell(x, y, state);
         if (changed) {
-            // El grid cambió fuera de step(): invalidar el baseline de población.
+            // El grid cambió fuera de step(): invalidar el baseline de población y el
+            // historial de bloques estables del paso.
             this._populationValid = false;
+            this.ruleEngine.invalidateStableTiles();
             if (this._callbacks.onCellChange) {
                 this._callbacks.onCellChange([{x, y, from: state ? 0 : 1, to: state}]);
             }
@@ -170,6 +172,8 @@ class CellularAutomatonCore {
      */
     invalidatePopulation() {
         this._populationValid = false;
+        // Mismo momento en que el grid cambió fuera de step(): ver StableTiles
+        this.ruleEngine.invalidateStableTiles();
     }
 
     /**
@@ -191,6 +195,7 @@ class CellularAutomatonCore {
 
     clear() {
         this.gridManager.clear();
+        this.ruleEngine.invalidateStableTiles();
         this.generation = 0;
         this._population = 0;
         this._populationValid = true;
@@ -228,6 +233,7 @@ class CellularAutomatonCore {
 
     setNeighborhood(options) {
         this.neighborhood.configure(options);
+        this.ruleEngine.invalidateStableTiles();
         this.generation = 0;
         this._callbacks.onStateChange?.({
             type: CoreStateChange.NEIGHBORHOOD_CHANGE,
@@ -267,6 +273,7 @@ class CellularAutomatonCore {
     deserialize(data) {
         if (data.grid) this.gridManager.deserialize(data.grid);
         this._populationValid = false;
+        this.ruleEngine.invalidateStableTiles();
         if (data.generation !== undefined) this.generation = data.generation;
         if (data.rule) this.ruleEngine.setRule(data.rule);
         if (data.neighborhood) this.neighborhood.configure(data.neighborhood);

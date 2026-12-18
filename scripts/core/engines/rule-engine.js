@@ -7,6 +7,8 @@
  */
 
 import {formatRuleString, parseRuleString} from '../../config/rules.js';
+import {AppConfig} from '../../utils/config.js';
+import {StableTiles, stepMooreTiled} from '../stable-tiles.js';
 
 class RuleEngine {
     static PRESETS = {
@@ -57,6 +59,21 @@ class RuleEngine {
         for (const s of this.survival) this._survivalLUT[s] = 1;
 
         this.ruleString = formatRuleString(this.birth, this.survival);
+
+        // Otra regla: la generación del back buffer ya no es la que daría esta
+        (this._tiles ??= new StableTiles({
+            shift: AppConfig.STABLE_TILES.SHIFT,
+            denseFraction: AppConfig.STABLE_TILES.DENSE_FRACTION,
+            probeInterval: AppConfig.STABLE_TILES.PROBE_INTERVAL
+        })).invalidate();
+    }
+
+    /**
+     * El grid cambió fuera de un paso (edición, clear, cambio de vecindad): el
+     * historial de bloques estables del fastpath ya no vale. Lo llama el core.
+     */
+    invalidateStableTiles() {
+        this._tiles.invalidate();
     }
 
     _isValidRuleArray(arr) {
@@ -80,6 +97,9 @@ class RuleEngine {
      * @returns {{ newGrid, changedCells: Uint32Array, changedCount, generationStats }}
      */
     nextGenerationFromCounts(currentGrid, outGrid, counts, width, height) {
+        // Sin bloques estables en este path: los buffers avanzan sin que StableTiles
+        // lo sepa (y con dos pasos volverían a la disposición que espera)
+        this._tiles.invalidate();
         const buf = this._ensureChangedBuf(width, height);
         const bLUT = this._birthLUT, sLUT = this._survivalLUT;
         let changedCount = 0, births = 0, deaths = 0;
@@ -135,6 +155,18 @@ class RuleEngine {
 
         const buf = this._ensureChangedBuf(width, height);
         const bLUT = this._birthLUT, sLUT = this._survivalLUT;
+
+        // Bloques estables: si la actividad es baja, solo se calcula cerca de lo que cambia
+        const tiles = this._tiles;
+        if (tiles.begin(currentGrid, outGrid, width, height, wrapX, wrapY)) {
+            const r = stepMooreTiled(tiles, currentGrid, outGrid, wrapX, wrapY, width, height, bLUT, sLUT, buf);
+            tiles.end(currentGrid, outGrid, true);
+            return {
+                newGrid: outGrid, changedCells: buf, changedCount: r.changedCount,
+                generationStats: {births: r.births, deaths: r.deaths, totalChanges: r.changedCount}
+            };
+        }
+
         let changedCount = 0, births = 0, deaths = 0;
 
         for (let x = 0; x < width; x++) {
@@ -174,6 +206,7 @@ class RuleEngine {
                 }
             }
         }
+        tiles.end(currentGrid, outGrid, false);
 
         return {
             newGrid: outGrid, changedCells: buf, changedCount,
