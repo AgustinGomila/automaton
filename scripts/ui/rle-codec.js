@@ -19,6 +19,8 @@
  *   ! = fin del patrón
  *   count omitido = 1
  */
+import {PatternTooLargeError} from './macrocell-codec.js';
+
 class RLECodec {
 
     // =========================================
@@ -115,12 +117,16 @@ class RLECodec {
     /**
      * Decodifica un string RLE al formato interno de patrón.
      * @param {string} rleText - Contenido del archivo .rle
-     * @returns {Object} {pattern, name, description, rule, width, height}
-     *   pattern: number[][] — filas de 0/1
+     * @param {{maxSide?: number}} [options] — lado máximo (se valida antes de reservar memoria)
+     * @returns {Object} {pattern, stateGrid, name, description, rule, width, height}
+     *   pattern: number[][] — filas de 0/1 (viva = estado 1)
+     *   stateGrid: Uint8Array[] columna-mayor con el estado de cada celda, solo en
+     *     RLE multiestado (A = 1, B = 2…; null en RLE de dos estados)
      *   rule: string|null — tal como viene en la cabecera, null si no la trae
+     * @throws {PatternTooLargeError} si la cabecera supera maxSide
      * @throws {Error} Si el formato es inválido
      */
-    decode(rleText) {
+    decode(rleText, {maxSide = Infinity} = {}) {
         const lines = rleText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
 
         let name = null;
@@ -163,25 +169,35 @@ class RLECodec {
         }
 
         if (!headerFound) throw new Error('Cabecera RLE no encontrada');
+        if (width > maxSide || height > maxSide) throw new PatternTooLargeError(width, height);
 
         const body = bodyLines.join('').split('!')[0];
-        const pattern = this._decodeBody(body, width, height);
+        const {rows, multistate} = this._decodeBody(body, width, height);
 
-        return {pattern, name, description, rule, width, height};
+        const pattern = rows.map(r => Array.from(r, v => (v === 1 ? 1 : 0)));
+        const stateGrid = multistate
+            ? Array.from({length: width}, (_, x) => Uint8Array.from(rows, r => r[x]))
+            : null;
+        return {pattern, stateGrid, name, description, rule, width, height};
     }
 
     // =========================================
     // DETECCIÓN DE FORMATO
     // =========================================
 
+    /**
+     * Decodifica el cuerpo a filas con el estado de cada celda: 'o' = 1, 'A'…'X' =
+     * 1…24 y, con prefijo 'p'…'y', 25…264 (24 por prefijo).
+     * @returns {{rows: Uint8Array[], multistate: boolean}} multistate: usa letras A–X
+     */
     _decodeBody(body, width, height) {
-        // Inicializar grid con ceros
-        const pattern = Array.from({length: height}, () => new Array(width).fill(0));
+        const rows = Array.from({length: height}, () => new Uint8Array(width));
 
         let row = 0;
         let col = 0;
         let countStr = '';
-        let highState = false;   // hubo prefijo p–y: la letra siguiente es un estado > 24
+        let prefix = 0;           // prefijo p–y (1…10): la letra siguiente es un estado > 24
+        let multistate = false;
 
         for (let i = 0; i < body.length; i++) {
             const ch = body[i];
@@ -193,7 +209,7 @@ class RLECodec {
             // Prefijo de estados > 24 ("3pA"): la letra siguiente completa la celda y
             // usa el contador
             if (ch >= 'p' && ch <= 'y') {
-                highState = true;
+                prefix = ch.charCodeAt(0) - 111;   // 'p' → 1
                 continue;
             }
 
@@ -206,20 +222,19 @@ class RLECodec {
             } else if (ch === 'o' || ch === 'O') {
                 // Celdas vivas
                 for (let k = 0; k < count; k++) {
-                    if (row < height && col < width) {
-                        pattern[row][col] = 1;
-                    }
+                    if (row < height && col < width) rows[row][col] = 1;
                     col++;
                 }
             } else if (ch >= 'A' && ch <= 'X') {
-                // RLE multiestado (Generations): A = viva; B, C… (y los de prefijo) =
-                // muriendo, que el patrón binario no representa y quedan muertas
-                const alive = ch === 'A' && !highState;
+                // RLE multiestado (WireWorld, Generations…): A = 1, B = 2…
+                // El patrón binario toma como viva solo el estado 1
+                const state = Math.min(255, prefix * 24 + ch.charCodeAt(0) - 64);
                 for (let k = 0; k < count; k++) {
-                    if (alive && row < height && col < width) pattern[row][col] = 1;
+                    if (row < height && col < width) rows[row][col] = state;
                     col++;
                 }
-                highState = false;
+                prefix = 0;
+                multistate = true;
             } else if (ch === '$') {
                 // Fin de fila(s)
                 row += count;
@@ -230,7 +245,7 @@ class RLECodec {
             // Cualquier otro carácter (espacios, etc.) se ignora
         }
 
-        return pattern;
+        return {rows, multistate};
     }
 }
 

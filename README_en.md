@@ -39,7 +39,7 @@ internationalization.
 - **Ulam-Warburton** — Two-dimensional fractal with free drawing and randomize
 - **Langton's Ant** — Multi-agent, multi-color with configurable rules and presets
 - **WireWorld** — Electronic circuit simulation with 4 states (empty, head, tail, conductor); free drawing, import and
-  export in MCL format
+  import of circuits in MCL, RLE and Golly macrocell (`.mc`) with their 4 states, and export in MCL
 - **Hexagonal** — Life-like automaton on a hexagonal grid (6 neighbors, odd-r offset coordinates); B/S rules with
   digits 0–6, built-in presets, and free drawing on the hex geometry
 
@@ -49,7 +49,9 @@ internationalization.
 - Move, copy, and paste selected areas with extended-state support (Generations, WireWorld, Langton, RD-2D)
 - Pattern rotation (right-click or R key) and horizontal mirror (Alt + right-click)
 - Unlimited undo/redo history (Ctrl+Z / Ctrl+Shift+Z)
-- Import and export patterns in RLE and MCL (WireWorld) formats. The rule is exported in Golly notation:
+- Import patterns in RLE, Golly macrocell (`.mc`) and MCL formats, and export them in RLE and MCL (WireWorld). If the
+  pattern does not fit, the grid grows; a file with the WireWorld rule activates WireWorld and loads its 4 states (like
+  the prime number generator in `assets/primes.rle` and `assets/primes.mc`). The rule is exported in Golly notation:
   `B3/S23` for Moore radius 1 and HROT for every other neighborhood (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
   Importing applies the file's rule with its neighborhood: B/S (also `S/B` and the `V` suffix), Generations
   (`/2/3`, `B2/S/C3`), HROT and Larger than Life with the Golly neighborhoods that are a set of neighbors: `NM`,
@@ -196,7 +198,7 @@ main.js  ←  single entry point
     ├── GridController             ← dimensions and zoom
     ├── RuleController             ← B/S rule selector
     ├── NeighborhoodController     ← neighborhood selector
-    ├── ImportExportController     ← RLE / MCL
+    ├── ImportExportController     ← RLE / MC / MCL
     ├── EffectsController          ← colors and visual effects
     └── PopulationChart            ← population chart
 ```
@@ -348,13 +350,14 @@ automaton/
         ├── special-mode-ui.js          # Panels, toggles, mode indicators
         ├── grid-controller.js          # Grid dimensions, zoom, autofit
         ├── grid-fit.js                 # Grid size that fits on screen per geometry (rect, triangle, hex)
-        ├── import-export-controller.js # RLE and MCL import/export
+        ├── import-export-controller.js # RLE, MC and MCL import; RLE and MCL export
         ├── rule-neighborhood-controller.js # B/S selector and neighborhood grid
         ├── effects-controller.js       # Colors, activity effect, influence area
         ├── responsive-controller.js    # Mobile/desktop adaptation
         ├── population-chart.js         # Population chart overlay (P key)
         ├── welcome-modal.js            # Welcome modal
-        ├── rle-codec.js                # RLE codec
+        ├── rle-codec.js                # RLE codec (two-state and multistate)
+        ├── macrocell-codec.js          # Golly macrocell decoder (.mc)
         └── mcl-codec.js                # MCL codec (WireWorld)
 ```
 

@@ -110,11 +110,10 @@ class UIController {
             automaton: this.automaton,
             getSelection: () => this._canvasController?.selection,
             onShowNotification: (msg, type, dur) => this._showNotification(msg, type, dur),
-            onGridResized: (newSize) => {
-                // resizeGrid(newSize) deja el grid cuadrado: tamaño elegido por el
-                // patrón importado, no por la pantalla. El gridController sincroniza
-                // sliders W/H, displays y badge.
-                this._gridController?.onManualResize(newSize, newSize);
+            onGridResized: (width, height) => {
+                // Tamaño elegido por el patrón importado, no por la pantalla. El
+                // gridController sincroniza sliders W/H, displays y badge.
+                this._gridController?.onManualResize(width, height);
             },
             onApplyRule: async (rule) => {
                 // Campos vacíos antes de cambiar la vecindad: syncRuleFields no tiene
@@ -122,6 +121,13 @@ class UIController {
                 this._ruleController.clearRuleFields();
                 this._neighborhoodController.applyNeighborhood(rule.neighborhood);
                 await this._ruleController.applyRule(rule);
+            },
+            onActivateWireworld: async () => {
+                // El toggle marcado, como si se activara a mano (setear checked no
+                // dispara su change)
+                const toggle = document.getElementById('wireworldToggle');
+                if (toggle) toggle.checked = true;
+                await this._specialModeController.activateWireworldMode();
             },
             addEventListener: (target, event, handler, opts) =>
                 this._addEventListener(target, event, handler, opts)

@@ -2,6 +2,7 @@ import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {t} from './i18n.js';
 import {RLECodec} from './rle-codec.js';
 import {MCLCodec} from './mcl-codec.js';
+import {MacrocellCodec, PatternTooLargeError} from './macrocell-codec.js';
 import {parseGollyRule} from '../config/rules.js';
 import {NeighborhoodType} from '../core/neighborhood-calculator.js';
 import {AppConfig} from '../utils/config.js';
@@ -12,16 +13,18 @@ import {AppConfig} from '../utils/config.js';
  * Responsabilidades:
  *   - Exportar el grid (o la selección) como RLE
  *   - Exportar circuitos WireWorld como MCL
- *   - Importar ficheros .rle, .json y .mcl desde el sistema de ficheros
- *   - Aplicar la regla de un RLE importado (B/S, Generations, HROT de Golly)
+ *   - Importar ficheros .rle, .mc (macrocell de Golly), .json y .mcl
+ *   - Aplicar la regla del fichero (B/S, Generations, HROT de Golly); con regla
+ *     WireWorld activa WireWorld y carga los 4 estados
  *   - Auto-resize del grid cuando el patrón importado no cabe
  *
  * Dependencias inyectadas en el constructor para evitar acoplamiento directo:
  *   - automaton          — instancia de CellularAutomaton
  *   - getSelection       — () => selection | null  (desde CanvasController)
  *   - onShowNotification — (msg, type, duration) => void
- *   - onGridResized      — (newSize) => void  (sincroniza slider+display del grid)
+ *   - onGridResized      — (width, height) => void  (sincroniza sliders y displays del grid)
  *   - onApplyRule        — async (rule) => void  (vecindad + regla, con sus controles)
+ *   - onActivateWireworld — async () => void  (activa WireWorld con su toggle)
  */
 class ImportExportController {
 
@@ -30,17 +33,32 @@ class ImportExportController {
      * @param {Object}   options.automaton
      * @param {Function} options.getSelection       — () => {startX,startY,endX,endY}|null
      * @param {Function} options.onShowNotification — (msg, type, duration) => void
-     * @param {Function} options.onGridResized      — (newSize) => void
+     * @param {Function} options.onGridResized      — (width, height) => void
      * @param {Function} options.onApplyRule        — async ({birth, survival, states, neighborhood}) => void
+     * @param {Function} options.onActivateWireworld — async () => void
      * @param {Function} options.addEventListener   — helper compartido de registro+cleanup
      */
-    constructor({automaton, getSelection, onShowNotification, onGridResized, onApplyRule, addEventListener}) {
+    constructor({
+                    automaton, getSelection, onShowNotification, onGridResized, onApplyRule,
+                    onActivateWireworld, addEventListener
+                }) {
         this.automaton = automaton;
         this._getSelection = getSelection;
         this._showNotification = onShowNotification;
         this._onGridResized = onGridResized;
         this._onApplyRule = onApplyRule;
+        this._onActivateWireworld = onActivateWireworld;
         this._addEventListener = addEventListener;
+    }
+
+    /**
+     * ¿La regla de un fichero es WireWorld? Golly la llama "WireWorld" y puede
+     * llevar el sufijo de grid acotado (":T100,100").
+     * @param {string|null} rule
+     * @returns {boolean}
+     */
+    static _isWireworldRule(rule) {
+        return /^wireworld$/i.test((rule ?? '').split(':')[0].trim());
     }
 
     // =========================================
@@ -135,12 +153,12 @@ class ImportExportController {
 
     /**
      * Abre el diálogo de fichero y carga el patrón seleccionado.
-     * Formatos soportados: .rle, .json, .mcl
+     * Formatos soportados: .rle, .mc, .json, .mcl
      */
     importPatternFromFile() {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.rle,.json,.mcl';
+        input.accept = '.rle,.mc,.json,.mcl';
         input.onchange = (e) => {
             const file = e.target.files[0];
             if (!file) return;
@@ -160,45 +178,122 @@ class ImportExportController {
      * @param {string} filename — nombre original (para el fallback de nombre de patrón)
      */
     async _handleFileLoad(text, filename) {
+        const maxSide = AppConfig.GRID.MAX_CELLS;
         try {
-            // MCL tiene firma propia — detectar primero
+            // Formatos con firma propia primero ("[M2]" parecería JSON a detectFormat)
             if (MCLCodec.isFormat(text)) {
-                this._importMCL(text, filename);
+                await this._importMCL(text, filename);
+                return;
+            }
+            if (MacrocellCodec.isFormat(text)) {
+                const decoded = new MacrocellCodec().decode(text, {maxSide});
+                const pattern = Array.from({length: decoded.height},
+                    (_, y) => decoded.stateGrid.map(col => (col[y] === 1 ? 1 : 0)));
+                await this._importDecoded({...decoded, pattern}, filename.replace(/\.mc$/i, ''));
                 return;
             }
 
             const format = RLECodec.detectFormat(text);
-            let patternData;
-            let notice = {key: 'notif.pattern.imported', type: 'info'};
-
             if (format === 'rle') {
-                const codec = new RLECodec();
-                const decoded = codec.decode(text);
-                patternData = {
-                    pattern: decoded.pattern,
-                    name: decoded.name || filename.replace(/\.rle$/i, ''),
-                    description: decoded.description || '',
-                };
-                // La regla antes que el patrón: Generations toma el grid al activarse
-                if (decoded.rule) notice = await this._applyRleRule(decoded.rule);
+                const decoded = new RLECodec().decode(text, {maxSide});
+                await this._importDecoded(decoded, filename.replace(/\.rle$/i, ''));
             } else if (format === 'json') {
-                patternData = JSON.parse(text);
+                await this._placePattern(JSON.parse(text), {key: 'notif.pattern.imported', type: 'info'});
             } else {
                 this._showNotification(t('notif.pattern.invalidFormat'), 'warning', 2500);
+            }
+        } catch (err) {
+            if (err instanceof PatternTooLargeError) {
+                this._showNotification(t('notif.pattern.tooLarge',
+                    {width: err.width, height: err.height, max: maxSide}), 'warning', 4000);
                 return;
             }
-
-            const cx = Math.floor(this.automaton.gridWidth / 2);
-            const cy = Math.floor(this.automaton.gridHeight / 2);
-            await this.automaton.importPattern(patternData, cx, cy);
-            this.automaton.updateStats();
-            this.automaton.render();
-            this._showNotification(t(notice.key, notice.params), notice.type, notice.type === 'info' ? 2500 : 4000);
-
-        } catch (err) {
             console.error('Error importando patrón:', err);
             this._showNotification(t('notif.pattern.importError'), 'warning', 3000);
         }
+    }
+
+    /**
+     * Importa un patrón decodificado de RLE o macrocell. Con regla WireWorld carga
+     * los 4 estados en WireWorld; si no, aplica la regla y lo coloca como binario.
+     * @param {{pattern: number[][], stateGrid: Uint8Array[]|null, width: number,
+     *          height: number, rule: string|null, name: string|null,
+     *          description: string|null}} decoded
+     * @param {string} fallbackName — nombre del fichero sin extensión
+     */
+    async _importDecoded(decoded, fallbackName) {
+        if (ImportExportController._isWireworldRule(decoded.rule)) {
+            const stateGrid = decoded.stateGrid
+                ?? Array.from({length: decoded.width}, (_, x) => Uint8Array.from(decoded.pattern, r => r[x]));
+            await this._importWireworld(stateGrid, decoded.width, decoded.height);
+            return;
+        }
+
+        // La regla antes que el patrón: Generations toma el grid al activarse
+        const notice = decoded.rule
+            ? await this._applyRleRule(decoded.rule)
+            : {key: 'notif.pattern.imported', type: 'info'};
+        this._fitGridTo(decoded.width, decoded.height);
+        await this._placePattern({
+            pattern: decoded.pattern,
+            name: decoded.name || fallbackName,
+            description: decoded.description || ''
+        }, notice);
+    }
+
+    /** Coloca un patrón binario en el centro del grid y muestra el aviso. */
+    async _placePattern(patternData, notice) {
+        const cx = Math.floor(this.automaton.gridWidth / 2);
+        const cy = Math.floor(this.automaton.gridHeight / 2);
+        await this.automaton.importPattern(patternData, cx, cy);
+        this.automaton.updateStats();
+        this.automaton.render();
+        this._showNotification(t(notice.key, notice.params), notice.type, notice.type === 'info' ? 2500 : 4000);
+    }
+
+    /**
+     * Carga un circuito WireWorld con sus 4 estados: activa WireWorld si hace
+     * falta, agranda el grid si el circuito no entra y lo centra en un grid limpio.
+     * @param {Uint8Array[]} stateGrid — columna-mayor, estados 0…3
+     * @param {number} width
+     * @param {number} height
+     */
+    async _importWireworld(stateGrid, width, height) {
+        const M = SpecialEngineManager.MODES;
+        if (this.automaton.specialMode !== M.WIREWORLD || !this.automaton.wireworldEngine?.isActive) {
+            await this._onActivateWireworld();
+            if (this.automaton.specialMode !== M.WIREWORLD) {
+                this._showNotification(t('notif.pattern.importError'), 'warning', 3000);
+                return;
+            }
+        }
+        this._fitGridTo(width, height);
+        // Limpiar antes de importar para no superponer circuitos
+        this.automaton.clear();
+        this.automaton.importWireworldState(stateGrid, width, height);
+        this._showNotification(t('notif.pattern.importedWireworld', {width, height}), 'info', 2500);
+    }
+
+    /**
+     * Agranda el grid si el patrón no entra: cada lado que falte crece al del patrón
+     * con un margen del 20% (mín. 20 celdas), redondeado a 5 y hasta el máximo. No
+     * achica ni toca los modos con geometría propia (Triangle, Hex).
+     * @param {number} width
+     * @param {number} height
+     */
+    _fitGridTo(width, height) {
+        const a = this.automaton;
+        const M = SpecialEngineManager.MODES;
+        if (a.specialMode === M.TRIANGLE || a.specialMode === M.HEXAGONAL) return;
+
+        const round5 = n => Math.round(n / 5) * 5;
+        const grow = (need, current) => need <= current ? current
+            : Math.min(round5(need + Math.max(20, round5(need * 0.2))), AppConfig.GRID.MAX_CELLS);
+        const w = grow(width, a.gridWidth);
+        const h = grow(height, a.gridHeight);
+        if (w === a.gridWidth && h === a.gridHeight) return;
+        a.resizeGrid(w, h);
+        this._onGridResized(w, h);
     }
 
     /**
@@ -269,69 +364,36 @@ class ImportExportController {
     }
 
     /**
-     * Importa un fichero MCL (circuito WireWorld).
-     *
-     * Si el patrón no cabe en el grid actual, lo amplía automáticamente con
-     * un margen del 20% (mín. 20 celdas). Notifica al exterior vía onGridResized
-     * para que el slider del grid se actualice.
-     *
-     * Si WireWorld está activo, carga los 4 estados directamente.
-     * Si no, importa como patrón binario estándar (conductor=1) con advertencia.
+     * Importa un fichero MCL. Un circuito WireWorld (#GAME WireWorld, el valor por
+     * defecto) se carga con sus 4 estados, activando WireWorld si hace falta; otra
+     * familia de MCell, como patrón binario (estado > 0 = vivo) con advertencia.
+     * En ambos casos el grid se agranda si el patrón no entra.
      *
      * @param {string} text     — contenido del fichero .mcl
      * @param {string} filename — nombre original del fichero
      */
-    _importMCL(text, filename) {
-        try {
-            const codec = new MCLCodec();
-            const decoded = codec.decode(text);
-
-            // Auto-resize: ampliar el grid si el patrón no cabe
-            const needed = Math.max(decoded.width, decoded.height);
-            const current = Math.max(this.automaton.gridWidth, this.automaton.gridHeight);
-            if (needed > current) {
-                const margin = Math.max(20, Math.round(needed * 0.2 / 5) * 5);
-                const newSize = Math.min(Math.round((needed + margin) / 5) * 5, 1000);
-                this.automaton.resizeGrid(newSize);
-                // Notificar al exterior para sincronizar slider y display
-                this._onGridResized(newSize);
-            }
-
-            // Limpiar el grid antes de importar para no superponer circuitos
-            this.automaton.clear();
-
-            if (this.automaton.specialMode === SpecialEngineManager.MODES.WIREWORLD
-                && this.automaton.wireworldEngine?.isActive) {
-                // WireWorld activo: cargar con los 4 estados completos
-                this.automaton.importWireworldState(decoded.stateGrid, decoded.width, decoded.height);
-                this._showNotification(t('notif.pattern.imported'), 'info', 2000);
-                return;
-            }
-
-            // WireWorld no activo: importar como binario (conductor=1) con advertencia
-            const pattern = [];
-            for (let y = 0; y < decoded.height; y++) {
-                const row = [];
-                for (let x = 0; x < decoded.width; x++) {
-                    row.push((decoded.stateGrid[x]?.[y] ?? 0) > 0 ? 1 : 0);
-                }
-                pattern.push(row);
-            }
-            const patternData = {
-                pattern,
-                name: decoded.name || filename.replace(/\.mcl$/i, ''),
-                description: decoded.description || ''
-            };
-            const cx = Math.floor(this.automaton.gridWidth / 2);
-            this.automaton.importPattern(patternData, cx, Math.floor(this.automaton.gridHeight / 2));
-            this.automaton.updateStats();
-            this.automaton.render();
-            this._showNotification(t('notif.pattern.importedMCLPartial'), 'warning', 3000);
-
-        } catch (err) {
-            console.error('Error importando MCL:', err);
-            this._showNotification(t('notif.pattern.importError'), 'warning', 3000);
+    async _importMCL(text, filename) {
+        const decoded = new MCLCodec().decode(text);
+        if (/^wireworld$/i.test(decoded.game ?? '')) {
+            await this._importWireworld(decoded.stateGrid, decoded.width, decoded.height);
+            return;
         }
+
+        // Otra familia de MCell: binario (estado > 0 = vivo) con advertencia
+        const pattern = [];
+        for (let y = 0; y < decoded.height; y++) {
+            const row = [];
+            for (let x = 0; x < decoded.width; x++) {
+                row.push((decoded.stateGrid[x]?.[y] ?? 0) > 0 ? 1 : 0);
+            }
+            pattern.push(row);
+        }
+        this._fitGridTo(decoded.width, decoded.height);
+        await this._placePattern({
+            pattern,
+            name: decoded.name || filename.replace(/\.mcl$/i, ''),
+            description: decoded.description || ''
+        }, {key: 'notif.pattern.importedMCLPartial', params: {game: decoded.game}, type: 'warning'});
     }
 
     // =========================================

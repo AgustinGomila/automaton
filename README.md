@@ -42,7 +42,7 @@ completa del grid e internacionalización ES/EN.
 - **Ulam-Warburton** — Fractal bidimensional con dibujo libre y randomize
 - **Hormiga de Langton** — Multi-agente y multi-color con reglas configurables y presets
 - **WireWorld** — Simulación de circuitos electrónicos con 4 estados (vacío, cabeza, cola, conductor); dibujo libre,
-  importación y exportación en formato MCL
+  importación de circuitos en MCL, RLE y macrocell de Golly (`.mc`) con sus 4 estados, y exportación en MCL
 - **Hexagonal** — Autómata Life-like sobre malla hexagonal (6 vecinos, coordenadas offset odd-r); reglas B/S con
   dígitos 0–6, presets incluidos y dibujo libre sobre la geometría hex
 
@@ -52,7 +52,9 @@ completa del grid e internacionalización ES/EN.
 - Mover, copiar y pegar áreas seleccionadas con soporte de estados extendidos (Generations, WireWorld, Langton, RD-2D)
 - Rotación de patrones (clic derecho o tecla R) y espejo horizontal (Alt + clic derecho)
 - Historial undo/redo ilimitado (Ctrl+Z / Ctrl+Shift+Z)
-- Importar y exportar patrones en formato RLE y MCL (WireWorld). La regla se exporta en la notación de Golly:
+- Importar patrones en formato RLE, macrocell de Golly (`.mc`) y MCL, y exportarlos en RLE y MCL (WireWorld). Si el
+  patrón no entra, el grid se agranda; un archivo con regla WireWorld activa WireWorld y carga sus 4 estados (como el
+  generador de números primos de `assets/primes.rle` y `assets/primes.mc`). La regla se exporta en la notación de Golly:
   `B3/S23` con Moore radio 1 y HROT con el resto de las vecindades (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
   Al importar se aplica la regla del archivo con su vecindad: B/S (también `S/B` y el sufijo `V`), Generations
   (`/2/3`, `B2/S/C3`), HROT y Larger than Life con las vecindades de Golly que son un conjunto de vecinos: `NM`,
@@ -200,7 +202,7 @@ main.js  ←  punto de entrada único
     ├── GridController             ← dimensiones y zoom
     ├── RuleController             ← selector de reglas B/S
     ├── NeighborhoodController     ← selector de vecindad
-    ├── ImportExportController     ← RLE / MCL
+    ├── ImportExportController     ← RLE / MC / MCL
     ├── EffectsController          ← colores y efectos visuales
     └── PopulationChart            ← gráfico de población
 ```
@@ -352,13 +354,14 @@ automaton/
         ├── special-mode-ui.js          # Paneles, toggles, indicadores de modo
         ├── grid-controller.js          # Dimensiones del grid, zoom, autofit
         ├── grid-fit.js                 # Tamaño de grid que entra en pantalla por geometría (rect, triángulo, hex)
-        ├── import-export-controller.js # Importación/exportación RLE y MCL
+        ├── import-export-controller.js # Importación RLE, MC y MCL; exportación RLE y MCL
         ├── rule-neighborhood-controller.js # Selector B/S y grilla visual de vecindad
         ├── effects-controller.js       # Colores, activity effect, área de influencia
         ├── responsive-controller.js    # Adaptación móvil/escritorio
         ├── population-chart.js         # Overlay del gráfico de población (tecla P)
         ├── welcome-modal.js            # Modal de bienvenida
-        ├── rle-codec.js                # Codec RLE
+        ├── rle-codec.js                # Codec RLE (dos estados y multiestado)
+        ├── macrocell-codec.js          # Decoder macrocell de Golly (.mc)
         └── mcl-codec.js                # Codec MCL (WireWorld)
 ```
 
