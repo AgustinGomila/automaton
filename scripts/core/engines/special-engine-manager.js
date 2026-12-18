@@ -175,6 +175,36 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.GENERATIONS && this.generationsEngine?.isActive) {
             return this.generationsEngine.recountPopulation();
         }
+        // Triangle: triángulos vivos, la misma cifra que al dibujar (commitDraw);
+        // grid[][] es una aproximación (celda viva si lo están sus 2 triángulos)
+        if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
+            return this.triangleEngine.gridManager.countPopulation();
+        }
+        return null;
+    }
+
+    /**
+     * Celdas del grid propio del motor activo para la densidad, o null si es el
+     * rectangular. Triangle tiene 2 triángulos por celda rectangular.
+     * @returns {number|null}
+     */
+    getActiveCellCount() {
+        if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
+            const {width, height} = this.triangleEngine.gridManager;
+            return width * height;
+        }
+        return null;
+    }
+
+    /**
+     * Cierra un lote de pasos del motor activo (tras el último paso del frame).
+     * Triangle sincroniza grid[][] y cuenta la población en una sola pasada.
+     * @returns {number|null} población, o null si el motor no la calcula aquí
+     */
+    finishBatch() {
+        if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
+            return this.triangleEngine.syncBatch();
+        }
         return null;
     }
 

@@ -116,11 +116,13 @@ class TriangleGridManager {
         for (let q = 0; q < this.width; q++) this.grid[q].fill(0);
     }
 
+    /** Triángulos vivos. Suma sin ramas por columna: los estados son 0 o 1. */
     countPopulation() {
         let count = 0;
-        for (let q = 0; q < this.width; q++)
-            for (let r = 0; r < this.height; r++)
-                if (this.grid[q][r]) count++;
+        for (let q = 0; q < this.width; q++) {
+            const col = this.grid[q];
+            for (let r = 0; r < this.height; r++) count += col[r];
+        }
         return count;
     }
 

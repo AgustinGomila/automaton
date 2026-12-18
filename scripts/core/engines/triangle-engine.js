@@ -33,6 +33,8 @@ class TriangleEngine {
         this._twinGrid = null;
         this._zeroCol = null;   // columna vacía: vecino fuera del borde sin wrap (JS)
         this._wasm = null;      // TriangleStepWasm del tamaño actual, o null sin soporte
+        // Hubo pasos desde la última syncBatch(): automaton.grid está desactualizado
+        this._rectStale = false;
 
         this.initialized = false;
 
@@ -200,10 +202,8 @@ class TriangleEngine {
         }
 
         this._changedCells = this._changedBuf.subarray(0, changedCount);
-        // Con destroboscopio la lista solo tiene los cambios del paso twin: las
-        // celdas que cambiaron en el principal y quedaron así no figuran → resync completo
-        if (this.destroboscope) this._syncAllToAutomaton();
-        else this._syncChangedToAutomaton();
+        // automaton.grid se sincroniza una vez por lote (syncBatch), no por paso
+        this._rectStale = true;
 
         if (this.automaton && changedCount > 0) {
             this.automaton.renderer.updateActivityAges?.(this._changedCells);
@@ -281,74 +281,47 @@ class TriangleEngine {
     }
 
     /**
-     * Refleja en automaton.grid (stats, edición) las celdas rectangulares que
-     * cubren los triángulos cambiados. Cada celda rectangular (x, y) cubre los
-     * triángulos (2x, y) y (2x+1, y): está viva si lo están ambos (mayoría
-     * estricta de 2). Con muchos cambios conviene un recorrido completo por
-     * columna (lecturas secuenciales) en lugar de un acceso disperso por celda;
-     * el resultado es el mismo. Con otras proporciones (transitorias durante un
-     * resize) se re-muestrea completo.
+     * Cierra un lote de pasos (una vez por frame): refleja el grid triangular en
+     * automaton.grid y cuenta la población (triángulos vivos) en la misma pasada.
+     * Durante el lote nadie lee automaton.grid —límites y stats usan el grid
+     * triangular—, así que sincronizar por paso era trabajo descartado.
+     *
+     * Cada celda rectangular (x, y) cubre los triángulos (2x, y) y (2x+1, y):
+     * está viva si lo están ambos (mayoría estricta de 2). Escritura sin
+     * comparar ni markDirty: los renderers de Triangle repintan completo y no
+     * usan marcas. Con otras proporciones (transitorias durante un resize) se
+     * re-muestrea con _syncToAutomaton.
+     * @returns {number|null} población, o null si no hubo pasos desde la última sync
      */
-    _syncChangedToAutomaton() {
+    syncBatch() {
+        if (!this._rectStale || !this.gridManager) return null;
+        this._rectStale = false;
+        if (!this._isDoubleWidth()) {
+            this._syncToAutomaton();
+            return this.gridManager.countPopulation();
+        }
         const autoW = this.automaton.gridWidth;
         const autoH = this.automaton.gridHeight;
         const triGrid = this.gridManager.grid;
-        if (!this._isDoubleWidth()) {
-            this._syncToAutomaton();
-            return;
-        }
-
         const autoGrid = this.automaton.grid;
-        const renderer = this.automaton.renderer;
-        const changed = this._changedCells;
-
-        if (changed.length > autoW * autoH * 0.25) {
-            this._syncAllToAutomaton();
-            return;
-        }
-
-        for (let i = 0; i < changed.length; i++) {
-            const p = changed[i];
-            const x = p >>> 17;          // q >> 1
-            const y = p & 0xFFFF;
-            const q0 = x << 1;
-            const state = triGrid[q0][y] & triGrid[q0 + 1][y];
-            if (autoGrid[x][y] !== state) {
-                autoGrid[x][y] = state;
-                renderer.markDirty(x, y);
+        let population = 0;
+        for (let x = 0; x < autoW; x++) {
+            const c0 = triGrid[x << 1];
+            const c1 = triGrid[(x << 1) + 1];
+            const col = autoGrid[x];
+            for (let y = 0; y < autoH; y++) {
+                const a = c0[y], b = c1[y];   // 0 o 1
+                col[y] = a & b;
+                population += a + b;
             }
         }
+        return population;
     }
 
     /** true si cada celda rectangular cubre exactamente 2 triángulos (el caso normal). */
     _isDoubleWidth() {
         return this.gridManager.width === this.automaton.gridWidth * 2
             && this.gridManager.height === this.automaton.gridHeight;
-    }
-
-    /** Sincroniza todo automaton.grid con la regla de _syncChangedToAutomaton. */
-    _syncAllToAutomaton() {
-        if (!this._isDoubleWidth()) {
-            this._syncToAutomaton();
-            return;
-        }
-        const autoW = this.automaton.gridWidth;
-        const autoH = this.automaton.gridHeight;
-        const triGrid = this.gridManager.grid;
-        const autoGrid = this.automaton.grid;
-        const renderer = this.automaton.renderer;
-        for (let x = 0; x < autoW; x++) {
-            const c0 = triGrid[x << 1];
-            const c1 = triGrid[(x << 1) + 1];
-            const col = autoGrid[x];
-            for (let y = 0; y < autoH; y++) {
-                const state = c0[y] & c1[y];
-                if (col[y] !== state) {
-                    col[y] = state;
-                    renderer.markDirty(x, y);
-                }
-            }
-        }
     }
 
     _initializeFromAutomaton() {

@@ -615,6 +615,50 @@ y stats del lote).
 Memoria: los tres grids van siempre reservados (el twin antes se creaba al activar el
 destroboscopio): ~2 MB más a pantalla completa.
 
+### 2026-12 (VII) — Triangle: sync con `automaton.grid` y población una vez por lote
+
+Perfil en la app (Chrome headless, 3062×795 tras el reajuste de geometría, 10x, regla
+110): por frame, `_applyRule` 2.2 ms, sync con `automaton.grid` **3.9–4.2 ms por paso** y
+`updateStats` **3.4 ms**. En el navegador la sync cuesta ~4× lo medido en Node: el
+recorrido completo compara y llama a `renderer.markDirty` por celda cambiada, y los
+renderers de Triangle lo ignoran. `updateStats` contaba con ramas `grid[][]` (1.2M
+celdas rectangulares): Triangle informaba `population: null`.
+
+**Cambio:** `TriangleEngine.syncBatch()` cierra el lote (`SpecialEngineManager.finishBatch()`,
+tras el último paso del frame o del paso suelto). En una pasada por columna escribe
+`automaton.grid` (AND de cada par de triángulos, sin comparar ni `markDirty`) y suma la
+población de triángulos. Durante el lote nadie lee `automaton.grid`: el límite por
+población y las stats usan el grid triangular. El costo del cierre entra en la
+estimación fija por frame que descuenta el presupuesto del lote (`_specialRenderMs`), y
+en el overlay cuenta como step. `TriangleGridManager.countPopulation()` suma sin ramas.
+
+**Fix incluido:** mientras corría, la población de Triangle era la del grid rectangular
+aproximado (celda viva si lo están sus 2 triángulos), y al dibujar la de triángulos: la
+cifra saltaba al dar play y el límite por población usaba la aproximada. Ahora es siempre
+la de triángulos, y la densidad se calcula sobre los triángulos (`getActiveCellCount()`).
+
+**Verificado (Chrome headless):** `automaton.grid` igual al AND de cada par tras correr,
+con paso suelto y con destroboscopio. La población mostrada es igual a
+`countPopulation()`, el límite por población corta y no hay errores al salir del modo.
+
+| Triangle, 3062×795, 10x, A al 35% (2 rep. intercaladas, headless) | Antes        | Después          |
+|--------------------------------------------------------------------|--------------|------------------|
+| sync, regla 110                                                    | 3.9–4.2 ms/paso | **1.35 ms/lote** |
+| `updateStats`, regla 110                                           | 3.4–3.5 ms   | **0.05 ms**      |
+| gen/s, regla 110                                                   | 60           | **225–229**      |
+| frame, regla 50                                                    | 9.8–10.4 ms  | **8.3–8.4 ms**   |
+| gen/s, regla 50                                                    | 60           | 60               |
+
+| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes  | Después                  |
+|--------------------------------------------------------|--------|--------------------------|
+| gen/s, regla 110                                       | 61     | **260** (N/frame 5)      |
+| gen/s, regla 50                                        | 61     | **112** (N/frame 2)      |
+| fps                                                    | 61     | 61                       |
+
+En el overlay el frame queda en el tope del refresco (16.8 ms) con ambas reglas. En la
+regla 50 el paso lo domina `updateActivityAges` (3.6 ms headless, ~8% de cambios por paso,
+bajo el umbral del 20% que lo pausa): la 110 lo saltea porque cambia más del 20%.
+
 ---
 
 ## Evaluadas y descartadas
@@ -675,10 +719,10 @@ sobre el caso real, no sobre un estado sintético.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — sincronización con `automaton.grid` por paso.** Con el paso en WASM, la
-  sync es ~1 ms de los ~3 ms del paso con la regla 110 (recorrido completo al superar el
-  25% de cambios) y se repite en cada paso del lote, aunque las stats se leen una vez por
-  frame. Evaluar sincronizar una vez por lote (recorrido completo) o hacerlo en WASM.
+- **Triangle — efecto de actividad por paso.** Con la regla 50 (~8% de cambios por paso)
+  `updateActivityAges` cuesta 3.6 ms por paso, el doble que `_applyRule`, y limita el lote
+  a 1 paso por frame. Evaluar avanzar los cooldowns una vez por lote, o un umbral menor
+  que el 20% para pausar el efecto.
 - **Triangle — copia y subida del estado al render.** El path pixel copia y sube ~2 MB de
   estado por frame (columnas visibles a una textura `R8UI`). Con el grid ya en memoria
   WASM contigua por columna, evaluar subir directo desde esa memoria. Medir en el

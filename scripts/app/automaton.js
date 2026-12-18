@@ -533,7 +533,9 @@ class CellularAutomaton {
             // (límite por población) recuente sobre el estado actual.
             this.core.invalidatePopulation();
         } else {
-            this.updateStats(desc.population);
+            // Paso suelto: cierra su propio lote antes de las stats
+            const batchPopulation = this._engineManager.finishBatch();
+            this.updateStats(desc.population ?? batchPopulation);
         }
 
         const cc = desc.changedCells;
@@ -750,11 +752,17 @@ class CellularAutomaton {
                 if (budgeted && (tSteps - tBatch) * (steps + 1) / steps > stepBudget) break;
             }
             if (lastDesc) {
-                this.updateStats(lastDesc.population);
+                // Cierre del lote (Triangle: sync de grid[][] + población en una
+                // pasada). Es un costo fijo por frame como el render: entra en la
+                // estimación que descuenta el presupuesto, y en el overlay como paso.
+                const tLoop = tSteps;
+                const batchPopulation = this._engineManager.finishBatch();
+                tSteps = performance.now();
+                this.updateStats(lastDesc.population ?? batchPopulation);
                 this.render();
                 const tEnd = performance.now();
                 const alpha = AppConfig.WORKER.ADAPTIVE_ALPHA;
-                this._specialRenderMs = alpha * (tEnd - tSteps) + (1 - alpha) * this._specialRenderMs;
+                this._specialRenderMs = alpha * (tEnd - tLoop) + (1 - alpha) * this._specialRenderMs;
                 this._debugTiming(lastDesc.label, tBatch, tSteps, tEnd, steps);
             }
             return;
@@ -884,7 +892,8 @@ class CellularAutomaton {
         const population = populationOverride !== null
             ? populationOverride
             : (this._engineManager.getActivePopulation() ?? this.core.getPopulation());
-        const density = (population / (this.gridWidth * this.gridHeight) * 100).toFixed(1);
+        const cells = this._engineManager.getActiveCellCount() ?? this.gridWidth * this.gridHeight;
+        const density = (population / cells * 100).toFixed(1);
         eventBus.emit(Events.STATS_UPDATED, {generation: this.generation, population, density});
     }
 
