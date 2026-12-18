@@ -254,6 +254,11 @@ class RuleController {
         selector.blur();
     }
 
+    /** Vacía los campos B y S. */
+    clearRuleFields() {
+        for (const input of RuleController._ruleFields()) input.value = '';
+    }
+
     /** Escribe una regla en los campos B y S con su formato actual. */
     _fillRuleFields({birth, survival}) {
         const [birthInput, survivalInput] = RuleController._ruleFields();
@@ -262,41 +267,79 @@ class RuleController {
         survivalInput.value = formatNeighborCounts(survival, limit);
     }
 
+    /** Aplica la regla escrita en los campos B, S y C. */
     applyCustomRule() {
         const numStates = parseInt(document.getElementById('generationsStates')?.value) || 2;
-
         try {
-            const customRule = RuleController.readRuleFields();
-
-            if (numStates > 2) {
-                this._onActivateGenerations(customRule.birth, customRule.survival, numStates);
-                return;
-            }
-
-            if (this.automaton.specialMode === SpecialEngineManager.MODES.GENERATIONS) {
-                this._onDeactivateGenerations();
-            }
-
-            this.automaton.setRule(customRule.birth, customRule.survival);
-
-            if (rulesLoader.RULES?.custom) {
-                rulesLoader.RULES.custom.survival = customRule.survival;
-                rulesLoader.RULES.custom.birth = customRule.birth;
-                rulesLoader.RULES.custom.ruleString = this.automaton.formatRule(customRule.birth, customRule.survival);
-
-                const selector = document.getElementById('ruleSelector');
-                const selectedOption = selector.options[selector.selectedIndex];
-                selectedOption.textContent = `${t('config.rule.custom')} (${rulesLoader.RULES.custom.ruleString})`;
-
-                this._onUpdateRuleInfo(rulesLoader.RULES.custom);
-                eventBus.emit(Events.AUTOMATON_FILTER_CHANGED, {
-                    mode: SpecialEngineManager.MODES.STANDARD,
-                    rule: rulesLoader.RULES.custom.ruleString
-                });
-            }
+            const {birth, survival} = RuleController.readRuleFields();
+            return this._applyRule(birth, survival, numStates);
         } catch (error) {
             alert(`Error: ${RuleController.errorMessage(error)}`);
         }
+    }
+
+    /**
+     * Aplica una regla que no viene de los campos (p. ej. la de un RLE importado):
+     * la escribe en B, S y C y la activa como si se aplicara a mano. La vecindad
+     * ya tiene que estar ajustada (el formato de los campos depende de ella).
+     * @param {{birth: number[], survival: number[], states?: number}} rule
+     * @returns {Promise<void>} resuelve cuando el motor quedó activo (Generations carga async)
+     */
+    async applyRule({birth, survival, states = 2}) {
+        const statesSlider = document.getElementById('generationsStates');
+        const statesDisplay = document.getElementById('generationsStatesDisplay');
+        if (statesSlider) statesSlider.value = String(states);
+        if (statesDisplay) statesDisplay.textContent = String(states);
+        this._fillRuleFields({birth, survival});
+        await this._applyRule(birth, survival, states);
+    }
+
+    _applyRule(birth, survival, numStates) {
+        if (numStates > 2) {
+            // Como el slider de estados: "Personalizada" en el selector, sin changeRule
+            const selector = document.getElementById('ruleSelector');
+            if (selector) selector.value = 'custom';
+            return this._onActivateGenerations(birth, survival, numStates);
+        }
+
+        if (this.automaton.specialMode === SpecialEngineManager.MODES.GENERATIONS) {
+            this._onDeactivateGenerations();
+        }
+
+        this.automaton.setRule(birth, survival);
+
+        // El selector muestra la regla activa: el preset si coincide, si no "Personalizada"
+        const selector = document.getElementById('ruleSelector');
+        const presetKey = this._findPresetKey(birth, survival);
+        let rule = rulesLoader.RULES?.[presetKey];
+        if (!rule && rulesLoader.RULES?.custom) {
+            rule = rulesLoader.RULES.custom;
+            rule.survival = survival;
+            rule.birth = birth;
+            rule.ruleString = this.automaton.formatRule(birth, survival);
+            const option = [...(selector?.options ?? [])].find(o => o.value === 'custom');
+            if (option) option.textContent = `${t('config.rule.custom')} (${rule.ruleString})`;
+        }
+        if (!rule) return;
+        if (selector) selector.value = presetKey ?? 'custom';
+
+        this._onUpdateRuleInfo(rule);
+        eventBus.emit(Events.AUTOMATON_FILTER_CHANGED, {
+            mode: SpecialEngineManager.MODES.STANDARD,
+            rule: rule.ruleString
+        });
+    }
+
+    /**
+     * Preset con esos B y S, o null. Solo con Moore radio 1: los presets son reglas
+     * de esa vecindad y con otra su nombre ("Conway") no describiría lo que corre.
+     */
+    _findPresetKey(birth, survival) {
+        if (this.automaton.core?.neighborhood?.toHrot() !== null) return null;
+        const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+        return Object.keys(rulesLoader.RULES ?? {}).find(key => key !== 'custom'
+            && same(rulesLoader.RULES[key].birth, birth)
+            && same(rulesLoader.RULES[key].survival, survival)) ?? null;
     }
 }
 
@@ -355,6 +398,32 @@ class NeighborhoodController {
             this.automaton.setNeighborhoodType(type);
         }
         this.renderGrid(this.automaton.neighborhoodRadius);
+        this._onUpdateHeader();
+    }
+
+    /**
+     * Aplica una vecindad que no viene de los controles (p. ej. la de un RLE
+     * importado) y deja tipo, radio y grilla visual sincronizados con ella.
+     * @param {{type: string, radius: number, offsets?: {dx: number, dy: number}[]}} neighborhood
+     */
+    applyNeighborhood({type, radius, offsets}) {
+        if (type === NeighborhoodType.CUSTOM) {
+            // El radio de la grilla visual primero: las celdas custom van dentro de ella
+            this.automaton.setNeighborhoodRadius(radius);
+            this.automaton.core.setNeighborhood({offsets});
+            this._onUpdateNeighborhood();
+        } else {
+            this.automaton.setNeighborhoodType(type);
+            this.automaton.setNeighborhoodRadius(radius);
+        }
+
+        const typeSelect = document.getElementById('neighborhoodType');
+        if (typeSelect) typeSelect.value = type;
+        const radiusSlider = document.getElementById('neighborhoodRadius');
+        if (radiusSlider) radiusSlider.value = String(radius);
+        const display = document.getElementById('radiusValue');
+        if (display) display.textContent = String(radius);
+        this.renderGrid(radius);
         this._onUpdateHeader();
     }
 

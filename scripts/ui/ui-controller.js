@@ -116,6 +116,13 @@ class UIController {
                 // sliders W/H, displays y badge.
                 this._gridController?.onManualResize(newSize, newSize);
             },
+            onApplyRule: async (rule) => {
+                // Campos vacíos antes de cambiar la vecindad: syncRuleFields no tiene
+                // conteos que quitar (y avisar) de una regla que se va a reemplazar
+                this._ruleController.clearRuleFields();
+                this._neighborhoodController.applyNeighborhood(rule.neighborhood);
+                await this._ruleController.applyRule(rule);
+            },
             addEventListener: (target, event, handler, opts) =>
                 this._addEventListener(target, event, handler, opts)
         });

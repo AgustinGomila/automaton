@@ -353,6 +353,10 @@ class I18n {
                 'notif.automata.error': 'Error: Autómata no listo',
                 'notif.rule.enabled': 'Regla {rule} activada',
                 'notif.rule.error': 'Error en regla: {message}',
+                'notif.pattern.importedWithRule': 'Patrón importado con la regla {rule}',
+                'notif.pattern.ruleUnsupported': 'Patrón importado; la regla {rule} no está soportada y se mantiene la actual',
+                'notif.pattern.ruleNotApplied': 'Patrón importado; la regla {rule} no se aplica en este modo',
+                'rule.import.unsupported': 'Regla no soportada: {rule}',
                 'notif.rule.countsDropped': 'La vecindad tiene {max} vecinos: se quitaron de los campos B/S los conteos {values}',
 
                 // Footer
@@ -678,6 +682,10 @@ class I18n {
                 'notif.automata.error': 'Error: Automaton not ready',
                 'notif.rule.enabled': 'Rule {rule} enabled',
                 'notif.rule.error': 'Rule error: {message}',
+                'notif.pattern.importedWithRule': 'Pattern imported with rule {rule}',
+                'notif.pattern.ruleUnsupported': 'Pattern imported; rule {rule} is not supported, keeping the current one',
+                'notif.pattern.ruleNotApplied': 'Pattern imported; rule {rule} does not apply in this mode',
+                'rule.import.unsupported': 'Unsupported rule: {rule}',
                 'notif.rule.countsDropped': 'The neighborhood has {max} neighbors: removed counts {values} from the B/S fields',
 
                 // Footer

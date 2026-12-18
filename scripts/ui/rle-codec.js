@@ -117,6 +117,7 @@ class RLECodec {
      * @param {string} rleText - Contenido del archivo .rle
      * @returns {Object} {pattern, name, description, rule, width, height}
      *   pattern: number[][] — filas de 0/1
+     *   rule: string|null — tal como viene en la cabecera, null si no la trae
      * @throws {Error} Si el formato es inválido
      */
     decode(rleText) {
@@ -152,7 +153,8 @@ class RLECodec {
 
                 width = parseInt(xMatch[1]);
                 height = parseInt(yMatch[1]);
-                rule = ruleMatch ? ruleMatch[1] : 'B3/S23';
+                // Sin regla en la cabecera: null (quien importa decide; Golly usa la actual)
+                rule = ruleMatch ? ruleMatch[1] : null;
                 headerFound = true;
             } else if (headerFound) {
                 bodyLines.push(trimmed);
@@ -179,12 +181,19 @@ class RLECodec {
         let row = 0;
         let col = 0;
         let countStr = '';
+        let highState = false;   // hubo prefijo p–y: la letra siguiente es un estado > 24
 
         for (let i = 0; i < body.length; i++) {
             const ch = body[i];
 
             if (ch >= '0' && ch <= '9') {
                 countStr += ch;
+                continue;
+            }
+            // Prefijo de estados > 24 ("3pA"): la letra siguiente completa la celda y
+            // usa el contador
+            if (ch >= 'p' && ch <= 'y') {
+                highState = true;
                 continue;
             }
 
@@ -202,6 +211,15 @@ class RLECodec {
                     }
                     col++;
                 }
+            } else if (ch >= 'A' && ch <= 'X') {
+                // RLE multiestado (Generations): A = viva; B, C… (y los de prefijo) =
+                // muriendo, que el patrón binario no representa y quedan muertas
+                const alive = ch === 'A' && !highState;
+                for (let k = 0; k < count; k++) {
+                    if (alive && row < height && col < width) pattern[row][col] = 1;
+                    col++;
+                }
+                highState = false;
             } else if (ch === '$') {
                 // Fin de fila(s)
                 row += count;

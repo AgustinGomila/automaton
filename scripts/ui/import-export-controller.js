@@ -2,6 +2,9 @@ import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {t} from './i18n.js';
 import {RLECodec} from './rle-codec.js';
 import {MCLCodec} from './mcl-codec.js';
+import {parseGollyRule} from '../config/rules.js';
+import {NeighborhoodType} from '../core/neighborhood-calculator.js';
+import {AppConfig} from '../utils/config.js';
 
 /**
  * ImportExportController — Importación y exportación de patrones.
@@ -10,6 +13,7 @@ import {MCLCodec} from './mcl-codec.js';
  *   - Exportar el grid (o la selección) como RLE
  *   - Exportar circuitos WireWorld como MCL
  *   - Importar ficheros .rle, .json y .mcl desde el sistema de ficheros
+ *   - Aplicar la regla de un RLE importado (B/S, Generations, HROT de Golly)
  *   - Auto-resize del grid cuando el patrón importado no cabe
  *
  * Dependencias inyectadas en el constructor para evitar acoplamiento directo:
@@ -17,6 +21,7 @@ import {MCLCodec} from './mcl-codec.js';
  *   - getSelection       — () => selection | null  (desde CanvasController)
  *   - onShowNotification — (msg, type, duration) => void
  *   - onGridResized      — (newSize) => void  (sincroniza slider+display del grid)
+ *   - onApplyRule        — async (rule) => void  (vecindad + regla, con sus controles)
  */
 class ImportExportController {
 
@@ -26,13 +31,15 @@ class ImportExportController {
      * @param {Function} options.getSelection       — () => {startX,startY,endX,endY}|null
      * @param {Function} options.onShowNotification — (msg, type, duration) => void
      * @param {Function} options.onGridResized      — (newSize) => void
+     * @param {Function} options.onApplyRule        — async ({birth, survival, states, neighborhood}) => void
      * @param {Function} options.addEventListener   — helper compartido de registro+cleanup
      */
-    constructor({automaton, getSelection, onShowNotification, onGridResized, addEventListener}) {
+    constructor({automaton, getSelection, onShowNotification, onGridResized, onApplyRule, addEventListener}) {
         this.automaton = automaton;
         this._getSelection = getSelection;
         this._showNotification = onShowNotification;
         this._onGridResized = onGridResized;
+        this._onApplyRule = onApplyRule;
         this._addEventListener = addEventListener;
     }
 
@@ -152,7 +159,7 @@ class ImportExportController {
      * @param {string} text     — contenido del fichero
      * @param {string} filename — nombre original (para el fallback de nombre de patrón)
      */
-    _handleFileLoad(text, filename) {
+    async _handleFileLoad(text, filename) {
         try {
             // MCL tiene firma propia — detectar primero
             if (MCLCodec.isFormat(text)) {
@@ -162,6 +169,7 @@ class ImportExportController {
 
             const format = RLECodec.detectFormat(text);
             let patternData;
+            let notice = {key: 'notif.pattern.imported', type: 'info'};
 
             if (format === 'rle') {
                 const codec = new RLECodec();
@@ -171,6 +179,8 @@ class ImportExportController {
                     name: decoded.name || filename.replace(/\.rle$/i, ''),
                     description: decoded.description || '',
                 };
+                // La regla antes que el patrón: Generations toma el grid al activarse
+                if (decoded.rule) notice = await this._applyRleRule(decoded.rule);
             } else if (format === 'json') {
                 patternData = JSON.parse(text);
             } else {
@@ -180,15 +190,64 @@ class ImportExportController {
 
             const cx = Math.floor(this.automaton.gridWidth / 2);
             const cy = Math.floor(this.automaton.gridHeight / 2);
-            this.automaton.importPattern(patternData, cx, cy);
+            await this.automaton.importPattern(patternData, cx, cy);
             this.automaton.updateStats();
             this.automaton.render();
-            this._showNotification(t('notif.pattern.imported'), 'info', 2000);
+            this._showNotification(t(notice.key, notice.params), notice.type, notice.type === 'info' ? 2500 : 4000);
 
         } catch (err) {
             console.error('Error importando patrón:', err);
             this._showNotification(t('notif.pattern.importError'), 'warning', 3000);
         }
+    }
+
+    /**
+     * Aplica la regla de la cabecera de un RLE, como hace Golly al abrir un patrón:
+     * cambia vecindad, regla y estados. Si el simulador no la soporta, o el modo
+     * activo tiene su propia regla, mantiene la actual.
+     *
+     * @param   {string} ruleText — "rule =" de la cabecera
+     * @returns {Promise<{key: string, params?: Object, type: string}>} aviso para el usuario
+     */
+    async _applyRleRule(ruleText) {
+        const mode = this.automaton.specialMode;
+        // Modo estándar: specialMode null (o 'standard')
+        if (mode && mode !== SpecialEngineManager.MODES.STANDARD && mode !== SpecialEngineManager.MODES.GENERATIONS) {
+            return {key: 'notif.pattern.ruleNotApplied', params: {rule: ruleText}, type: 'warning'};
+        }
+
+        let rule;
+        try {
+            rule = parseGollyRule(ruleText);
+        } catch {
+            return {key: 'notif.pattern.ruleUnsupported', params: {rule: ruleText}, type: 'warning'};
+        }
+
+        const {type, radius, offsets} = rule.neighborhood;
+        const neighborCount = type === NeighborhoodType.CUSTOM ? offsets.length
+            : type === NeighborhoodType.NEUMANN ? 2 * radius * (radius + 1)
+                : (2 * radius + 1) ** 2 - 1;
+        const maxStates = Number(document.getElementById('generationsStates')?.max) || 16;
+        const supported = radius <= AppConfig.NEIGHBORHOOD.MAX_RADIUS
+            && neighborCount > 0
+            && rule.states <= maxStates
+            // Generations corre solo con Moore radio 1
+            && (rule.states === 2 || (type === NeighborhoodType.MOORE && radius === 1));
+        if (!supported) {
+            return {key: 'notif.pattern.ruleUnsupported', params: {rule: ruleText}, type: 'warning'};
+        }
+
+        // Conteos que la vecindad no alcanza (p. ej. B9 en Moore radio 1): no cambian nada
+        const reachable = values => values.filter(n => n <= neighborCount);
+        await this._onApplyRule({
+            ...rule,
+            birth: reachable(rule.birth),
+            survival: reachable(rule.survival)
+        });
+        // Con la regla importada: en Generations automaton.rule sigue siendo la estándar
+        const notation = this.automaton.formatRule(rule.birth, rule.survival)
+            + (rule.states > 2 ? `/C${rule.states}` : '');
+        return {key: 'notif.pattern.importedWithRule', params: {rule: notation}, type: 'info'};
     }
 
     /**

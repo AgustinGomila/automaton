@@ -150,6 +150,142 @@ function formatRuleString(birth, survival, hrot = null) {
 }
 
 /**
+ * Decodifica el "N@hex" de HROT: cuadrado (2R+1)² sin la célula central, fila por
+ * fila desde arriba y de izquierda a derecha, primer bit el más significativo
+ * (inverso de NeighborhoodCalculator.toHrot()).
+ * @param   {string} hex
+ * @param   {number} radius
+ * @returns {{dx: number, dy: number}[]|null} null si el largo no corresponde al radio
+ */
+function decodeHrotNeighborhood(hex, radius) {
+    if (!/^[0-9A-F]*$/i.test(hex) || hex.length !== radius * (radius + 1)) return null;
+    const offsets = [];
+    let bit = 0;
+    for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nibble = parseInt(hex[bit >> 2], 16);
+            if (nibble & (8 >> (bit & 3))) offsets.push({dx, dy});
+            bit++;
+        }
+    }
+    return offsets;
+}
+
+/**
+ * Parsea la regla de un archivo de Golly (cabecera "rule =" de un RLE):
+ *  - B/S: "B3/S23", "B3S23", "S23/B3", la forma vieja "23/3" (S/B) y el sufijo "V"
+ *    (Von Neumann radio 1).
+ *  - Generations: "B2/S/C3", "B2/S/3", "/2/3" (S/B/C).
+ *  - HROT: "R5,C0,S33-57,B34-45,NM", con NN (Von Neumann) o N@hex (custom).
+ *  - Larger than Life: "R5,C0,M1,S34..58,B34..45,NM". Con M1 la célula central
+ *    cuenta: la supervivencia se pasa a conteo sin ella (resta 1).
+ *  - "Life" (B3/S23).
+ * Solo sintaxis: los límites del simulador (radio, estados) los valida quien aplica.
+ * @param   {string} text
+ * @returns {{birth: number[], survival: number[], states: number,
+ *            neighborhood: {type: 'moore'|'neumann'|'custom', radius: number,
+ *                           offsets?: {dx: number, dy: number}[]}}}
+ * @throws  {RuleFormatError} 'rule.import.unsupported' si no es una de esas formas
+ */
+function parseGollyRule(text) {
+    const rule = (text ?? '').trim().replace(/\s+/g, '');
+    const unsupported = () => new RuleFormatError('rule.import.unsupported', {rule});
+    const upper = rule.toUpperCase();
+    const digits = str => [...new Set(str)].map(Number).sort((a, b) => a - b);
+
+    if (upper === 'LIFE') {
+        return {birth: [3], survival: [2, 3], states: 2, neighborhood: {type: 'moore', radius: 1}};
+    }
+
+    if (/^R\d+,/.test(upper)) {
+        const fields = {};
+        let key = null;
+        for (const token of upper.split(',')) {
+            const m = token.match(/^([A-Z])(.*)$/);
+            if (m) {
+                key = m[1];
+                if (key in fields) throw unsupported();
+                fields[key] = m[2] ? [m[2]] : [];
+            } else if (key === 'S' || key === 'B') {
+                fields[key].push(token);
+            } else {
+                throw unsupported();
+            }
+        }
+        const unknown = Object.keys(fields).filter(k => !'RCMSBN'.includes(k));
+        if (unknown.length || !fields.S || !fields.B) throw unsupported();
+        const single = k => fields[k]?.length === 1 ? fields[k][0] : undefined;
+
+        const radius = Number(single('R'));
+        const c = fields.C ? Number(single('C')) : 0;
+        const middle = fields.M ? Number(single('M')) : 0;
+        if (!Number.isInteger(radius) || radius < 1 || !Number.isInteger(c) || ![0, 1].includes(middle)) {
+            throw unsupported();
+        }
+        const counts = list => {
+            try {
+                return parseNeighborCounts(list.join(' '), Infinity);
+            } catch {
+                throw unsupported();
+            }
+        };
+        let survival = counts(fields.S);
+        const birth = counts(fields.B);
+        if (middle === 1) survival = survival.filter(n => n > 0).map(n => n - 1);
+
+        const code = fields.N ? single('N') : 'M';
+        let neighborhood;
+        if (code === 'M') {
+            neighborhood = {type: 'moore', radius};
+        } else if (code === 'N') {
+            neighborhood = {type: 'neumann', radius};
+        } else if (code?.startsWith('@')) {
+            const offsets = decodeHrotNeighborhood(code.slice(1), radius);
+            if (!offsets) throw unsupported();
+            neighborhood = {type: 'custom', radius, offsets};
+        } else {
+            throw unsupported();
+        }
+        return {birth, survival, states: Math.max(c, 2), neighborhood};
+    }
+
+    // B/S: partes separadas por "/", o "B3S23" sin barra
+    const parts = upper.includes('/') ? upper.split('/') : upper.match(/^(B\d*)(S\d*V?)$/)?.slice(1);
+    if (!parts || parts.length > 3) throw unsupported();
+    let neighborhood = {type: 'moore', radius: 1};
+    const last = parts.length - 1;
+    if (parts[last].endsWith('V')) {
+        neighborhood = {type: 'neumann', radius: 1};
+        parts[last] = parts[last].slice(0, -1);
+    }
+
+    let birth = null, survival = null, states = 2;
+    const bare = [];
+    for (const part of parts) {
+        const m = part.match(/^([BSCG]?)(\d*)$/);
+        if (!m) throw unsupported();
+        if (m[1] === 'B' && birth === null) birth = digits(m[2]);
+        else if (m[1] === 'S' && survival === null) survival = digits(m[2]);
+        else if ((m[1] === 'C' || m[1] === 'G') && m[2]) states = Number(m[2]);
+        else if (!m[1]) bare.push(m[2]);
+        else throw unsupported();
+    }
+    if (birth === null && survival === null) {
+        // Forma vieja sin letras: S/B o S/B/C
+        if (bare.length < 2) throw unsupported();
+        [survival, birth] = [digits(bare[0]), digits(bare[1])];
+        if (bare.length === 3) states = Number(bare[2]);
+    } else {
+        // "B2/S/3": un número suelto, después de B y S, es la cantidad de estados
+        if (bare.length > 1 || (bare.length === 1 && (birth === null || survival === null))) throw unsupported();
+        if (bare.length === 1) states = Number(bare[0]);
+    }
+    if (!Number.isInteger(states) || states < 2) throw unsupported();
+    return {birth: birth ?? [], survival: survival ?? [], states, neighborhood};
+}
+
+/**
  * Parsea los campos B y S de la regla personalizada (formato según el límite, ver
  * parseNeighborCounts).
  * @param   {string} birthStr
@@ -197,6 +333,7 @@ export {
     parseCustomRule,
     parseNeighborCounts,
     formatNeighborCounts,
+    parseGollyRule,
     formatRuleString,
     ruleCountLimit,
     usesDigitNotation,
