@@ -838,15 +838,61 @@ bloques). Worker contra HEAD: 7 920 lotes de 1–8 pasos (23 760 pasos) con `syn
 | 1600×850                                  | 17.4 → 17.2 | 17.1 → 3.76 | 16.9 → 1.66 | 16.4 → 1.09 |
 | 1600×850, Day & Night (no se asienta)     | 17.1 → 17.2 | 16.3 → 12.9 | 17.2 → 14.0 | 16.4 → 12.9 |
 
-| App headless, 10x, 2 rep. intercaladas      | Antes        | Después          |
-|---------------------------------------------|--------------|------------------|
+| App headless, 10x, 2 rep. intercaladas      | Antes        | Después           |
+|---------------------------------------------|--------------|-------------------|
 | Life asentada (gen 5000), 1600×850 (worker) | 97–98 gen/s  | **780–837 gen/s** |
-| Life asentada (gen 5000), 560×560           | 334 gen/s    | **960 gen/s**    |
-| step, 560×560                               | 2.81–2.94 ms | **0.16–0.18 ms** |
-| Sopa nueva, Life 1600×850 (todo activo)     | 57–65 gen/s  | 55–68 gen/s      |
-| Sopa nueva, Day & Night 1600×850            | 60–73 gen/s  | 65–85 gen/s      |
+| Life asentada (gen 5000), 560×560           | 334 gen/s    | **960 gen/s**     |
+| step, 560×560                               | 2.81–2.94 ms | **0.16–0.18 ms**  |
+| Sopa nueva, Life 1600×850 (todo activo)     | 57–65 gen/s  | 55–68 gen/s       |
+| Sopa nueva, Day & Night 1600×850            | 60–73 gen/s  | 65–85 gen/s       |
 
 La población mostrada coincide con el recuento del grid en todas las corridas.
+
+### 2026-12 (XII) — Worker: Moore radio 1 empaquetado en bits
+
+La otra técnica de [cell-auto.com/optimisation](https://cell-auto.com/optimisation/):
+32 celdas por palabra y sumadores hechos con operaciones de bits. Se aplica solo en el
+worker porque ahí el grid es interno: el render y la edición usan el grid de bytes del hilo
+principal, que recibe índices cambiados y valores. En el hilo principal habría que
+desempaquetar para el renderer en cada paso.
+
+**Cambio** (`automaton-worker.js`, `stepMoore1Packed`): con Moore radio 1 el worker guarda el
+grid como columnas de palabras `Int32Array` a lo largo de y (`init` y `sync` empaquetan).
+
+1. Por columna, la suma vertical arriba + centro + abajo en 2 bits: es un sumador completo,
+   con los desplazamientos de y entre palabras y el wrap vertical.
+2. Por palabra, la suma de las columnas x−1, x y x+1 da el total de la caja 3×3 (0..9, en
+   4 bits). `compilePackedRule` genera con `new Function` una expresión de bits para la regla:
+   nace con total = b, sobrevive con total = s + 1. Así cualquier regla B/S cuesta lo mismo.
+3. Los cambios salen de `next ^ cur` recorriendo solo los bits en 1. La lista y su orden son
+   los mismos que en el paso por celda.
+
+Reemplaza en el worker a los bloques estables (XI), que siguen en el hilo principal. El
+empaquetado gana también en Life asentada (0.51 contra 1.19 ms por paso): con pocos
+cambios, extraerlos de las palabras es casi gratis.
+
+**Paridad:** worker nuevo contra el de antes de XI, con 4 tamaños (incluidos altos no
+múltiplos de 32: 163, 97, 31), 6 reglas (con B0 y B1/S08), 4 modos de wrap, Moore r1 y r2, lotes
+de 1 a 8 pasos, `sync` con ediciones y cambio de wrap. Resultado: **28 160 lotes (84 480
+pasos), 0 diferencias** en celdas, valores, población, generación y orden de los cambios.
+Como control se rompió el wrap vertical empaquetado: dio 10 276 diferencias.
+
+| Node, paso Moore r1 (wrap)  | Worker por celda | Empaquetado |
+|-----------------------------|------------------|-------------|
+| Life, sopa 35%, 1600×850    | 13.6 ms          | **1.13 ms** |
+| Day & Night, sopa, 1600×850 | 13.8 ms          | **1.13 ms** |
+| Life, sopa, 2000×2000       | 23.0 ms          | **3.06 ms** |
+| Life asentada, 1600×850     | 1.19 ms (XI)     | **0.51 ms** |
+
+| App headless, 10x, 2 rep. intercaladas | Antes (XI)  | Después           |
+|----------------------------------------|-------------|-------------------|
+| Sopa nueva, Life 1600×850              | 48–64 gen/s | **777–791 gen/s** |
+| Sopa nueva, Day & Night 1600×850       | 81–82 gen/s | **960 gen/s**     |
+| Life asentada (gen 5000), 1600×850     | 788–853     | **937 gen/s**     |
+| 560×560 (hilo principal, sin cambios)  | 729–738     | 719–758           |
+
+En la app la ganancia es menor que en el paso: el resto del costo está en el hilo principal,
+que aplica los cambios y renderiza. Con el paso en ~1 ms, el worker hace ~25 pasos por frame.
 
 ---
 

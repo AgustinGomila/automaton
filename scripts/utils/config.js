@@ -181,7 +181,8 @@ export const AppConfig = Object.freeze({
      * cambiar: si un bloque y sus 8 vecinos quedaron iguales que dos generaciones
      * atrás (quietos u oscilando con período 2, como la "ceniza" de Life), la
      * próxima generación del bloque es la anterior, que ya está en el back buffer.
-     * Ver StableTiles (core/stable-tiles.js); el worker recibe estos valores en init.
+     * Ver StableTiles (core/stable-tiles.js). Solo en el hilo principal: el worker
+     * empaqueta el grid en bits (stepMoore1Packed), más rápido en ambos casos.
      */
     STABLE_TILES: Object.freeze({
         /**

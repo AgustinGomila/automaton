@@ -28,8 +28,8 @@
  * con el back buffer): sobre DENSE_FRACTION de bloques a calcular se pasa al denso y
  * se sondea cada PROBE_INTERVAL pasos.
  *
- * Sin imports: automaton-worker.js (script clásico) lleva una copia de este archivo y
- * de stepMooreTiled; mantenerlas sincronizadas.
+ * Solo el hilo principal: el worker (grids grandes) usa el paso empaquetado en bits
+ * (stepMoore1Packed), más rápido con actividad alta y baja.
  */
 class StableTiles {
     /**

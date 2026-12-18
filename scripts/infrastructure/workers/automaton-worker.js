@@ -2,7 +2,7 @@
  * automaton-worker.js — Worker stateful con doble buffer.
  *
  * Protocolo de mensajes:
- *   → { type: 'init',   data: { gridFlat, width, height, rule, wrapX, wrapY, neighborOffsets, stableTiles } }
+ *   → { type: 'init',   data: { gridFlat, width, height, rule, wrapX, wrapY, neighborOffsets } }
  *   → { type: 'step',   data: { count } }
  *   → { type: 'sync',   data: { gridFlat } }
  *   → { type: 'config', data: { wrapX?, wrapY? } }  — actualización en caliente sin reinit
@@ -12,6 +12,12 @@
  *
  * Grid: column-major. Índice plano: x * height + y.
  * Soporta grids rectangulares (width × height).
+ *
+ * Representación interna según la vecindad (hacia afuera, siempre índices planos):
+ *   - Moore radio 1: empaquetado en bits, 32 celdas por palabra a lo largo de y
+ *     (ver stepMoore1Packed). El grid es interno al worker: render y edición usan
+ *     el grid de bytes del hilo principal, que recibe solo los cambios.
+ *   - Resto: columnas Uint8Array con doble buffer (stepGeneric).
  */
 
 'use strict';
@@ -24,9 +30,24 @@ let wrapX = true;
 let wrapY = true;
 let generation = 0;
 
-/** Doble buffer — cada columna es una Uint8Array de longitud `height`. */
+/** Doble buffer del path genérico — cada columna es una Uint8Array de longitud `height`. */
 let frontGrid = null;
 let backGrid = null;
+
+/**
+ * Doble buffer empaquetado (Moore radio 1): palabra k de la columna x en
+ * [x·_wpc + k], bit (y & 31) = celda y = 32k + (y & 31). Los bits de la última
+ * palabra por encima de `height` quedan siempre en 0.
+ */
+let _cur = null;
+let _next = null;
+/** Suma vertical (arriba + centro + abajo) por palabra, 2 bits: _v0 bajo, _v1 alto. */
+let _v0 = null;
+let _v1 = null;
+let _wpc = 0;          // palabras por columna
+let _lastMask = -1;    // bits válidos de la última palabra de cada columna
+/** Regla compilada a operaciones de bits (compilePackedRule). */
+let _packedRule = null;
 
 // Indexadas por nº de vecinos: 441 cubre la caja Moore de radio 10 (igual que
 // RuleEngine.LUT_SIZE); con 9 entradas los conteos ≥9 leían undefined.
@@ -36,9 +57,7 @@ const survivalTable = new Uint8Array(441);
 let _changedBuf = new Uint32Array(0);
 let neighborOffsets = null;
 
-/** Bloques estables del paso Moore r1 (StableTiles, configurado en init). */
-let tiles = null;
-/** Población del frontGrid, incremental: recuento completo solo en init/sync. */
+/** Población del grid, incremental: recuento completo solo en init/sync. */
 let population = 0;
 /** Nacimientos del último _runStep (población = += nacimientos − muertes). */
 let _births = 0;
@@ -78,24 +97,30 @@ function init(data) {
     boxRadius = boxRadiusOf(neighborOffsets);
     _counts = null;
 
-    // Construir grid column-major desde flatGrid (índice plano x*height+y)
-    const flat = new Uint8Array(data.gridFlat);
-    frontGrid = [];
-    backGrid = [];
-    for (let x = 0; x < width; x++) {
-        frontGrid.push(new Uint8Array(height));
-        backGrid.push(new Uint8Array(height));
-        const base = x * height;
-        for (let y = 0; y < height; y++) {
-            frontGrid[x][y] = flat[base + y];
+    if (isMoore1) {
+        _wpc = Math.ceil(height / 32);
+        _lastMask = height % 32 === 0 ? -1 : (1 << (height % 32)) - 1;
+        _cur = new Int32Array(width * _wpc);
+        _next = new Int32Array(width * _wpc);
+        _v0 = new Int32Array(width * _wpc);
+        _v1 = new Int32Array(width * _wpc);
+        _packedRule = compilePackedRule(data.rule.birth, data.rule.survival);
+        frontGrid = backGrid = null;
+    } else {
+        frontGrid = [];
+        backGrid = [];
+        for (let x = 0; x < width; x++) {
+            frontGrid.push(new Uint8Array(height));
+            backGrid.push(new Uint8Array(height));
         }
+        _cur = _next = _v0 = _v1 = null;
     }
+    _loadFlat(new Uint8Array(data.gridFlat));
 
     _changedBuf = new Uint32Array(width * height);
     _dirtyMark = new Uint8Array(width * height);
     _dirtyList = new Uint32Array(width * height);
     population = _countPopulation();
-    tiles = new StableTiles(data.stableTiles);
 
     self.postMessage({type: 'ready'});
 }
@@ -103,18 +128,24 @@ function init(data) {
 // ─── Sincronización tras edición manual ───────────────────────────────────────
 
 function sync(data) {
-    if (!frontGrid) return;
-    const flat = new Uint8Array(data.gridFlat);
-    for (let x = 0; x < width; x++) {
-        const base = x * height;
-        const col = frontGrid[x];
-        for (let y = 0; y < height; y++) {
-            col[y] = flat[base + y];
+    if (!frontGrid && !_cur) return;
+    _loadFlat(new Uint8Array(data.gridFlat));
+    population = _countPopulation();   // grid editado en el hilo principal
+}
+
+/** Carga el grid desde el formato plano (índice x·height + y) a la representación interna. */
+function _loadFlat(flat) {
+    if (isMoore1) {
+        _cur.fill(0);
+        for (let x = 0; x < width; x++) {
+            const base = x * height, wb = x * _wpc;
+            for (let y = 0; y < height; y++) {
+                if (flat[base + y]) _cur[wb + (y >> 5)] |= 1 << (y & 31);
+            }
         }
+        return;
     }
-    // Grid editado en el hilo principal: población y bloques estables desde cero
-    population = _countPopulation();
-    tiles.invalidate();
+    for (let x = 0; x < width; x++) frontGrid[x].set(flat.subarray(x * height, (x + 1) * height));
 }
 
 // ─── Paso de simulación ───────────────────────────────────────────────────────
@@ -131,7 +162,7 @@ function sync(data) {
  * incluso con grids grandes donde el worker es obligatorio.
  */
 function step(count) {
-    if (!frontGrid) return;
+    if (!frontGrid && !_cur) return;   // sin init
     count = (count > 1) ? count : 1;
 
     if (count === 1) {
@@ -197,6 +228,14 @@ function _emitResult(list, count) {
  */
 function _buildChangedValues(list, count) {
     const values = new Uint8Array(count);
+    if (isMoore1) {
+        for (let i = 0; i < count; i++) {
+            const idx = list[i];
+            const x = (idx / height) | 0, y = idx - x * height;
+            values[i] = (_cur[x * _wpc + (y >> 5)] >>> (y & 31)) & 1;
+        }
+        return values;
+    }
     for (let i = 0; i < count; i++) {
         const idx = list[i];
         values[i] = frontGrid[(idx / height) | 0][idx % height];
@@ -212,33 +251,30 @@ function _buildChangedValues(list, count) {
 function _runStep() {
     _births = 0;
     let changed;
-    if (!isMoore1) {
-        tiles.invalidate();   // sin bloques estables fuera del fastpath
-        changed = stepGeneric();
-    } else if (tiles.begin(frontGrid, backGrid, width, height, wrapX, wrapY)) {
-        const r = stepMooreTiled(tiles, frontGrid, backGrid, wrapX, wrapY, width, height,
-            birthTable, survivalTable, _changedBuf);
-        tiles.end(frontGrid, backGrid, true);
-        changed = r.changedCount;
-        _births = r.births;
+    if (isMoore1) {
+        changed = stepMoore1Packed();
+        const tmp = _cur;
+        _cur = _next;
+        _next = tmp;
     } else {
-        changed = wrapX && wrapY ? stepMoore1WrapBoth()
-            : !wrapX && !wrapY ? stepMoore1WrapNone()
-                : stepMoore1WrapPartial();
-        tiles.end(frontGrid, backGrid, false);
+        changed = stepGeneric();
+        const tmp = frontGrid;
+        frontGrid = backGrid;
+        backGrid = tmp;
     }
     population += 2 * _births - changed;   // + nacimientos − muertes
-
-    const tmp = frontGrid;
-    frontGrid = backGrid;
-    backGrid = tmp;
 
     generation++;
     return changed;
 }
 
-/** Cuenta la población total del frontGrid (init y sync; el paso la lleva incremental). */
+/** Cuenta la población total (init y sync; el paso la lleva incremental). */
 function _countPopulation() {
+    if (isMoore1) {
+        let pop = 0;
+        for (let i = 0; i < _cur.length; i++) pop += popcount32(_cur[i]);
+        return pop;
+    }
     let pop = 0;
     for (let x = 0; x < width; x++) {
         const col = frontGrid[x];
@@ -250,344 +286,98 @@ function _countPopulation() {
 }
 
 
-// ─── Bloques estables ─────────────────────────────────────────────────────────
-// Copia de scripts/core/stable-tiles.js (este worker es un script clásico y no
-// puede importarla): mantenerla sincronizada.
+// ─── Moore radio 1 empaquetado en bits ────────────────────────────────────────
 
-class StableTiles {
-    /**
-     * @param {{shift: number, denseFraction: number, probeInterval: number}} config
-     */
-    constructor({shift, denseFraction, probeInterval}) {
-        this.shift = shift;
-        this.denseFraction = denseFraction;
-        this.probeInterval = probeInterval;
-        this.width = 0;
-        this.height = 0;
-        this.wrapX = false;
-        this.wrapY = false;
-        this.tilesX = 0;
-        this.tilesY = 0;
-        this.mode = null;   // Uint8Array, índice tx·tilesY + ty
-        this.p1 = null;     // cambió en el último paso
-        this.p2 = null;     // distinto de dos generaciones atrás
-        this._tmp = null;
-        this.runs = null;   // tramos [y0, y1, modo] de una columna de bloques
-        this._lastIn = null;
-        this._lastOut = null;
-        this._history = false;      // out guarda la generación anterior a current
-        this._flagsValid = false;   // p1/p2 son del último paso
-        this._denseLeft = 0;        // pasos densos antes del próximo sondeo
-        /** Fracción de bloques calculados en el último paso por bloques (diagnóstico). */
-        this.computeFraction = 1;
+/**
+ * Compila una regla B/S a una función de bits sobre el total de la vecindad 3×3
+ * con la célula incluida (0..9, en 4 bits s3 s2 s1 s0) y el estado actual c:
+ * nace con total = b, sobrevive con total = s + 1. Una expresión por regla, sin
+ * bucles ni ramas: 32 celdas por evaluación.
+ * @param {number[]} birth
+ * @param {number[]} survival
+ * @returns {function(number, number, number, number, number): number}
+ */
+function compilePackedRule(birth, survival) {
+    const terms = [];
+    for (let t = 0; t <= 9; t++) {
+        const b = birth.includes(t), s = t >= 1 && survival.includes(t - 1);
+        if (!b && !s) continue;
+        const eq = [t & 1 ? 's0' : '~s0', t & 2 ? 's1' : '~s1', t & 4 ? 's2' : '~s2', t & 8 ? 's3' : '~s3'].join(' & ');
+        terms.push(b && s ? `(${eq})` : b ? `(${eq} & ~c)` : `(${eq} & c)`);
     }
+    return new Function('s0', 's1', 's2', 's3', 'c', `return ${terms.length ? terms.join(' | ') : '0'};`);
+}
 
-    /** El grid cambió fuera del paso: el historial de los buffers ya no vale. */
-    invalidate() {
-        this._history = false;
-        this._flagsValid = false;
-        this._denseLeft = 0;
-    }
-
-    /**
-     * Decide cómo es el próximo paso y, si es por bloques, deja listo `mode`.
-     * @param {Uint8Array[]} current — grid de entrada
-     * @param {Uint8Array[]} out     — back buffer (guarda la generación anterior)
-     * @returns {boolean} true: paso por bloques (stepMooreTiled); false: paso denso
-     */
-    begin(current, out, width, height, wrapX, wrapY) {
-        if (width !== this.width || height !== this.height) this._resize(width, height);
-        if (wrapX !== this.wrapX || wrapY !== this.wrapY) {
-            // Cambió la función de transición en los bordes (como un cambio de regla):
-            // la generación del back buffer ya no es la que daría la regla actual
-            this.wrapX = wrapX;
-            this.wrapY = wrapY;
-            this.invalidate();
-        }
-        // Los buffers tienen que ser los del paso anterior, intercambiados
-        if (current !== this._lastOut || out !== this._lastIn) this.invalidate();
-
-        if (!this._flagsValid) {
-            if (this._history && this._denseLeft <= 0) {
-                this.mode.fill(2);   // sondeo: todo se calcula y genera flags
-                this.computeFraction = 1;
-                return true;
-            }
-            this._denseLeft--;
-            return false;
-        }
-
-        if (this._plan() >= this.denseFraction) {
-            this._denseLeft = this.probeInterval - 1;
-            this._flagsValid = false;
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Cierra el paso (después de calcularlo, antes del swap).
-     * @param {boolean} tiled — el paso fue por bloques (generó flags)
-     */
-    end(current, out, tiled) {
-        this._lastIn = current;
-        this._lastOut = out;
-        this._history = true;
-        this._flagsValid = tiled;
-    }
-
-    _resize(width, height) {
-        this.width = width;
-        this.height = height;
-        this.tilesX = Math.ceil(width / (1 << this.shift));
-        this.tilesY = Math.ceil(height / (1 << this.shift));
-        const n = this.tilesX * this.tilesY;
-        this.mode = new Uint8Array(n);
-        this.p1 = new Uint8Array(n);
-        this.p2 = new Uint8Array(n);
-        this._tmp = new Uint8Array(n);
-        this.runs = new Int32Array(this.tilesY * 3);
-        this.invalidate();
-    }
-
-    /**
-     * mode = calcular si algún bloque de la vecindad 3×3 tiene p2 (dilatación
-     * separable: vertical a _tmp, después horizontal); si no, comparar si tiene p1.
-     * @returns {number} fracción de bloques a calcular
-     */
-    _plan() {
-        const {tilesX: tw, tilesY: th, p1, p2, mode, wrapX, wrapY} = this;
-        const tmp = this._tmp;
-        for (let tx = 0; tx < tw; tx++) {
-            const b = tx * th;
-            for (let ty = 0; ty < th; ty++) {
-                let v = p2[b + ty];
-                if (ty > 0) v |= p2[b + ty - 1]; else if (wrapY) v |= p2[b + th - 1];
-                if (ty < th - 1) v |= p2[b + ty + 1]; else if (wrapY) v |= p2[b];
-                tmp[b + ty] = v;
-            }
-        }
-        let compute = 0;
-        for (let tx = 0; tx < tw; tx++) {
-            const b = tx * th;
-            const bm = tx > 0 ? b - th : (wrapX ? (tw - 1) * th : -1);
-            const bp = tx < tw - 1 ? b + th : (wrapX ? 0 : -1);
-            for (let ty = 0; ty < th; ty++) {
-                let v = tmp[b + ty];
-                if (bm >= 0) v |= tmp[bm + ty];
-                if (bp >= 0) v |= tmp[bp + ty];
-                mode[b + ty] = v ? 2 : p1[b + ty];
-                compute += v;
-            }
-        }
-        this.computeFraction = compute / (tw * th);
-        return this.computeFraction;
-    }
+/** Cantidad de bits en 1 de un entero de 32 bits. */
+function popcount32(v) {
+    v = v - ((v >>> 1) & 0x55555555);
+    v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+    return (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
 }
 
 /**
- * Paso Moore radio 1 por bloques (modos de StableTiles). Misma regla, mismo orden de
- * celdas cambiadas (columna a columna, y creciente) y mismos totales que el paso denso.
- * Escribe p1/p2 de los bloques que recorre.
- *
- * @param {StableTiles}  tiles
- * @param {Uint8Array[]} grid  — entrada, column-major
- * @param {Uint8Array[]} out   — back buffer: generación anterior, se sobrescribe
- * @param {Uint8Array}   bLUT  — nacimiento por conteo
- * @param {Uint8Array}   sLUT  — supervivencia por conteo
- * @param {Uint32Array}  buf   — índices x·height + y de las celdas cambiadas
- * @returns {{changedCount: number, births: number, deaths: number}}
+ * Paso Moore radio 1 sobre el grid empaquetado, 32 celdas por operación (~12× el
+ * paso por celda en una sopa de 1600×850):
+ *   1. Por columna, suma vertical de 3 bits (y−1, y, y+1) en 2 bits (_v0, _v1),
+ *      con los desplazamientos de y entre palabras y el wrap vertical.
+ *   2. Por palabra, suma de las columnas x−1, x, x+1 → total 0..9 (4 bits) y la
+ *      regla compilada. Los cambios salen de next ^ cur recorriendo solo sus bits
+ *      en 1: misma lista y mismo orden que el paso por celda (x, luego y).
+ * Escribe _next, _changedBuf y _births.
+ * @returns {number} celdas cambiadas
  */
-function stepMooreTiled(tiles, grid, out, wrapX, wrapY, width, height, bLUT, sLUT, buf) {
-    const {shift, tilesX, tilesY: th, mode, p1, p2, runs} = tiles;
-    const side = 1 << shift;
-    p1.fill(0);
-    p2.fill(0);
-    let changedCount = 0, births = 0, deaths = 0;
+function stepMoore1Packed() {
+    const cur = _cur, nxt = _next, v0 = _v0, v1 = _v1, wpc = _wpc, rule = _packedRule;
+    const last = wpc - 1, topBit = (height - 1) & 31;
 
-    for (let tx = 0; tx < tilesX; tx++) {
-        // Tramos de bloques consecutivos con el mismo modo (los "saltear" no entran)
-        const tb = tx * th;
-        let nr = 0;
-        for (let ty = 0; ty < th;) {
-            const m = mode[tb + ty];
-            const start = ty;
-            while (ty < th && mode[tb + ty] === m) ty++;
-            if (m) {
-                runs[nr++] = start << shift;
-                runs[nr++] = Math.min(height, ty << shift);
-                runs[nr++] = m;
-            }
+    for (let x = 0; x < width; x++) {
+        const b = x * wpc;
+        const wrapUp = wrapY ? (cur[b + last] >>> topBit) & 1 : 0;   // y = h−1 sobre y = 0
+        const wrapDown = wrapY ? cur[b] & 1 : 0;                      // y = 0 bajo y = h−1
+        for (let k = 0; k < wpc; k++) {
+            const m = cur[b + k];
+            const up = (m << 1) | (k > 0 ? cur[b + k - 1] >>> 31 : wrapUp);
+            const down = k < last ? (m >>> 1) | (cur[b + k + 1] << 31) : (m >>> 1) | (wrapDown << topBit);
+            const x1 = up ^ m;
+            v0[b + k] = x1 ^ down;
+            v1[b + k] = (up & m) | (down & x1);
         }
-        if (nr === 0) continue;
+    }
 
-        const x1 = Math.min(width, (tx + 1) << shift);
-        for (let x = tx << shift; x < x1; x++) {
-            const xm = wrapX ? (x === 0 ? width - 1 : x - 1) : x - 1;
-            const xp = wrapX ? (x === width - 1 ? 0 : x + 1) : x + 1;
-            const colM = (xm >= 0) ? grid[xm] : null;
-            const col = grid[x];
-            const colP = (xp < width) ? grid[xp] : null;
-            const o = out[x];
-            const base = x * height;
-
-            for (let k = 0; k < nr; k += 3) {
-                const y0 = runs[k], y1 = runs[k + 1];
-                if (runs[k + 2] === 1) {
-                    // Oscila: la próxima generación es la anterior, ya en `out`
-                    for (let y = y0; y < y1; y++) {
-                        const current = col[y];
-                        if (o[y] !== current) {
-                            buf[changedCount++] = base + y;
-                            p1[tb + (y >> shift)] = 1;
-                            if (current === 0) births++; else deaths++;
-                        }
-                    }
-                    continue;
-                }
-                for (let y = y0; y < y1; y++) {
-                    const ym = wrapY ? (y === 0 ? height - 1 : y - 1) : y - 1;
-                    const yp = wrapY ? (y === height - 1 ? 0 : y + 1) : y + 1;
-                    const ymOk = ym >= 0, ypOk = yp < height;
-
-                    let n = 0;
-                    if (colM) {
-                        if (ymOk) n += colM[ym];
-                        n += colM[y];
-                        if (ypOk) n += colM[yp];
-                    }
-                    if (ymOk) n += col[ym];
-                    if (ypOk) n += col[yp];
-                    if (colP) {
-                        if (ymOk) n += colP[ym];
-                        n += colP[y];
-                        if (ypOk) n += colP[yp];
-                    }
-
-                    const current = col[y];
-                    const next = current ? sLUT[n] : bLUT[n];
-                    if (next !== o[y]) {
-                        o[y] = next;
-                        p2[tb + (y >> shift)] = 1;
-                    }
-                    if (next !== current) {
-                        buf[changedCount++] = base + y;
-                        p1[tb + (y >> shift)] = 1;
-                        if (current === 0) births++; else deaths++;
-                    }
+    let n = 0, births = 0;
+    for (let x = 0; x < width; x++) {
+        const xm = x > 0 ? x - 1 : (wrapX ? width - 1 : -1);
+        const xp = x < width - 1 ? x + 1 : (wrapX ? 0 : -1);
+        const b = x * wpc, bm = xm * wpc, bp = xp * wpc;
+        const base = x * height;
+        for (let k = 0; k < wpc; k++) {
+            const a0 = xm >= 0 ? v0[bm + k] : 0, a1 = xm >= 0 ? v1[bm + k] : 0;
+            const b0 = v0[b + k], b1 = v1[b + k];
+            const c0 = xp >= 0 ? v0[bp + k] : 0, c1 = xp >= 0 ? v1[bp + k] : 0;
+            // Suma de tres números de 2 bits → s3 s2 s1 s0
+            const t0 = a0 ^ b0;
+            const s0 = t0 ^ c0, k0 = (a0 & b0) | (c0 & t0);
+            const t1 = a1 ^ b1;
+            const u = t1 ^ c1, k1 = (a1 & b1) | (c1 & t1);
+            const s1 = u ^ k0, cc = u & k0;
+            const c = cur[b + k];
+            let next = rule(s0, s1, k1 ^ cc, k1 & cc, c);
+            if (k === last) next &= _lastMask;
+            nxt[b + k] = next;
+            let diff = next ^ c;
+            if (diff !== 0) {
+                births += popcount32(diff & next);
+                const yb = base + (k << 5);
+                while (diff !== 0) {
+                    const low = diff & -diff;
+                    _changedBuf[n++] = yb + 31 - Math.clz32(low);
+                    diff ^= low;
                 }
             }
         }
     }
-    return {changedCount, births, deaths};
-}
-
-// ─── Fastpath Moore radio-1, wrap en ambos ejes ───────────────────────────────
-
-function stepMoore1WrapBoth() {
-    let changedCount = 0;
-
-    for (let x = 0; x < width; x++) {
-        const xm = x === 0 ? width - 1 : x - 1;
-        const xp = x === width - 1 ? 0 : x + 1;
-        const colM = frontGrid[xm];
-        const col = frontGrid[x];
-        const colP = frontGrid[xp];
-        const out = backGrid[x];
-
-        for (let y = 0; y < height; y++) {
-            const ym = y === 0 ? height - 1 : y - 1;
-            const yp = y === height - 1 ? 0 : y + 1;
-
-            const n = colM[ym] + colM[y] + colM[yp]
-                + col[ym] + col[yp]
-                + colP[ym] + colP[y] + colP[yp];
-
-            const cur = col[y];
-            const next = cur ? survivalTable[n] : birthTable[n];
-            out[y] = next;
-            if (next !== cur) {
-                _changedBuf[changedCount++] = x * height + y;
-                _births += next;
-            }
-        }
-    }
-    return changedCount;
-}
-
-// ─── Fastpath Moore radio-1, sin wrap ────────────────────────────────────────
-
-function stepMoore1WrapNone() {
-    let changedCount = 0;
-
-    for (let x = 0; x < width; x++) {
-        const out = backGrid[x];
-        for (let y = 0; y < height; y++) {
-            let n = 0;
-            for (let dx = -1; dx <= 1; dx++) {
-                const nx = x + dx;
-                if (nx < 0 || nx >= width) continue;
-                const ncol = frontGrid[nx];
-                for (let dy = -1; dy <= 1; dy++) {
-                    if (dx === 0 && dy === 0) continue;
-                    const ny = y + dy;
-                    if (ny >= 0 && ny < height) n += ncol[ny];
-                }
-            }
-            const cur = frontGrid[x][y];
-            const next = cur ? survivalTable[n] : birthTable[n];
-            out[y] = next;
-            if (next !== cur) {
-                _changedBuf[changedCount++] = x * height + y;
-                _births += next;
-            }
-        }
-    }
-    return changedCount;
-}
-
-// ─── Fastpath Moore radio-1, wrap parcial (H o V) ────────────────────────────
-
-function stepMoore1WrapPartial() {
-    let changedCount = 0;
-
-    for (let x = 0; x < width; x++) {
-        const xm = wrapX ? (x === 0 ? width - 1 : x - 1) : x - 1;
-        const xp = wrapX ? (x === width - 1 ? 0 : x + 1) : x + 1;
-        const colM = (xm >= 0) ? frontGrid[xm] : null;
-        const col = frontGrid[x];
-        const colP = (xp < width) ? frontGrid[xp] : null;
-        const out = backGrid[x];
-
-        for (let y = 0; y < height; y++) {
-            const ym = wrapY ? (y === 0 ? height - 1 : y - 1) : y - 1;
-            const yp = wrapY ? (y === height - 1 ? 0 : y + 1) : y + 1;
-            const ymOk = ym >= 0, ypOk = yp < height;
-
-            let n = 0;
-            if (colM) {
-                if (ymOk) n += colM[ym];
-                n += colM[y];
-                if (ypOk) n += colM[yp];
-            }
-            if (ymOk) n += col[ym];
-            if (ypOk) n += col[yp];
-            if (colP) {
-                if (ymOk) n += colP[ym];
-                n += colP[y];
-                if (ypOk) n += colP[yp];
-            }
-
-            const cur = col[y];
-            const next = cur ? survivalTable[n] : birthTable[n];
-            out[y] = next;
-            if (next !== cur) {
-                _changedBuf[changedCount++] = x * height + y;
-                _births += next;
-            }
-        }
-    }
-    return changedCount;
+    _births = births;
+    return n;
 }
 
 // ─── Genérico para vecindades no-Moore-1 ─────────────────────────────────────
@@ -779,7 +569,6 @@ function configure(data) {
     } else if (data.wrapEdges !== undefined) {
         wrapX = wrapY = data.wrapEdges;
     }
-    tiles?.invalidate();   // otro wrap, otra regla en los bordes
 }
 
 // ─── Dispatcher de mensajes ───────────────────────────────────────────────────

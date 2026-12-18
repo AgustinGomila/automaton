@@ -190,12 +190,6 @@ class GridWorkerManager {
                 wrapX: core.neighborhood.wrapX,
                 wrapY: core.neighborhood.wrapY,
                 neighborOffsets: core.neighborhood._offsets,
-                // El worker no importa AppConfig: StableTiles recibe sus parámetros acá
-                stableTiles: {
-                    shift: AppConfig.STABLE_TILES.SHIFT,
-                    denseFraction: AppConfig.STABLE_TILES.DENSE_FRACTION,
-                    probeInterval: AppConfig.STABLE_TILES.PROBE_INTERVAL
-                },
                 generation: 0
             }
         }, [gridFlat.buffer]);

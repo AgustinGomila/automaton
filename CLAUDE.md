@@ -44,9 +44,11 @@ bit 31 puede marcar que la celda nació: leer x como `(p >>> 16) & 0x7FFF`). Los
 
 - *Modo estándar* (reglas B/S): `core/cellular-automaton.js` + `core/engines/rule-engine.js` en el hilo principal,
   o `automaton-worker.js` cuando `max(w, h) ≥ AppConfig.WORKER.THRESHOLD`. A máxima velocidad el worker va
-  pipelineado con N pasos/frame adaptativo. El paso Moore r1 saltea bloques estables (`core/stable-tiles.js`):
-  toda escritura al grid fuera del paso debe pasar por `setCell`, `clear` o `invalidatePopulation()` del core
-  (`updateStats()` la llama), o el salteo usa un historial roto.
+  pipelineado con N pasos/frame adaptativo. En el hilo principal el paso Moore r1 saltea bloques estables
+  (`core/stable-tiles.js`): toda escritura al grid fuera del paso debe pasar por `setCell`, `clear` o
+  `invalidatePopulation()` del core (`updateStats()` la llama), o el salteo usa un historial roto. En el worker,
+  Moore r1 guarda el grid empaquetado en bits (32 celdas por palabra) y la regla se compila a operaciones de bits;
+  hacia afuera solo salen índices cambiados y valores.
 - *Modos especiales*: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor
   (`generation`, `population`, `changedCells`, `continued`…). Corren en el hilo principal en lotes con tope de tiempo
   (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Ninguno tiene worker propio (los de Hex y Triangle se
@@ -76,8 +78,7 @@ con el porqué de cada valor.
 ## Convenciones
 
 - **Worker:** `automaton-worker.js` es un script clásico (sin `import`); copia a mano funciones del core (p. ej. el
-  conteo de vecinos de `neighborhood-calculator.js` y `StableTiles`/`stepMooreTiled` de `stable-tiles.js`),
-  mantenerlas sincronizadas. Su ruta en `GridWorkerManager` es
+  conteo de vecinos de `neighborhood-calculator.js`), mantenerlas sincronizadas. Su ruta en `GridWorkerManager` es
   relativa al documento HTML, no al módulo.
 - **i18n:** todo texto de UI se agrega en ambos diccionarios de `ui/i18n.js` (es y en); en `index.html` se referencia
   con `data-i18n`.

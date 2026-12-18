@@ -71,10 +71,13 @@ completa del grid e internacionalización ES/EN.
 - **Hexagonal por píxeles**: con hexágonos chicos, mapa píxel→celda precalculado y 1× putImageData en lugar de un
   path vectorial por celda
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
-- **Bloques estables** (`stable-tiles.js`): el paso Moore radio 1 del modo estándar divide el grid en bloques de 8×8
-  y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u oscilando con período 2):
-  su próxima generación ya está en el back buffer. Life asentada en 1600×850 pasa de 97 a ~800 gen/s; con mucha
-  actividad vuelve al paso de todo el grid
+- **Bloques estables** (`stable-tiles.js`): en el hilo principal, el paso Moore radio 1 del modo estándar divide el
+  grid en bloques de 8×8 y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u
+  oscilando con período 2): su próxima generación ya está en el back buffer. Life asentada en 560×560 pasa de 334 a
+  960 gen/s; con mucha actividad vuelve al paso de todo el grid
+- **Worker empaquetado en bits**: con Moore radio 1 el worker guarda 32 celdas por palabra y calcula 32 a la vez con
+  sumadores de bits; la regla B/S se compila a una expresión de bits. En 1600×850 pasa de ~60 a ~780 gen/s con una
+  sopa nueva
 - **Worker pipelineado**: en modo estándar, los grids con lado ≥ 600 celdas calculan en un Web Worker; a máxima
   velocidad encadena lotes y ajusta los pasos por frame (N adaptativo) para sostener ~60 fps
 - **Modos especiales por lotes**: avanzan N pasos por frame en el hilo principal con un único render y stats una vez
