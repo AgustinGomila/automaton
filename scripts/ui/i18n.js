@@ -123,8 +123,8 @@ class I18n {
                 'config.rule': 'Regla:',
                 'config.rule.custom': 'Personalizada',
                 'config.rule.custom.apply': 'Aplicar Regla',
-                'config.rule.hint.digits': 'Un dígito por cantidad de vecinos (ej. 23).',
-                'config.rule.hint.list': 'Hasta {max} vecinos: números y rangos separados por espacios (ej. 34-45 50).',
+                'config.rule.hint.digits': 'Un dígito por cantidad de vecinos (ej. 23), o pegá una regla completa (B3/S23).',
+                'config.rule.hint.list': 'Hasta {max} vecinos: números y rangos separados por espacios (ej. 34-45 50), o pegá una regla completa.',
                 'rule.error.empty': 'Al menos uno de los campos debe contener valores',
                 'rule.error.digits': 'Con esta vecindad cada cantidad de vecinos es un dígito (0–{max})',
                 'rule.error.token': 'Valor no válido: «{token}». Usa números y rangos como 34-45',
@@ -376,6 +376,9 @@ class I18n {
                 'notif.pattern.ruleNotApplied': 'Patrón importado; la regla {rule} no se aplica en este modo',
                 'rule.import.unsupported': 'Regla no soportada: {rule}',
                 'notif.rule.countsDropped': 'La vecindad tiene {max} vecinos: se quitaron de los campos B/S los conteos {values}',
+                'notif.rule.pasted': 'Regla pegada: {rule}',
+                'notif.rule.pasteUnsupported': 'La regla pegada {rule} no está soportada; se mantiene la actual',
+                'notif.rule.pasteNotApplied': 'La regla pegada {rule} no se aplica en este modo',
 
                 // Footer
                 'footer.github': 'Código en GitHub',
@@ -453,8 +456,8 @@ class I18n {
                 'config.rule': 'Rule:',
                 'config.rule.custom': 'Custom',
                 'config.rule.custom.apply': 'Apply Rule',
-                'config.rule.hint.digits': 'One digit per neighbor count (e.g. 23).',
-                'config.rule.hint.list': 'Up to {max} neighbors: numbers and ranges separated by spaces (e.g. 34-45 50).',
+                'config.rule.hint.digits': 'One digit per neighbor count (e.g. 23), or paste a full rule (B3/S23).',
+                'config.rule.hint.list': 'Up to {max} neighbors: numbers and ranges separated by spaces (e.g. 34-45 50), or paste a full rule.',
                 'rule.error.empty': 'At least one field must contain values',
                 'rule.error.digits': 'With this neighborhood each neighbor count is a single digit (0–{max})',
                 'rule.error.token': 'Invalid value: "{token}". Use numbers and ranges like 34-45',
@@ -706,6 +709,9 @@ class I18n {
                 'notif.pattern.ruleNotApplied': 'Pattern imported; rule {rule} does not apply in this mode',
                 'rule.import.unsupported': 'Unsupported rule: {rule}',
                 'notif.rule.countsDropped': 'The neighborhood has {max} neighbors: removed counts {values} from the B/S fields',
+                'notif.rule.pasted': 'Rule pasted: {rule}',
+                'notif.rule.pasteUnsupported': 'Pasted rule {rule} is not supported, keeping the current one',
+                'notif.rule.pasteNotApplied': 'Pasted rule {rule} does not apply in this mode',
 
                 // Footer
                 'footer.github': 'Code on GitHub',

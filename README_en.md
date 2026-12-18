@@ -16,7 +16,9 @@ internationalization.
 
 - Over 30 predefined B/S rules: Conway B3/S23, HighLife, Day & Night, Kauffman, and many more
 - Custom rule: define your own B/S parameters. Up to 9 neighbors, one digit per count (`B3/S23`); with larger
-  neighborhoods, numbers and ranges separated by spaces (`34-45 50`), like Bosco's Rule at radius 5
+  neighborhoods, numbers and ranges separated by spaces (`34-45 50`), like Bosco's Rule at radius 5. Pasting a full
+  rule into the B/S fields (or anywhere with "Custom" selected) applies it, in the same notations as an RLE header:
+  `B345678/S014578`, `S23/B3`, Generations (`B2/S/C3`) or HROT (`R5,C0,S34-58,B34-45,NM`)
 - Moore (8 neighbors) or Von Neumann (4 neighbors) neighborhood, with configurable radius (1–10)
 - Rectangular grid: independent width and height with aspect-ratio lock and presets
 - Fit to window: on startup and with the fit button the grid fills all available space; switching modes refits it

@@ -30,6 +30,8 @@ import {NeighborhoodType} from '../core/neighborhood-calculator.js';
  *   - onUpdateHeader          — () actualiza el header
  *   - onUpdateRuleInfo        — (rule) actualiza el display de info de regla
  *   - onShowNotification      — (message, type, duration) muestra un aviso
+ *   - onApplyRuleText         — async (text) => {status, notation?} aplica una regla en
+ *                               notación de Golly (ImportExportController.applyRuleText)
  *   - addEventListener        — helper compartido de registro+cleanup
  */
 class RuleController {
@@ -41,6 +43,7 @@ class RuleController {
                     onUpdateHeader,
                     onUpdateRuleInfo,
                     onShowNotification,
+                    onApplyRuleText,
                     addEventListener
                 }) {
         this.automaton = automaton;
@@ -49,7 +52,53 @@ class RuleController {
         this._onUpdateHeader = onUpdateHeader;
         this._onUpdateRuleInfo = onUpdateRuleInfo;
         this._onShowNotification = onShowNotification;
+        this._onApplyRuleText = onApplyRuleText;
         this._addEventListener = addEventListener;
+    }
+
+    /**
+     * ¿Es una regla completa ("B3/S23", "B2/S/C3", "R5,C0,S34-58,B34-45,NM", "Life")
+     * y no solo conteos para un campo ("23", "34-45 50")? Los conteos no llevan letras
+     * ni "/".
+     * @param {string} text
+     * @returns {boolean}
+     */
+    static _looksLikeFullRule(text) {
+        const s = text.trim();
+        return s.length > 0 && s.length <= 2000 && /[a-z/]/i.test(s);
+    }
+
+    /**
+     * Pegado de una regla completa: en los campos B y S, o en cualquier lugar que no
+     * sea editable con "Personalizada" seleccionada. Lo demás sigue su curso (pegar
+     * conteos en un campo, texto en otros inputs).
+     * @param {ClipboardEvent} e
+     */
+    _onPaste(e) {
+        const text = e.clipboardData?.getData('text/plain') ?? '';
+        if (!RuleController._looksLikeFullRule(text)) return;
+
+        const target = e.target;
+        const inRuleField = RuleController._ruleFields().includes(target);
+        if (!inRuleField) {
+            const editable = target instanceof HTMLElement
+                && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+            if (editable || document.getElementById('ruleSelector')?.value !== 'custom') return;
+        }
+
+        e.preventDefault();
+        this._applyPastedRule(text.trim());
+    }
+
+    async _applyPastedRule(text) {
+        const rule = text.replace(/\s+/g, '');
+        const {status, notation} = await this._onApplyRuleText(rule);
+        if (status === 'applied') {
+            this._onShowNotification?.(t('notif.rule.pasted', {rule: notation}), 'info', 2500);
+        } else {
+            const key = status === 'locked' ? 'notif.rule.pasteNotApplied' : 'notif.rule.pasteUnsupported';
+            this._onShowNotification?.(t(key, {rule}), 'warning', 4000);
+        }
     }
 
     /** @returns {HTMLInputElement[]} campos B y S de la regla custom */
@@ -134,6 +183,7 @@ class RuleController {
             // válido queda como está y el error aparece al aplicar
             this._addEventListener(input, 'change', () => RuleController._normalizeRuleInput(input));
         }
+        this._addEventListener(document, 'paste', (e) => this._onPaste(e));
         this.syncRuleFields();
     }
 

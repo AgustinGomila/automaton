@@ -210,17 +210,37 @@ class ImportExportController {
      * @returns {Promise<{key: string, params?: Object, type: string}>} aviso para el usuario
      */
     async _applyRleRule(ruleText) {
+        const {status, notation} = await this.applyRuleText(ruleText);
+        if (status === 'locked') {
+            return {key: 'notif.pattern.ruleNotApplied', params: {rule: ruleText}, type: 'warning'};
+        }
+        if (status === 'unsupported') {
+            return {key: 'notif.pattern.ruleUnsupported', params: {rule: ruleText}, type: 'warning'};
+        }
+        return {key: 'notif.pattern.importedWithRule', params: {rule: notation}, type: 'info'};
+    }
+
+    /**
+     * Aplica una regla escrita en notación de Golly (ver parseGollyRule): vecindad,
+     * regla y estados. La usan la cabecera de un RLE y el pegado de una regla.
+     *
+     * @param   {string} ruleText
+     * @returns {Promise<{status: 'applied'|'unsupported'|'locked', notation?: string}>}
+     *   locked: el modo activo tiene su propia regla; unsupported: sintaxis o límites
+     *   (radio, estados) que el simulador no soporta. En ambos se mantiene la actual.
+     */
+    async applyRuleText(ruleText) {
         const mode = this.automaton.specialMode;
         // Modo estándar: specialMode null (o 'standard')
         if (mode && mode !== SpecialEngineManager.MODES.STANDARD && mode !== SpecialEngineManager.MODES.GENERATIONS) {
-            return {key: 'notif.pattern.ruleNotApplied', params: {rule: ruleText}, type: 'warning'};
+            return {status: 'locked'};
         }
 
         let rule;
         try {
             rule = parseGollyRule(ruleText);
         } catch {
-            return {key: 'notif.pattern.ruleUnsupported', params: {rule: ruleText}, type: 'warning'};
+            return {status: 'unsupported'};
         }
 
         const {type, radius, offsets} = rule.neighborhood;
@@ -233,9 +253,7 @@ class ImportExportController {
             && rule.states <= maxStates
             // Generations corre solo con Moore radio 1
             && (rule.states === 2 || (type === NeighborhoodType.MOORE && radius === 1));
-        if (!supported) {
-            return {key: 'notif.pattern.ruleUnsupported', params: {rule: ruleText}, type: 'warning'};
-        }
+        if (!supported) return {status: 'unsupported'};
 
         // Conteos que la vecindad no alcanza (p. ej. B9 en Moore radio 1): no cambian nada
         const reachable = values => values.filter(n => n <= neighborCount);
@@ -247,7 +265,7 @@ class ImportExportController {
         // Con la regla importada: en Generations automaton.rule sigue siendo la estándar
         const notation = this.automaton.formatRule(rule.birth, rule.survival)
             + (rule.states > 2 ? `/C${rule.states}` : '');
-        return {key: 'notif.pattern.importedWithRule', params: {rule: notation}, type: 'info'};
+        return {status: 'applied', notation};
     }
 
     /**

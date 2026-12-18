@@ -16,7 +16,10 @@ completa del grid e internacionalización ES/EN.
 
 - Más de 30 reglas B/S predefinidas: Conway B3/S23, HighLife, Day & Night, Kauffman y muchas más
 - Regla personalizada: define tus propios parámetros B/S. Con hasta 9 vecinos, un dígito por cantidad (`B3/S23`);
-  con vecindades mayores, números y rangos separados por espacios (`34-45 50`), como Bosco's Rule en radio 5
+  con vecindades mayores, números y rangos separados por espacios (`34-45 50`), como Bosco's Rule en radio 5. Pegar
+  una regla completa en los campos B/S (o en cualquier lugar con "Personalizada" seleccionada) la aplica, en las mismas
+  notaciones que la cabecera de un RLE: `B345678/S014578`, `S23/B3`, Generations (`B2/S/C3`) o HROT
+  (`R5,C0,S34-58,B34-45,NM`)
 - Vecindad Moore (8 vecinos) o Von Neumann (4 vecinos), con radio configurable (1–10)
 - Grid rectangular: ancho y alto independientes con bloqueo de proporción y presets
 - Ajuste a la ventana: al iniciar y con el botón de ajuste el grid ocupa todo el espacio disponible; al cambiar de

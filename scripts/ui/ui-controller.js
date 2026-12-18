@@ -133,6 +133,7 @@ class UIController {
             onDeactivateGenerations: () => this._specialModeController.deactivateGenerationsMode(),
             onUpdateHeader: () => this._displayController?.updateHeaderInfo(),
             onUpdateRuleInfo: (rule) => this._displayController?.updateRuleInfo(rule),
+            onApplyRuleText: (text) => this._importExportController.applyRuleText(text),
             onShowNotification: (msg, type, duration) => this._showNotification(msg, type, duration),
             addEventListener: (t, e, h, o) => this._addEventListener(t, e, h, o)
         });
