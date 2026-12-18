@@ -18,6 +18,15 @@ const ACT_BORN = 0x80;
 const ACT_AGE = 0x7F;
 
 /**
+ * Código del path pixel de una celda en la lista de actividad, sin ramas:
+ * índice = (nació << 2) | estado (0/1 de la copia del grid).
+ *   0 muerta que murió → DYING    1 viva que murió (editada) → ALIVE
+ *   4 muerta que nació (editada) → DEAD    5 viva que nació → BORN
+ * Las entradas 2, 3, 6 y 7 no se usan (el estado copiado es 0 o 1).
+ */
+const ACTIVITY_CODE = new Uint8Array([CODE_DYING, CODE_ALIVE, 0, 0, CODE_DEAD, CODE_BORN, 0, 0]);
+
+/**
  * TriangleWebGL2Renderer — Renderer WebGL2 para el grid triangular.
  *
  * Canvas propio: #canvas ya tiene un contexto 2D (GridRenderer lo crea al
@@ -607,18 +616,25 @@ class TriangleWebGL2Renderer {
         for (let q = q0; q < q1; q++) codes.set(grid[q], q * rows);
 
         // 2. born/dying desde la lista de actividad (sus celdas tienen edad < cooldown).
-        //    El estado se comprueba: una edición puede haberla cambiado sin pasar por la actividad.
+        //    El estado se comprueba: una edición puede haberla cambiado sin pasar por la
+        //    actividad. Sin ramas (ACTIVITY_CODE): nacida/muriendo es 50/50 y el predictor
+        //    fallaba; con cientos de miles de celdas en la lista era la mitad del render.
         if (this.showActivityEffect && !this.destroboscope) {
-            const lo = q0 * rows, hi = q1 * rows;
             const act = this._activity;
             const list = this._activityList;
-            for (let k = 0; k < this._activityLen; k++) {
-                const idx = list[k];
-                if (idx < lo || idx >= hi) continue;
-                if (act[idx] & ACT_BORN) {
-                    if (codes[idx] === CODE_ALIVE) codes[idx] = CODE_BORN;
-                } else if (codes[idx] === CODE_DEAD) {
-                    codes[idx] = CODE_DYING;
+            const len = this._activityLen;
+            if (q0 === 0 && q1 === gm.width) {
+                // Todas las columnas visibles (zoom 1, lo habitual en este path): sin chequeo
+                for (let k = 0; k < len; k++) {
+                    const idx = list[k];
+                    codes[idx] = ACTIVITY_CODE[((act[idx] & ACT_BORN) >> 5) | codes[idx]];
+                }
+            } else {
+                const lo = q0 * rows, span = (q1 - q0) * rows;
+                for (let k = 0; k < len; k++) {
+                    const idx = list[k];
+                    if ((idx - lo) >>> 0 >= span) continue;   // fuera de [lo, lo + span)
+                    codes[idx] = ACTIVITY_CODE[((act[idx] & ACT_BORN) >> 5) | codes[idx]];
                 }
             }
         }

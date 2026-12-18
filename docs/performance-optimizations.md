@@ -272,10 +272,10 @@ con paleta, píxeles idénticos en 3200 frames.
 Lista densa `Uint32Array` + flag `Uint8Array` por celda: `add`/`has` O(1), `clear`
 O(size), recorrido secuencial. `WasmRenderer.fillDirty` copia los índices con `set()`.
 
-| 1600×850                                    | `Set`        | `DirtySet`  |
-|---------------------------------------------|--------------|-------------|
-| 92k marcas (add + recorrido + clear)        | 6.5 ms       | 0.6 ms      |
-| Frame RD-2D (step + actividad + render)     | 11.7–18.1 ms | 8.3–11.4 ms |
+| 1600×850                                | `Set`        | `DirtySet`  |
+|-----------------------------------------|--------------|-------------|
+| 92k marcas (add + recorrido + clear)    | 6.5 ms       | 0.6 ms      |
+| Frame RD-2D (step + actividad + render) | 11.7–18.1 ms | 8.3–11.4 ms |
 
 #### Hex — renderer sin dirty tracking
 
@@ -340,10 +340,10 @@ path pixel de Hex). Poblaciones del benchmark idénticas antes/después.
 
 **Resultado (navegador, `benchmark.html` 400×400, zoom 1):**
 
-| ETA          | Render antes | Render después | Mejora   | Paso antes | Paso después |
-|--------------|--------------|----------------|----------|------------|--------------|
-| Rule 50      | 216.7 ms     | 1.42 ms        | **153×** | 11.7 ms    | 4.55 ms      |
-| Rule 110     | 258.4 ms     | 1.52 ms        | **170×** | 23.2 ms    | 6.66 ms      |
+| ETA      | Render antes | Render después | Mejora   | Paso antes | Paso después |
+|----------|--------------|----------------|----------|------------|--------------|
+| Rule 50  | 216.7 ms     | 1.42 ms        | **153×** | 11.7 ms    | 4.55 ms      |
+| Rule 110 | 258.4 ms     | 1.52 ms        | **170×** | 23.2 ms    | 6.66 ms      |
 
 El paso del benchmark incluye el bookkeeping del renderer (actividad y marcas dirty, que
 eran dos `Set` por celda cambiada). En la app, pantalla completa a 10x: **42 fps, render
@@ -382,23 +382,23 @@ muerta que seguía muerta: repintes espurios. Ahora miden 441, como `RuleEngine.
 
 **Resultado (Node, B3/S23, wrap toroidal, corridas intercaladas, mediana de 3):**
 
-| Core, ms/paso | 400×400 antes | después  | Mejora   | 800×425 antes | después  | Mejora   |
-|---------------|---------------|----------|----------|---------------|----------|----------|
-| Moore r2      | 27.9          | 1.65     | **17×**  | 59.2          | 3.34     | **18×**  |
-| Moore r3      | 52.8          | 1.51     | **35×**  | 112.0         | 3.07     | **36×**  |
-| Moore r5      | 128.4         | 1.45     | **89×**  | 273.9         | 3.06     | **90×**  |
-| Moore r10     | 468.5         | 1.39     | **337×** | 1139.0        | 2.90     | **393×** |
-| Von Neumann r1 | 6.26         | 1.74     | **3.6×** | 13.2          | 3.54     | **3.7×** |
-| Von Neumann r2 | 14.9         | 3.20     | **4.6×** | 33.6          | 6.57     | **5.1×** |
-| Von Neumann r3 | 27.6         | 5.26     | **5.2×** | 65.7          | 11.3     | **5.8×** |
+| Core, ms/paso  | 400×400 antes | después | Mejora   | 800×425 antes | después | Mejora   |
+|----------------|---------------|---------|----------|---------------|---------|----------|
+| Moore r2       | 27.9          | 1.65    | **17×**  | 59.2          | 3.34    | **18×**  |
+| Moore r3       | 52.8          | 1.51    | **35×**  | 112.0         | 3.07    | **36×**  |
+| Moore r5       | 128.4         | 1.45    | **89×**  | 273.9         | 3.06    | **90×**  |
+| Moore r10      | 468.5         | 1.39    | **337×** | 1139.0        | 2.90    | **393×** |
+| Von Neumann r1 | 6.26          | 1.74    | **3.6×** | 13.2          | 3.54    | **3.7×** |
+| Von Neumann r2 | 14.9          | 3.20    | **4.6×** | 33.6          | 6.57    | **5.1×** |
+| Von Neumann r3 | 27.6          | 5.26    | **5.2×** | 65.7          | 11.3    | **5.8×** |
 
-| Worker 1600×850, ms/paso | Antes  | Después | Mejora   |
-|--------------------------|--------|---------|----------|
-| Moore r2                 | 605    | 26.8    | **23×**  |
-| Moore r3                 | 902    | 18.9    | **48×**  |
-| Moore r5                 | 1645   | 21.5    | **77×**  |
-| Von Neumann r1           | 65.1   | 18.8    | **3.5×** |
-| Von Neumann r2           | 315    | 44.1    | **7.1×** |
+| Worker 1600×850, ms/paso | Antes | Después | Mejora   |
+|--------------------------|-------|---------|----------|
+| Moore r2                 | 605   | 26.8    | **23×**  |
+| Moore r3                 | 902   | 18.9    | **48×**  |
+| Moore r5                 | 1645  | 21.5    | **77×**  |
+| Von Neumann r1           | 65.1  | 18.8    | **3.5×** |
+| Von Neumann r2           | 315   | 44.1    | **7.1×** |
 
 > El paso del worker incluye armar el resultado (valores cambiados, población, copia del
 > buffer), por eso no baja tanto como el core.
@@ -498,11 +498,11 @@ del mismo triángulo. **Paridad:** color final por triángulo idéntico al anter
 chequeos (con actividad, sin actividad, destroboscopio y ediciones que matan celdas en
 cooldown).
 
-| Node, 2990×713 todo visible | Antes        | Después     | Mejora      |
-|-----------------------------|--------------|-------------|-------------|
-| Regla 50 con actividad      | 9.8–10.3 ms  | 4.5–5.3 ms  | **~2×**     |
-| Regla 110 con actividad     | 10.5–13.1 ms | 3.4–3.5 ms  | **~3.4×**   |
-| Sin actividad               | 6.5–7.1 ms   | 3.1–3.4 ms  | **~2.1×**   |
+| Node, 2990×713 todo visible | Antes        | Después    | Mejora    |
+|-----------------------------|--------------|------------|-----------|
+| Regla 50 con actividad      | 9.8–10.3 ms  | 4.5–5.3 ms | **~2×**   |
+| Regla 110 con actividad     | 10.5–13.1 ms | 3.4–3.5 ms | **~3.4×** |
+| Sin actividad               | 6.5–7.1 ms   | 3.1–3.4 ms | **~2.1×** |
 
 #### Hex — solo el área visible
 
@@ -522,12 +522,12 @@ diferencia ≤5 por canal (antialiasing de los extremos de los trazos, que se ca
 una traslación). Mouse: misma celda en todos los hexágonos visibles. En la app con scroll,
 color correcto en todos los hexágonos visibles a cualquier zoom.
 
-| Hex, pantalla completa (Chrome headless, tiempo real) | Antes   | Después    |
-|-------------------------------------------------------|---------|------------|
-| zoom 3 (pixel)                                        | 13 ms   | **1.6 ms** |
-| zoom 4 (vector)                                       | 135 ms  | **4.3 ms** |
-| zoom 11                                               | 115 ms  | **0.4 ms** |
-| zoom 20                                               | 497 ms  | **0.2 ms** |
+| Hex, pantalla completa (Chrome headless, tiempo real) | Antes  | Después    |
+|-------------------------------------------------------|--------|------------|
+| zoom 3 (pixel)                                        | 13 ms  | **1.6 ms** |
+| zoom 4 (vector)                                       | 135 ms | **4.3 ms** |
+| zoom 11                                               | 115 ms | **0.4 ms** |
+| zoom 20                                               | 497 ms | **0.2 ms** |
 
 #### Triangle — path pixel con triángulos chicos
 
@@ -593,20 +593,20 @@ completo WASM vs. JS en 5376 pasos con destroboscopio, `shift`, `setCell`, resiz
 reactivación (grid, cambios, `automaton.grid`, generación). En la app (Chrome headless):
 paso por WASM, paridad tras correr, desplazar y reactivar, consola sin errores.
 
-| Triangle, 2990×713, evolución real (corridas intercaladas, 3 rep.) | JS           | WASM          |
-|--------------------------------------------------------------------|--------------|---------------|
-| `_applyRule`, regla 50 (Node)                                      | 7.1–7.3 ms   | **1.35 ms**   |
-| `_applyRule`, regla 110 (Node)                                     | 12.3–12.7 ms | **1.97 ms**   |
-| `step()` completo, regla 50 (Node)                                 | 6.9 ms       | **1.6 ms**    |
-| `step()` completo, regla 110 (Node)                                | 10.8–11.1 ms | **3.0 ms**    |
-| `_applyRule`, regla 110 (Chrome, 3064×689)                         | 11.2 ms      | **2.1 ms**    |
+| Triangle, 2990×713, evolución real (corridas intercaladas, 3 rep.) | JS           | WASM        |
+|--------------------------------------------------------------------|--------------|-------------|
+| `_applyRule`, regla 50 (Node)                                      | 7.1–7.3 ms   | **1.35 ms** |
+| `_applyRule`, regla 110 (Node)                                     | 12.3–12.7 ms | **1.97 ms** |
+| `step()` completo, regla 50 (Node)                                 | 6.9 ms       | **1.6 ms**  |
+| `step()` completo, regla 110 (Node)                                | 10.8–11.1 ms | **3.0 ms**  |
+| `_applyRule`, regla 110 (Chrome, 3064×689)                         | 11.2 ms      | **2.1 ms**  |
 
-| Triangle, zoom 1, pantalla completa, 10x, patrón denso (overlay) | Antes   | Después     |
-|------------------------------------------------------------------|---------|-------------|
-| step                                                             | 13.2 ms | **6.3 ms**  |
-| render                                                           | 4.6 ms  | 3.5 ms      |
-| step + render                                                    | 17.8 ms | **9.8 ms**  |
-| fps                                                              | 50      | **61**      |
+| Triangle, zoom 1, pantalla completa, 10x, patrón denso (overlay) | Antes   | Después    |
+|------------------------------------------------------------------|---------|------------|
+| step                                                             | 13.2 ms | **6.3 ms** |
+| render                                                           | 4.6 ms  | 3.5 ms     |
+| step + render                                                    | 17.8 ms | **9.8 ms** |
+| fps                                                              | 50      | **61**     |
 
 El frame queda limitado por el refresco (16.6 ms, jitter ±0.6 ms): 61 gen/s con N/frame 1.
 En el navegador el step del overlay incluye más que el `step()` medido en Node (actividad
@@ -641,19 +641,19 @@ la de triángulos, y la densidad se calcula sobre los triángulos (`getActiveCel
 con paso suelto y con destroboscopio. La población mostrada es igual a
 `countPopulation()`, el límite por población corta y no hay errores al salir del modo.
 
-| Triangle, 3062×795, 10x, A al 35% (2 rep. intercaladas, headless) | Antes        | Después          |
-|--------------------------------------------------------------------|--------------|------------------|
-| sync, regla 110                                                    | 3.9–4.2 ms/paso | **1.35 ms/lote** |
-| `updateStats`, regla 110                                           | 3.4–3.5 ms   | **0.05 ms**      |
-| gen/s, regla 110                                                   | 60           | **225–229**      |
-| frame, regla 50                                                    | 9.8–10.4 ms  | **8.3–8.4 ms**   |
-| gen/s, regla 50                                                    | 60           | 60               |
+| Triangle, 3062×795, 10x, A al 35% (2 rep. intercaladas, headless) | Antes           | Después          |
+|-------------------------------------------------------------------|-----------------|------------------|
+| sync, regla 110                                                   | 3.9–4.2 ms/paso | **1.35 ms/lote** |
+| `updateStats`, regla 110                                          | 3.4–3.5 ms      | **0.05 ms**      |
+| gen/s, regla 110                                                  | 60              | **225–229**      |
+| frame, regla 50                                                   | 9.8–10.4 ms     | **8.3–8.4 ms**   |
+| gen/s, regla 50                                                   | 60              | 60               |
 
-| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes  | Después                  |
-|--------------------------------------------------------|--------|--------------------------|
-| gen/s, regla 110                                       | 61     | **260** (N/frame 5)      |
-| gen/s, regla 50                                        | 61     | **112** (N/frame 2)      |
-| fps                                                    | 61     | 61                       |
+| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes | Después             |
+|-------------------------------------------------------|-------|---------------------|
+| gen/s, regla 110                                      | 61    | **260** (N/frame 5) |
+| gen/s, regla 50                                       | 61    | **112** (N/frame 2) |
+| fps                                                   | 61    | 61                  |
 
 En el overlay el frame queda en el tope del refresco (16.8 ms) con ambas reglas. En la
 regla 50 el paso lo domina `updateActivityAges` (3.6 ms headless, ~8% de cambios por paso,
@@ -667,6 +667,7 @@ cambio tocaba 4 arrays de 2.4M — `ages`, `dAges`, `inCooling`, `inDying` — y
 avanzar y compactar las dos listas (~1.1 ms), en cada paso.
 
 **Cambio (`TriangleWebGL2Renderer`):**
+
 - **Avance una vez por lote:** `updateActivityAges` solo registra. `advanceActivity()`
   avanza y compacta desde `SpecialEngineManager.finishBatch()`. El cooldown pasa a
   contarse en frames, como documenta `ACTIVITY_COOLDOWN`. Antes, con N pasos por frame,
@@ -684,18 +685,18 @@ del último cambio, con la pausa del 20%) en cada frame, con pasos sueltos y lot
 pasos (~119K celdas born por frame), sin duplicados en la lista. Códigos del path pixel
 correctos antes y después de editar en pausa. La regla 110 vacía la lista.
 
-| Triangle, 3062×795, 10x, regla 50 (2 rep. intercaladas, headless) | Antes       | Después                    |
-|-------------------------------------------------------------------|-------------|----------------------------|
+| Triangle, 3062×795, 10x, regla 50 (2 rep. intercaladas, headless) | Antes        | Después                         |
+|-------------------------------------------------------------------|--------------|---------------------------------|
 | actividad                                                         | 3.67 ms/paso | **1.19 ms/paso + 0.49 ms/lote** |
-| N/frame                                                           | 1           | **2**                      |
-| gen/s                                                             | 60          | **119–120**                |
+| N/frame                                                           | 1            | **2**                           |
+| gen/s                                                             | 60           | **119–120**                     |
 
-| Triangle, 2990×713, zoom 1, 10x, regla 50 (overlay, Chrome 159) | Antes   | Después     |
-|------------------------------------------------------------------|---------|-------------|
-| gen/s                                                            | 112     | **178**     |
-| N/frame                                                          | 2       | **3**       |
-| render                                                           | 1.6 ms  | 2.2 ms      |
-| fps                                                              | 61      | 61          |
+| Triangle, 2990×713, zoom 1, 10x, regla 50 (overlay, Chrome 159) | Antes  | Después |
+|-----------------------------------------------------------------|--------|---------|
+| gen/s                                                           | 112    | **178** |
+| N/frame                                                         | 2      | **3**   |
+| render                                                          | 1.6 ms | 2.2 ms  |
+| fps                                                             | 61     | 61      |
 
 El render sube porque la lista de actividad junta los cambios de 3 pasos. El frame sigue
 en el tope del refresco (16.6 ms, jitter ±0.2 ms).
@@ -732,23 +733,79 @@ En la app (headless): born/dying igual al modelo independiente con lotes de 3–
 transición con predicción fallida (`41.6%:grid … 18.8%:grid 16.7%:bit`), edición en pausa,
 destroboscopio, límite por población y sync de `automaton.grid`.
 
-| Triangle, 3062×795, 10x (2 rep. intercaladas, headless) | Antes            | Después          |
-|---------------------------------------------------------|------------------|------------------|
+| Triangle, 3062×795, 10x (2 rep. intercaladas, headless) | Antes             | Después               |
+|---------------------------------------------------------|-------------------|-----------------------|
 | registro de actividad, regla 50                         | 1.19–1.22 ms/paso | **0.43–0.45 ms/paso** |
-| gen/s, regla 50 (N/frame)                               | 112–118 (~1.9)   | **166–177 (~2.9)** |
-| `_applyRule`, regla 110                                 | 2.30–2.37 ms     | **2.21 ms**      |
-| gen/s, regla 110 (N/frame)                              | 196–211 (~3.4)   | **228–231 (~3.8)** |
+| gen/s, regla 50 (N/frame)                               | 112–118 (~1.9)    | **166–177 (~2.9)**    |
+| `_applyRule`, regla 110                                 | 2.30–2.37 ms      | **2.21 ms**           |
+| gen/s, regla 110 (N/frame)                              | 196–211 (~3.4)    | **228–231 (~3.8)**    |
 
-| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes        | Después          |
-|--------------------------------------------------------|--------------|------------------|
-| gen/s, regla 50 (N/frame)                              | 178 (3)      | **238 (4)**      |
-| gen/s, regla 110 (N/frame)                             | 260 (5)      | **293 (5)**      |
-| render, regla 50                                       | 2.2 ms       | 2.0 ms           |
-| fps                                                    | 61           | 60–61            |
+| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes   | Después     |
+|-------------------------------------------------------|---------|-------------|
+| gen/s, regla 50 (N/frame)                             | 178 (3) | **238 (4)** |
+| gen/s, regla 110 (N/frame)                            | 260 (5) | **293 (5)** |
+| render, regla 50                                      | 2.2 ms  | 2.0 ms      |
+| fps                                                   | 61      | 60–61       |
+
+### 2026-12 (X) — Triangle: born/dying del path pixel sin ramas
+
+El pendiente era la copia y subida del estado al render, pero el desglose de
+`_renderPixel` (regla 50, 3062×795, zoom 1, headless con GPU real: ANGLE/D3D11, RTX 2060)
+mostró otro cuello:
+
+| `_renderPixel`, regla 50 (~209K celdas en la lista de actividad) | ms/frame |
+|------------------------------------------------------------------|----------|
+| 1. copia de las columnas visibles a `_codes`                     | 0.07     |
+| 2. born/dying desde la lista de actividad                        | **1.15** |
+| 3. subida a la textura `R8UI` (CPU; con `gl.finish` 0.74)        | 0.93     |
+
+El paso 2 tenía dos ramas por celda: nacida o muriendo es ~50/50 y el predictor fallaba,
+más el chequeo de rango de columnas visibles (dos comparaciones).
+
+**Cambio** (`triangle-webgl2-renderer.js`): una tabla de 8 entradas (`ACTIVITY_CODE`)
+indexada por `(nació << 2) | estado` da el código sin ramas; las ediciones siguen
+cubiertas (muerta que "nació" → DEAD, viva que "murió" → ALIVE). Con todas las columnas
+visibles (zoom 1, lo habitual en este path) el bucle no chequea rango; si no, una sola
+comparación sin signo (`(idx - lo) >>> 0 >= span`).
+
+En un micro-benchmark del bucle (710K celdas): 2.9–3.5 ms → 1.5–2.0 ms solo con la tabla
+→ **0.74–0.95 ms** además sin chequeo de rango.
+
+**Paridad:** códigos idénticos al bucle anterior en zoom 1 (todas las columnas) y zoom 2
+(tramo de columnas), con 2000 celdas editadas a mano y los 4 códigos presentes: 0
+diferencias. Sync de `automaton.grid` sin diferencias en todas las corridas.
+
+| Triangle, 3062×795, 10x (2 rep. intercaladas, headless) | Antes        | Después          |
+|---------------------------------------------------------|--------------|------------------|
+| render, regla 50                                        | 2.17–2.24 ms | **1.46–1.50 ms** |
+| gen/s, regla 50                                         | 185–202      | **229–233**      |
+| render, regla 110 (actividad pausada)                   | 0.93–0.98 ms | 0.96–0.97 ms     |
+| gen/s, regla 110                                        | 235–239      | 236–239          |
+
+| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes   | Después     |
+|-------------------------------------------------------|---------|-------------|
+| gen/s, regla 50 (N/frame)                             | 238 (4) | **291 (4)** |
+| render, regla 50                                      | 2.0 ms  | **1.5 ms**  |
+| gen/s, regla 110 (N/frame)                            | 293 (5) | 287 (4)     |
+| render, regla 110                                     | —       | 1.0 ms      |
+| fps                                                   | 60–61   | 61          |
+
+La 110 queda en el ruido: con su actividad pausada el bucle nuevo no trabaja.
 
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Triangle: subir el estado a la textura directo desde la memoria WASM
+
+Era el pendiente de la copia y subida (ver 2026-12 (X)). Las columnas del grid están en
+la memoria WASM con un stride fijo (alto + 2, alineado a 16), así que un solo
+`texSubImage2D` con `UNPACK_ROW_LENGTH = stride` las sube sin copiarlas a `_codes`
+(funciona: sin error de GL). Pero la copia que ahorra mide **0.07 ms** (memcpy de 2.4 MB),
+y la subida directa cuesta lo mismo que desde `_codes` (0.88 contra 0.93 ms en CPU, 0.67
+contra 0.74 con `gl.finish`). Además el efecto de actividad escribe born/dying sobre la
+copia: sin ella haría falta una segunda textura (subir `_activity`, otros 2.4 MB) o
+volver a copiar. No vale la complejidad.
 
 ### 2026-12 — Triangle: bit de nacimiento siempre, o con dos bucles por bloque
 
@@ -819,7 +876,4 @@ sobre el caso real, no sobre un estado sintético.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — copia y subida del estado al render.** El path pixel copia y sube ~2 MB de
-  estado por frame (columnas visibles a una textura `R8UI`). Con el grid ya en memoria
-  WASM contigua por columna, evaluar subir directo desde esa memoria. Medir en el
-  navegador (overlay).
+- Ninguno abierto.
