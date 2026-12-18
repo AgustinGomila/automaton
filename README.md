@@ -50,7 +50,7 @@ completa del grid e internacionalización ES/EN.
 
 - Dibujo libre, bote de pintura (flood fill) y selección rectangular
 - Mover, copiar y pegar áreas seleccionadas con soporte de estados extendidos (Generations, WireWorld, Langton, RD-2D)
-- Rotación de patrones (clic derecho o tecla R)
+- Rotación de patrones (clic derecho o tecla R) y espejo horizontal (Alt + clic derecho)
 - Historial undo/redo ilimitado (Ctrl+Z / Ctrl+Shift+Z)
 - Importar y exportar patrones en formato RLE y MCL (WireWorld). La regla se exporta en la notación de Golly:
   `B3/S23` con Moore radio 1 y HROT con el resto de las vecindades (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
@@ -123,6 +123,7 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 |---------------------------------------|----------------------------------------------------|
 | Clic izquierdo                        | Dibuja celda o coloca patrón seleccionado          |
 | Clic derecho                          | Rota el patrón seleccionado 90°                    |
+| Alt + Clic derecho                    | Espeja el patrón seleccionado tal como se ve       |
 | Arrastrar                             | Dibuja libremente                                  |
 | Ctrl + Clic / Arrastrar               | Borra celdas                                       |
 | Shift + Arrastrar                     | Selecciona área rectangular                        |

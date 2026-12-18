@@ -7,7 +7,7 @@
  *   - window.RULES          → eliminado; rulesLoader importado por RuleController
  *   - window.patternManager → inyectado via options.getPatternManager()
  *   - window.t()            → importado de i18n.js
- *   - getPatternWithRotation → importado de patterns.js
+ *   - rotateSelectedPattern → importado de patterns.js
  *   - SpecialEngineManager  → importado para acceder a MODES
  *   - Todos los sub-controladores importados explícitamente.
  */
@@ -15,7 +15,7 @@
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {i18n, t} from './i18n.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
-import {getPatternWithRotation} from '../config/patterns.js';
+import {rotateSelectedPattern} from '../config/patterns.js';
 import {CanvasController} from './canvas-controller.js';
 import {SpecialModeController} from './special-mode-controller.js';
 import {GridController} from './grid-controller.js';
@@ -77,7 +77,7 @@ class UIController {
 
         this._cleanups = [];
 
-        this._patternState = {pattern: null, key: null, rotation: 0};
+        this._patternState = {pattern: null, key: null, rotation: 0, mirrored: false};
 
         // Sub-controladores
         this._canvasController = new CanvasController({
@@ -253,6 +253,7 @@ class UIController {
         if (this._patternState?.pattern) this._patternState.pattern = null;
         if (this._patternState?.key) this._patternState.key = null;
         if (this._patternState?.rotation) this._patternState.rotation = 0;
+        if (this._patternState?.mirrored) this._patternState.mirrored = false;
 
         this.automaton = null;
         this._patternState = null;
@@ -494,10 +495,7 @@ class UIController {
                 break;
             case Keys.R:
                 if (this._patternState.pattern?.pattern !== 'random') {
-                    this._patternState.rotation = (this._patternState.rotation + 90) % 360;
-                    this._patternState.pattern = getPatternWithRotation(
-                        this._patternState.key, this._patternState.rotation
-                    );
+                    rotateSelectedPattern(this._patternState);
                     eventBus.emit(Events.PATTERN_ROTATION_CHANGED, {
                         pattern: this._patternState.pattern,
                         rotation: this._patternState.rotation
@@ -1015,6 +1013,7 @@ class UIController {
         this._patternState.pattern = null;
         this._patternState.key = null;
         this._patternState.rotation = 0;
+        this._patternState.mirrored = false;
 
         document.querySelectorAll('.pattern-btn-horizontal').forEach(btn => {
             btn.classList.remove('active');

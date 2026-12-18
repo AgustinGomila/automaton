@@ -47,7 +47,7 @@ internationalization.
 
 - Free drawing, paint bucket (flood fill), and rectangular selection
 - Move, copy, and paste selected areas with extended-state support (Generations, WireWorld, Langton, RD-2D)
-- Pattern rotation (right-click or R key)
+- Pattern rotation (right-click or R key) and horizontal mirror (Alt + right-click)
 - Unlimited undo/redo history (Ctrl+Z / Ctrl+Shift+Z)
 - Import and export patterns in RLE and MCL (WireWorld) formats. The rule is exported in Golly notation:
   `B3/S23` for Moore radius 1 and HROT for every other neighborhood (`R5,C0,S34-58,B34-45,NM`, `NN`, `N@…`).
@@ -119,6 +119,7 @@ Details of each optimization, with measurements and the discarded ones, are in
 |-----------------------------------|--------------------------------------------------|
 | Left click                        | Draw cell or place selected pattern              |
 | Right click                       | Rotate selected pattern 90°                      |
+| Alt + Right click                 | Mirror selected pattern as currently shown       |
 | Drag                              | Draw freely                                      |
 | Ctrl + Click / Drag               | Erase cells                                      |
 | Shift + Drag                      | Select rectangular area                          |

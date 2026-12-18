@@ -10,7 +10,7 @@ import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {DrawingTool} from './drawing-tool.js';
 import {StrokeSmoother} from './stroke-smoother.js';
 import {SelectionManager} from './selection-manager.js';
-import {getPatternWithRotation} from '../config/patterns.js';
+import {mirrorSelectedPattern, rotateSelectedPattern} from '../config/patterns.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {t} from './i18n.js';
 
@@ -735,11 +735,9 @@ class CanvasController {
         }
 
         if (this._patternState.pattern && this._patternState.pattern.pattern !== 'random') {
-            this._patternState.rotation = (this._patternState.rotation + 90) % 360;
-            this._patternState.pattern = getPatternWithRotation(
-                this._patternState.key,
-                this._patternState.rotation
-            );
+            // Alt + clic derecho espeja el patrón tal como se ve; clic derecho rota 90°
+            if (e.altKey) mirrorSelectedPattern(this._patternState);
+            else rotateSelectedPattern(this._patternState);
 
             eventBus.emit(Events.PATTERN_ROTATION_CHANGED, {
                 pattern: this._patternState.pattern,

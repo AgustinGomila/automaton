@@ -2,13 +2,15 @@
  * scripts/config/patterns.js
  *
  * PatternManager: gestión de selección, preview e influencia de patrones.
- * Funciones auxiliares: rotateMatrix, getPatternWithRotation.
+ * Funciones auxiliares: rotateMatrix, getPatternWithRotation, rotateSelectedPattern,
+ * mirrorSelectedPattern.
  *
  * Cambios respecto a la versión global:
  *   - window.PATTERNS → patternLoader.PATTERNS
  *   - window.RULES    → rulesLoader.RULES
  *   - window.t()      → importado de i18n.js
- *   - Exporta PatternManager y getPatternWithRotation.
+ *   - Exporta PatternManager, getPatternWithRotation y las transformaciones del
+ *     patrón seleccionado (rotar, espejar).
  */
 
 import {eventBus, Events} from '../infrastructure/event-bus.js';
@@ -45,27 +47,30 @@ function rotateMatrix(matrix) {
 }
 
 /**
- * Devuelve el patrón con la rotación indicada aplicada.
- * @param   {string} patternKey
- * @param   {number} rotation   — 0 | 90 | 180 | 270
- * @returns {{ name, description, color, pattern, rotation } | null}
+ * Devuelve el patrón con la transformación indicada: primero el espejo horizontal
+ * (si mirrored), después la rotación horaria.
+ * @param   {string}  patternKey
+ * @param   {number}  rotation   — 0 | 90 | 180 | 270
+ * @param   {boolean} [mirrored]
+ * @returns {{ name, description, color, pattern, rotation, mirrored } | null}
  */
-function getPatternWithRotation(patternKey, rotation = 0) {
+function getPatternWithRotation(patternKey, rotation = 0, mirrored = false) {
     const patterns = patternLoader.PATTERNS;
     if (!patterns[patternKey]) return null;
 
     const original = patterns[patternKey];
-    if (original.pattern === 'random' || rotation === 0) {
+    if (original.pattern === 'random' || (rotation === 0 && !mirrored)) {
         return {
             name: original.name,
             description: original.description,
             color: original.color,
             pattern: original.pattern,
-            rotation: 0
+            rotation: 0,
+            mirrored: false
         };
     }
 
-    let rotatedPattern = original.pattern;
+    let rotatedPattern = mirrored ? original.pattern.map(row => [...row].reverse()) : original.pattern;
     const rotations = rotation / 90;
     for (let i = 0; i < rotations; i++) {
         rotatedPattern = rotateMatrix(rotatedPattern);
@@ -76,8 +81,31 @@ function getPatternWithRotation(patternKey, rotation = 0) {
         description: original.description,
         color: original.color,
         pattern: rotatedPattern,
-        rotation
+        rotation,
+        mirrored
     };
+}
+
+/**
+ * Rota 90° en sentido horario el patrón seleccionado (estado compartido
+ * {pattern, key, rotation, mirrored}) y recalcula su matriz.
+ * @param {{pattern, key, rotation, mirrored}} state
+ */
+function rotateSelectedPattern(state) {
+    state.rotation = (state.rotation + 90) % 360;
+    state.pattern = getPatternWithRotation(state.key, state.rotation, !!state.mirrored);
+}
+
+/**
+ * Espeja horizontalmente el patrón seleccionado tal como se ve. El estado aplica
+ * el espejo antes de la rotación, y espejar después de rotar r equivale a espejar
+ * antes y rotar −r (M·Rr = R−r·M): se invierte el espejo y la rotación.
+ * @param {{pattern, key, rotation, mirrored}} state
+ */
+function mirrorSelectedPattern(state) {
+    state.mirrored = !state.mirrored;
+    state.rotation = (360 - state.rotation) % 360;
+    state.pattern = getPatternWithRotation(state.key, state.rotation, state.mirrored);
 }
 
 // =========================================
@@ -93,7 +121,7 @@ class PatternManager {
 
         // Estado del patrón seleccionado — puede ser reemplazado por una
         // referencia compartida con UIController via setPatternState().
-        this._patternState = {pattern: null, key: null, rotation: 0};
+        this._patternState = {pattern: null, key: null, rotation: 0, mirrored: false};
 
         // Filtro activo: { mode, rule }
         this._filter = {mode: SpecialEngineManager.MODES.STANDARD, rule: null};
@@ -251,7 +279,7 @@ class PatternManager {
 
             const categoryText = pattern.category ? `[${pattern.category}]\n` : '';
             const cellCountText = pattern.cellCount ? `\n ${t('patterns.cells', {count: pattern.cellCount})}` : '';
-            patternBtn.dataset.tooltip = `${categoryText}${pattern.description}${cellCountText}\n\n${t('patterns.rotate')}`;
+            patternBtn.dataset.tooltip = `${categoryText}${pattern.description}${cellCountText}\n\n${t('patterns.rotate')}\n${t('patterns.mirror')}`;
 
             const thumbnail = document.createElement('div');
             thumbnail.className = 'pattern-thumb-horizontal';
@@ -295,6 +323,7 @@ class PatternManager {
                 document.querySelectorAll('.pattern-btn-horizontal').forEach(btn => btn.classList.remove('active'));
                 patternBtn.classList.add('active');
                 this._patternState.rotation = 0;
+                this._patternState.mirrored = false;
                 this._patternState.key = key;
                 this._patternState.pattern = getPatternWithRotation(key, 0);
                 this._updatePatternInfo();
@@ -305,15 +334,15 @@ class PatternManager {
                 e.preventDefault();
                 e.stopPropagation();
                 if (patternBtn.classList.contains('active') && pattern.pattern !== 'random') {
-                    this._patternState.rotation = (this._patternState.rotation + 90) % 360;
-                    this._patternState.pattern = getPatternWithRotation(key, this._patternState.rotation);
+                    // Alt + clic derecho espeja; clic derecho rota 90°
+                    if (e.altKey) mirrorSelectedPattern(this._patternState);
+                    else rotateSelectedPattern(this._patternState);
 
                     const canvas = thumbnail.querySelector('canvas');
                     if (canvas) {
                         const ctx = canvas.getContext('2d');
                         ctx.clearRect(0, 0, 40, 40);
-                        const rotatedPattern = getPatternWithRotation(key, this._patternState.rotation);
-                        this._renderPatternToCanvas(ctx, rotatedPattern.pattern, pattern.color);
+                        this._renderPatternToCanvas(ctx, this._patternState.pattern.pattern, pattern.color);
                     }
                     this._updatePatternInfo();
                     eventBus.emit(Events.PATTERN_UPDATED, {pattern: this._patternState.pattern});
@@ -330,11 +359,12 @@ class PatternManager {
         if (prevKey && patterns[prevKey] && this._isPatternVisible(patterns[prevKey])) {
             const btn = container.querySelector(`[data-pattern-key="${prevKey}"]`);
             if (btn) btn.classList.add('active');
-            this._patternState.pattern = getPatternWithRotation(prevKey, prevRotation);
+            this._patternState.pattern = getPatternWithRotation(prevKey, prevRotation, !!this._patternState.mirrored);
         } else {
             this._patternState.key = null;
             this._patternState.pattern = null;
             this._patternState.rotation = 0;
+            this._patternState.mirrored = false;
             // Si había un patrón seleccionado que dejó de ser visible tras el re-render,
             // se notifica el clear para refrescar el indicador de modo dibujo.
             if (prevKey) eventBus.emit(Events.PATTERN_CLEARED);
@@ -409,7 +439,8 @@ class PatternManager {
             return;
         }
 
-        const pattern = getPatternWithRotation(this._patternState.key, this._patternState.rotation);
+        const pattern = getPatternWithRotation(this._patternState.key, this._patternState.rotation,
+            !!this._patternState.mirrored);
         const patterns = patternLoader.PATTERNS;
 
         if (nameEl && detailsEl && pattern) {
@@ -424,8 +455,10 @@ class PatternManager {
                 return;
             }
 
-            const rotationText = this._patternState.rotation > 0 ? ` (${this._patternState.rotation}°)` : '';
-            nameEl.textContent = `${pattern.name}${rotationText}`;
+            const transforms = [];
+            if (pattern.rotation > 0) transforms.push(`${pattern.rotation}°`);
+            if (pattern.mirrored) transforms.push(t('patterns.mirrored'));
+            nameEl.textContent = transforms.length ? `${pattern.name} (${transforms.join(', ')})` : pattern.name;
 
             const categoryText = originalPattern.category
                 ? t('patterns.category', {category: originalPattern.category})
@@ -599,4 +632,4 @@ class PatternManager {
     }
 }
 
-export {PatternManager, getPatternWithRotation};
+export {PatternManager, getPatternWithRotation, rotateSelectedPattern, mirrorSelectedPattern};
