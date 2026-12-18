@@ -703,9 +703,65 @@ en el tope del refresco (16.6 ms, jitter ±0.2 ms).
 Prototipo sin leer el grid al registrar (estado deducido al pintar): 0.46 ms/paso, pero
 una celda editada en pausa cambiaba de color. Se descartó por eso.
 
+### 2026-12 (IX) — Triangle: bit de nacimiento en la lista de cambios del kernel
+
+Con la actividad en un byte por celda, registrar un cambio seguía leyendo el grid para
+saber si la celda nació: 1.19 ms/paso con la regla 50 (~190K cambios), contra 0.46 ms del
+prototipo sin esa lectura.
+
+**Cambio:** el kernel WASM (`triangle-step.wat`) marca en el **bit 31** del índice
+empaquetado si la celda nació. El bit está libre: q < 4000 (`MAX_CELLS` × 2). Por bloque
+de 16 hace un `i8x16.bitmask` más (los carriles con estado nuevo 1), y por celda cambiada
+desplaza el bit de su carril. `_applyRuleJs` emite el mismo bit (`next << 31`). Los
+renderers leen q como `(p >>> 16) & 0x7FFF`, y `TriangleWebGL2Renderer` registra sin leer
+el grid: `act[idx] = (p >>> 24) & ACT_BORN`.
+
+**El bit solo se pide cuando sirve.** Con muchos cambios el efecto de actividad se pausa
+(`AppConfig.RENDER.ACTIVITY_MAX_CHANGE_FRACTION`, el 20% que antes era un literal en tres
+renderers), y el bit costaba ~9% del paso con la regla 110 (58% de cambios). El parámetro
+`withBorn` del kernel elige, una vez por bloque y igual en todo el paso, entre el bucle con
+bit y el de siempre. `TriangleEngine` lo predice con el paso anterior (`_wantBornBit`).
+Si la predicción falla, el paso cae bajo el 20% sin bit y el renderer registra leyendo el
+grid (`hasBornBit = false`). Ambos bucles usan la base del bloque precalculada
+(`(q << 16) | r`), una operación menos por cambio que antes.
+
+**Verificado:** paridad exacta WASM ↔ JS en 196 combinaciones (7 tamaños × 7 reglas × wrap
+× `withBorn`): grid, lista en el mismo orden y bit (17.6M cambios, bit igual al estado
+nuevo). El binario de HEAD se reprodujo byte a byte con `wabt` antes de compilar el nuevo.
+En la app (headless): born/dying igual al modelo independiente con lotes de 3–4 pasos,
+transición con predicción fallida (`41.6%:grid … 18.8%:grid 16.7%:bit`), edición en pausa,
+destroboscopio, límite por población y sync de `automaton.grid`.
+
+| Triangle, 3062×795, 10x (2 rep. intercaladas, headless) | Antes            | Después          |
+|---------------------------------------------------------|------------------|------------------|
+| registro de actividad, regla 50                         | 1.19–1.22 ms/paso | **0.43–0.45 ms/paso** |
+| gen/s, regla 50 (N/frame)                               | 112–118 (~1.9)   | **166–177 (~2.9)** |
+| `_applyRule`, regla 110                                 | 2.30–2.37 ms     | **2.21 ms**      |
+| gen/s, regla 110 (N/frame)                              | 196–211 (~3.4)   | **228–231 (~3.8)** |
+
+| Triangle, 2990×713, zoom 1, 10x (overlay, Chrome 159) | Antes        | Después          |
+|--------------------------------------------------------|--------------|------------------|
+| gen/s, regla 50 (N/frame)                              | 178 (3)      | **238 (4)**      |
+| gen/s, regla 110 (N/frame)                             | 260 (5)      | **293 (5)**      |
+| render, regla 50                                       | 2.2 ms       | 2.0 ms           |
+| fps                                                    | 61           | 60–61            |
+
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Triangle: bit de nacimiento siempre, o con dos bucles por bloque
+
+Dos variantes previas al flag `withBorn` (ver 2026-12 (IX)), medidas con 2 repeticiones
+intercaladas en headless contra el kernel sin bit:
+
+- **Bit siempre:** regla 50 de 117 a 178 gen/s, pero `_applyRule` con la 110 pasó de 2.33
+  a 2.53 ms y sus gen/s de 203 a 178 (−12%). El bit agrega 3–4 instrucciones por cambio
+  en el bucle más caliente, y la 110 no lo usa (su actividad está pausada).
+- **Dos bucles por bloque** (nacidas con la base `| 0x80000000`, después muertas; sin
+  trabajo extra por cambio): peor. `_applyRule` 2.86–2.91 ms con la 110 y 1.94 ms con la
+  50 (antes 1.67). Dos salidas de bucle por bloque fallan más en la predicción de saltos
+  que las instrucciones que ahorran. Además rompía el orden celda a celda con el JS.
 
 ### 2026-06 — #3: `hex-engine.js` — `push({x,y})` → índice empaquetado
 
@@ -763,9 +819,6 @@ sobre el caso real, no sobre un estado sintético.
 
 ## Pendientes (plan priorizado)
 
-- **Triangle — estado nuevo en la lista de cambios.** Registrar la actividad lee el grid
-  por cambio (1.19 ms/paso contra 0.46 ms sin leerlo). El kernel WASM podría marcar en un
-  bit libre del índice empaquetado si la celda nació (q < 32768). Requiere cambiar el WAT.
 - **Triangle — copia y subida del estado al render.** El path pixel copia y sube ~2 MB de
   estado por frame (columnas visibles a una textura `R8UI`). Con el grid ya en memoria
   WASM contigua por columna, evaluar subir directo desde esa memoria. Medir en el

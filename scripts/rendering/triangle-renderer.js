@@ -256,7 +256,7 @@ class TriangleRenderer {
         // (sets O(N)) y visualmente poco significativo — saltearlo este frame.
         // Las celdas que enfriaban vuelven a su edad base: vaciar los Set sin
         // restaurarlas dejaba su color born/dying fijo.
-        if (changedCells.length > total * 0.2) {
+        if (changedCells.length > total * AppConfig.RENDER.ACTIVITY_MAX_CHANGE_FRACTION) {
             for (const idx of this._coolingCells) this._activityAges[idx] = cooldown;
             for (const idx of this._dyingCells) this._dyingAges[idx] = cooldown;
             this._coolingCells.clear();
@@ -266,7 +266,7 @@ class TriangleRenderer {
 
         for (let i = 0; i < changedCells.length; i++) {
             const cell = changedCells[i];
-            const q = cell >>> 16;
+            const q = (cell >>> 16) & 0x7FFF;   // bit 31: nació (ver TriangleEngine)
             const r = cell & 0xFFFF;
             const idx = q * rows + r;
 

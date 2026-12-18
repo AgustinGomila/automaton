@@ -116,6 +116,14 @@ export const AppConfig = Object.freeze({
          */
         ACTIVITY_COOLDOWN: 3,
 
+        /**
+         * Fracción del grid que, si cambia en un paso, pausa el efecto de actividad
+         * (poco visible y caro con tantos cambios). Los renderers de Triangle y Hex
+         * la aplican al registrar, y TriangleEngine la usa para predecir si pedir
+         * al kernel WASM el bit de nacimiento.
+         */
+        ACTIVITY_MAX_CHANGE_FRACTION: 0.2,
+
         /** Colores por defecto de los 4 estados binarios. */
         COLOR_DEAD: '#0f172a',
         COLOR_ALIVE: '#059669',

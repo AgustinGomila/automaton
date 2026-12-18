@@ -1,5 +1,6 @@
 ;; Paso de Triangle (ETA) con SIMD: 16 triángulos por iteración.
-;; Misma regla y mismo orden de celdas cambiadas que TriangleEngine._applyRule (JS).
+;; Misma regla y misma lista de celdas cambiadas (orden y, con withBorn, bit de
+;; nacimiento) que TriangleEngine._applyRuleJs.
 ;; Host: triangle-step-wasm.js (binario embebido en base64).
 ;;
 ;; Layout (lo arma el host): columnas de `stride` bytes, múltiplo de 16 y ≥ h + 2;
@@ -11,19 +12,23 @@
 ;; Los bytes de [h, stride) son basura: se calculan pero se descartan con la máscara
 ;; de la última iteración.
 ;;
-;; Compilar: wat2wasm --enable-simd triangle-step.wat -o triangle-step.wasm
+;; Compilar: wat2wasm --enable-simd triangle-step.wat -o triangle-step.wasm (o el paquete
+;; npm wabt fuera del repo: parseWat + toBinary con {simd: true})
 (module
   (import "env" "memory" (memory 1))
 
   ;; tbl: 16 bytes, entradas 0..7 = regla[estado·4 + suma], 8..15 = 0
-  ;; out: Uint32 por celda cambiada, (q << 16) | r
+  ;; out: Uint32 por celda cambiada, (q << 16) | r. Con withBorn ≠ 0, el bit 31 en 1 si la
+  ;;      celda nació (estado nuevo 1); sin él, siempre 0. q < 32768: el bit 31 no pisa a q.
   ;; devuelve la cantidad de celdas cambiadas
   (func (export "step")
         (param $src i32) (param $dst i32) (param $zero i32) (param $out i32)
         (param $w i32) (param $h i32) (param $stride i32) (param $wrap i32) (param $tbl i32)
+        (param $withBorn i32)
         (result i32)
     (local $q i32) (local $c i32) (local $l i32) (local $rt i32) (local $d i32)
     (local $r i32) (local $n i32) (local $bits i32) (local $packed i32) (local $rem i32)
+    (local $born i32) (local $t i32) (local $base i32)
     (local $table v128) (local $mask v128) (local $cur v128) (local $next v128)
 
     (local.set $table (v128.load (local.get $tbl)))
@@ -100,18 +105,38 @@
               (then (local.set $bits
                 (i32.and (local.get $bits)
                   (i32.sub (i32.shl (i32.const 1) (local.get $rem)) (i32.const 1))))))
+            ;; r es múltiplo de 16: base + t = (q << 16) | (r + t)
+            (local.set $base (i32.or (local.get $packed) (local.get $r)))
 
-            (block $bdone
-              (loop $bloop
-                (br_if $bdone (i32.eqz (local.get $bits)))
-                (i32.store
-                  (i32.add (local.get $out) (i32.shl (local.get $n) (i32.const 2)))
-                  (i32.or (local.get $packed)
-                    (i32.add (local.get $r) (i32.ctz (local.get $bits)))))
-                (local.set $n (i32.add (local.get $n) (i32.const 1)))
-                (local.set $bits
-                  (i32.and (local.get $bits) (i32.sub (local.get $bits) (i32.const 1))))
-                (br $bloop)))
+            ;; Con withBorn, el bit 31 de cada entrada es el estado nuevo (carriles en 1
+            ;; de $born). Sin él, el bucle de siempre: el bit cuesta ~10% del paso con
+            ;; muchos cambios. La rama es la misma en todo el paso (predicción perfecta).
+            (if (local.get $withBorn)
+              (then
+                (local.set $born (i8x16.bitmask (i8x16.shl (local.get $next) (i32.const 7))))
+                (block $bdone
+                  (loop $bloop
+                    (br_if $bdone (i32.eqz (local.get $bits)))
+                    (local.set $t (i32.ctz (local.get $bits)))
+                    (i32.store
+                      (i32.add (local.get $out) (i32.shl (local.get $n) (i32.const 2)))
+                      (i32.or (i32.add (local.get $base) (local.get $t))
+                        (i32.shl (i32.shr_u (local.get $born) (local.get $t)) (i32.const 31))))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (local.set $bits
+                      (i32.and (local.get $bits) (i32.sub (local.get $bits) (i32.const 1))))
+                    (br $bloop))))
+              (else
+                (block $pdone
+                  (loop $ploop
+                    (br_if $pdone (i32.eqz (local.get $bits)))
+                    (i32.store
+                      (i32.add (local.get $out) (i32.shl (local.get $n) (i32.const 2)))
+                      (i32.add (local.get $base) (i32.ctz (local.get $bits))))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (local.set $bits
+                      (i32.and (local.get $bits) (i32.sub (local.get $bits) (i32.const 1))))
+                    (br $ploop)))))
 
             (local.set $r (i32.add (local.get $r) (i32.const 16)))
             (br $rloop)))

@@ -18,7 +18,7 @@
  */
 class TriangleStepWasm {
     static WASM_BASE64 =
-        'AGFzbQEAAAABDgFgCX9/f39/f39/fwF/Ag8BA2VudgZtZW1vcnkCAAEDAgEABwgBBHN0ZXAAAAq3AwG0AwIKfwR7IAj9AAQAIRNBACEPQQAhCQJAA0AgCSAETw0BIAAgCSAGbGohCiABIAkgBmxqIQ0gCUEASwR/IAogBmsFIAcEfyAAIARBAWsgBmxqBSACCwshCyAJIARBAWtJBH8gCiAGagUgBwR/IAAFIAILCyEMIApBAWsgBwR/IAogBUEBa2otAAAFQQALOgAAIAogBWogBwR/IAotAAAFQQALOgAAIAlBAXEEe/0MAP8A/wD/AP8A/wD/AP8A/wX9DP8A/wD/AP8A/wD/AP8A/wALIRQgCUEQdCERQQAhDgJAA0AgDiAFTw0BIAogDmr9AAQAIRUgEyAVQQL9ayALIA5q/QAEACAMIA5q/QAEAP1uIAogDmpBAWr9AAQAIAogDmpBAWv9AAQAIBT9Uv1u/W79DiEWIA0gDmogFv0LBAAgFiAV/VFBB/1r/WQhECAFIA5rIRIgEkEQSQRAIBBBASASdEEBa3EhEAsCQANAIBBFDQEgAyAPQQJ0aiARIA4gEGhqcjYCACAPQQFqIQ8gECAQQQFrcSEQDAALCyAOQRBqIQ4MAAsLIAlBAWohCQwACwsgDws=';
+        'AGFzbQEAAAABDwFgCn9/f39/f39/f38BfwIPAQNlbnYGbWVtb3J5AgABAwIBAAcIAQRzdGVwAAAKhwQBhAQCDX8EeyAI/QAEACEXQQAhEEEAIQoCQANAIAogBE8NASAAIAogBmxqIQsgASAKIAZsaiEOIApBAEsEfyALIAZrBSAHBH8gACAEQQFrIAZsagUgAgsLIQwgCiAEQQFrSQR/IAsgBmoFIAcEfyAABSACCwshDSALQQFrIAcEfyALIAVBAWtqLQAABUEACzoAACALIAVqIAcEfyALLQAABUEACzoAACAKQQFxBHv9DAD/AP8A/wD/AP8A/wD/AP8F/Qz/AP8A/wD/AP8A/wD/AP8ACyEYIApBEHQhEkEAIQ8CQANAIA8gBU8NASALIA9q/QAEACEZIBcgGUEC/WsgDCAPav0ABAAgDSAPav0ABAD9biALIA9qQQFq/QAEACALIA9qQQFr/QAEACAY/VL9bv1u/Q4hGiAOIA9qIBr9CwQAIBogGf1RQQf9a/1kIREgBSAPayETIBNBEEkEQCARQQEgE3RBAWtxIRELIBIgD3IhFiAJBEAgGkEH/Wv9ZCEUAkADQCARRQ0BIBFoIRUgAyAQQQJ0aiAWIBVqIBQgFXZBH3RyNgIAIBBBAWohECARIBFBAWtxIREMAAsLBQJAA0AgEUUNASADIBBBAnRqIBYgEWhqNgIAIBBBAWohECARIBFBAWtxIREMAAsLCyAPQRBqIQ8MAAsLIApBAWohCgwACwsgEAs=';
 
     /** Módulo compilado una vez: undefined = sin intentar, null = no disponible. */
     static _module = undefined;
@@ -53,7 +53,7 @@ class TriangleStepWasm {
         /** Tres grids de columnas sobre la memoria: [visible, siguiente, twin]. */
         this.grids = gridBases.map((base) =>
             Array.from({length: w}, (_, q) => new Uint8Array(buffer, base + q * this.stride, h)));
-        /** Celdas cambiadas del último paso, (q << 16) | r: una entrada por celda. */
+        /** Celdas cambiadas del último paso, (q << 16) | r (| nació << 31): una por celda. */
         this.changed = new Uint32Array(buffer, this._out, w * h);
         this._table = new Uint8Array(buffer, this._tbl, 8);   // bytes 8..15 quedan en 0
     }
@@ -96,17 +96,20 @@ class TriangleStepWasm {
 
     /**
      * Aplica `table` de src → dst y escribe en `changed` las celdas que cambian, en el
-     * mismo orden que el paso en JS. src y dst deben ser grids de esta instancia (owns).
+     * mismo orden que el paso en JS: (q << 16) | r y, con withBorn, el bit 31 en 1 si la
+     * celda nació (sin él, 0: ahorra ~10% del paso con muchos cambios). src y dst deben
+     * ser grids de esta instancia (owns).
      * @param {Uint8Array[]} src
      * @param {Uint8Array[]} dst
      * @param {Uint8Array} table - 8 entradas: regla[estado·4 + suma de vecinos]
      * @param {boolean} wrap
+     * @param {boolean} withBorn - marcar en el bit 31 las celdas que nacieron
      * @returns {number} celdas cambiadas
      */
-    step(src, dst, table, wrap) {
+    step(src, dst, table, wrap, withBorn) {
         this._table.set(table);
         return this._step(src[0].byteOffset, dst[0].byteOffset, this._zero, this._out,
-            this.width, this.height, this.stride, wrap ? 1 : 0, this._tbl);
+            this.width, this.height, this.stride, wrap ? 1 : 0, this._tbl, withBorn ? 1 : 0);
     }
 }
 

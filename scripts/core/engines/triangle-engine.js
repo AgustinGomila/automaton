@@ -1,5 +1,6 @@
 import {TriangleGridManager} from '../triangle-grid-manager.js';
 import {TriangleStepWasm} from './triangle-step-wasm.js';
+import {AppConfig} from '../../utils/config.js';
 
 /**
  * TriangleEngine - Motor de Autómatas Triangulares Elementales (ETA)
@@ -25,7 +26,9 @@ class TriangleEngine {
         this._twinRuleTable = new Uint8Array(8);
 
         this._ruleTable = new Uint8Array(8);
-        // Celdas cambiadas del último paso, empaquetadas (q << 16) | r: vista sobre
+        // Celdas cambiadas del último paso, empaquetadas (q << 16) | r con el bit 31
+        // en 1 si la celda nació, cuando _changesHaveBornBit (q < 32768; leer q como
+        // (p >>> 16) & 0x7FFF): vista sobre
         // _changedBuf (Uint32Array, una entrada por celda, sin tope)
         this._changedBuf = new Uint32Array(0);
         this._changedCells = this._changedBuf;
@@ -35,6 +38,13 @@ class TriangleEngine {
         this._wasm = null;      // TriangleStepWasm del tamaño actual, o null sin soporte
         // Hubo pasos desde la última syncBatch(): automaton.grid está desactualizado
         this._rectStale = false;
+        // Pedir al kernel WASM el bit de nacimiento (bit 31 de cada cambio) en el
+        // próximo paso. Solo lo usa el efecto de actividad, que se pausa con más de
+        // ACTIVITY_MAX_CHANGE_FRACTION de cambios: se predice con el paso anterior,
+        // porque con muchos cambios el bit cuesta ~10% del paso.
+        this._wantBornBit = true;
+        // La lista de cambios del último paso trae el bit de nacimiento
+        this._changesHaveBornBit = false;
 
         this.initialized = false;
 
@@ -205,8 +215,10 @@ class TriangleEngine {
         // automaton.grid se sincroniza una vez por lote (syncBatch), no por paso
         this._rectStale = true;
 
+        this._wantBornBit = changedCount <= w * h * AppConfig.RENDER.ACTIVITY_MAX_CHANGE_FRACTION;
+
         if (this.automaton && changedCount > 0) {
-            this.automaton.renderer.updateActivityAges?.(this._changedCells);
+            this.automaton.renderer.updateActivityAges?.(this._changedCells, this._changesHaveBornBit);
         }
 
         return mainChanged > 0;   // cambios del paso principal, no del twin
@@ -218,20 +230,25 @@ class TriangleEngine {
      *   △ (q+r par): vecinos izquierda, derecha y abajo
      *   ▽ (q+r impar): arriba, izquierda y derecha
      * Índice de regla: estado·4 + suma de vecinos.
+     * Deja en _changesHaveBornBit si la lista trae el bit de nacimiento: el JS
+     * siempre; el WASM, si _wantBornBit.
      * @returns {number} celdas cambiadas
      */
     _applyRule(src, dst, table, w, h, wrap) {
         const wasm = this._wasm;
         if (wasm && wasm.height === h && wasm.owns(src) && wasm.owns(dst) && this._changedBuf === wasm.changed) {
-            return wasm.step(src, dst, table, wrap);
+            this._changesHaveBornBit = this._wantBornBit;
+            return wasm.step(src, dst, table, wrap, this._wantBornBit);
         }
+        this._changesHaveBornBit = true;
         return this._applyRuleJs(src, dst, table, w, h, wrap);
     }
 
     /**
      * Paso en JS (sin WebAssembly SIMD). Recorrido por columna (layout grid[q][r])
      * con las columnas vecinas resueltas una vez por q; sin wrap, el vecino fuera
-     * del borde es _zeroCol. Mismo resultado y mismo orden de cambios que el WASM.
+     * del borde es _zeroCol. Mismo resultado y misma lista de cambios que el WASM
+     * (orden y bit 31 de nacimiento, que el JS emite siempre).
      * @returns {number} celdas cambiadas
      */
     _applyRuleJs(src, dst, table, w, h, wrap) {
@@ -258,7 +275,7 @@ class TriangleEngine {
                 else sum += r > 0 ? col[r - 1] : upEdge;                           // ▽
                 const next = table[(cur << 2) | sum];
                 out[r] = next;
-                if (next !== cur) buf[n++] = packed | r;
+                if (next !== cur) buf[n++] = packed | r | (next << 31);
             }
         }
         return n;

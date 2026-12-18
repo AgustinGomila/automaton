@@ -37,8 +37,8 @@ controladores reciben callbacks inyectados en el constructor en lugar de referen
 en `window.app` (`app.automaton`, `app.uiController`).
 
 **Layout del grid:** column-major. `grid[x]` es un `Uint8Array` con la columna `x` (`grid[x][y]`); los buffers planos
-(WASM, workers) usan `i = x·gh + y`. Las celdas cambiadas se pasan empaquetadas como `(x << 16) | y`. Los bucles
-calientes recorren por columna.
+(WASM, workers) usan `i = x·gh + y`. Las celdas cambiadas se pasan empaquetadas como `(x << 16) | y` (en Triangle el
+bit 31 puede marcar que la celda nació: leer x como `(p >>> 16) & 0x7FFF`). Los bucles calientes recorren por columna.
 
 **Bucle de simulación** (`AnimationLoop` en `app/automaton-loop.js`, RAF con 10 niveles de velocidad):
 

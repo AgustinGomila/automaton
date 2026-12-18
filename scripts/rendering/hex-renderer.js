@@ -192,7 +192,7 @@ class HexRenderer {
         // Si más del 20% del grid cambió, el tracking de actividad es costoso
         // (~18 ms/paso en 1600×850) y visualmente poco significativo: el efecto
         // se pausa este frame y las celdas que enfriaban vuelven a su color base.
-        if (changedCells.length > total * 0.2) {
+        if (changedCells.length > total * AppConfig.RENDER.ACTIVITY_MAX_CHANGE_FRACTION) {
             this._dropActivityLists();
             return;
         }
