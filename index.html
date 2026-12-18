@@ -17,6 +17,32 @@
 
         <h1><i class="fas fa-cogs"></i> <span id="headerTitleText">Autómata - Conway's Life</span></h1>
 
+        <!-- Selector de idioma (desktop; en móvil queda el select del panel) -->
+        <div aria-label="Idioma" class="lang-switch" data-i18n="header.language" data-i18n-attr="aria-label"
+             role="group">
+            <button aria-label="Español" aria-pressed="false" class="lang-btn" data-locale="es" title="Español"
+                    type="button">
+                <svg aria-hidden="true" viewBox="0 0 750 500">
+                    <rect fill="#AA151B" height="500" width="750"/>
+                    <rect fill="#F1BF00" height="250" width="750" y="125"/>
+                </svg>
+            </button>
+            <button aria-label="English" aria-pressed="false" class="lang-btn" data-locale="en" title="English"
+                    type="button">
+                <svg aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="0 0 60 30">
+                    <clipPath id="langFlagUkClip">
+                        <path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z"/>
+                    </clipPath>
+                    <path d="M0,0 v30 h60 v-30 z" fill="#012169"/>
+                    <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
+                    <path clip-path="url(#langFlagUkClip)" d="M0,0 L60,30 M60,0 L0,30" stroke="#C8102E"
+                          stroke-width="4"/>
+                    <path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/>
+                    <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" stroke-width="6"/>
+                </svg>
+            </button>
+        </div>
+
         <div class="rules-mobile-toggle" id="rulesToggle">
             <i class="fas fa-info-circle"></i>
         </div>
@@ -112,7 +138,8 @@
                                             <label for="survivalInput">
                                                 <i class="fas fa-heart"></i> S (<span data-i18n="header.rules.survival">Supervivencia</span>):
                                             </label>
-                                            <input id="survivalInput" inputmode="numeric" maxlength="9" placeholder="0–8"
+                                            <input id="survivalInput" inputmode="numeric" maxlength="9"
+                                                   placeholder="0–8"
                                                    type="text" value="23">
                                         </div>
                                         <!-- Texto según la vecindad: lo escribe RuleController.updateRuleFormatHint() -->
@@ -805,7 +832,7 @@
                         <i class="fas fa-times"></i> <span data-i18n="mobile.close">Cerrar Configuración</span>
                     </button>
 
-                    <div class="config-group" style="margin-top: 15px;">
+                    <div class="config-group language-config" style="margin-top: 15px;">
                         <label for="languageSelect">
                             <i class="fas fa-globe"></i> <span data-i18n="config.language">Idioma:</span>
                         </label>

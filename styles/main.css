@@ -51,7 +51,7 @@ body {
    ============================================================ */
 header {
     display: grid;
-    grid-template-areas: "title title" "rules rules";
+    grid-template-areas: "title lang" "rules rules";
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: 4px 10px;
@@ -77,6 +77,45 @@ h1 {
 
 h1 i {
     color: var(--primary);
+}
+
+/* Selector de idioma con banderas (solo desktop: ver media queries) */
+.lang-switch {
+    grid-area: lang;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.lang-btn {
+    display: flex;
+    padding: 0;
+    width: 30px;
+    height: 20px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+    background: none;
+    cursor: pointer;
+    opacity: 0.4;
+    transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.lang-btn svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.lang-btn:hover,
+.lang-btn:focus-visible {
+    opacity: 0.8;
+}
+
+.lang-btn[aria-pressed="true"] {
+    opacity: 1;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
 }
 
 .rules {
@@ -2165,6 +2204,11 @@ canvas {
         font-size: 0.9rem;
     }
 
+    /* En móvil el idioma se elige con el select del panel */
+    .lang-switch {
+        display: none;
+    }
+
     /* Mostrar botones de menú y reglas */
     .mobile-menu-btn,
     .rules-mobile-toggle {
@@ -2723,10 +2767,11 @@ canvas {
         pointer-events: all !important;
     }
 
-    /* Ocultar elementos exclusivamente móviles */
+    /* Ocultar elementos exclusivamente móviles (el idioma se elige con las banderas del header) */
     .mobile-menu-btn,
     .rules-mobile-toggle,
-    .mobile-panel-close {
+    .mobile-panel-close,
+    .language-config {
         display: none !important;
     }
 

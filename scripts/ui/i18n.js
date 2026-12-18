@@ -47,7 +47,24 @@ class I18n {
             });
         }
 
+        // Banderas del header (desktop)
+        for (const btn of document.querySelectorAll('.lang-btn')) {
+            btn.addEventListener('click', () => this.setLocale(btn.dataset.locale));
+        }
+        this._syncLanguageButtons();
+
         console.debug('🌐 I18n DOM inicializado');
+    }
+
+    /**
+     * Marca la bandera del idioma activo en el header.
+     * @private
+     */
+    _syncLanguageButtons() {
+        if (typeof document === 'undefined') return;
+        for (const btn of document.querySelectorAll('.lang-btn')) {
+            btn.setAttribute('aria-pressed', String(btn.dataset.locale === this.currentLocale));
+        }
     }
 
     /**
@@ -160,6 +177,7 @@ class I18n {
                 'config.special.title': 'Especial',
                 'standard.enable': 'Modo 2D Estándar',
                 'config.language': 'Idioma:',
+                'header.language': 'Idioma',
 
                 // Límites
                 'config.limit': 'Límite:',
@@ -489,6 +507,7 @@ class I18n {
                 'config.special.title': 'Special',
                 'standard.enable': 'Standard 2D Mode',
                 'config.language': 'Language:',
+                'header.language': 'Language',
 
                 // Límites
                 'config.limit': 'Limit:',
@@ -736,6 +755,7 @@ class I18n {
         if (languageSelect) {
             languageSelect.value = locale;
         }
+        this._syncLanguageButtons();
 
         // Notificar a observadores solo si cambió
         if (previousLocale !== locale) {
