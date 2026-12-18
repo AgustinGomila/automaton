@@ -210,7 +210,9 @@ class UIController {
         this._neighborhoodController.bindEvents();
         this._bindPatternsControls();
 
-        this.updateSpeedDisplay();
+        // Aplica al bucle el nivel inicial del slider: sin esto el AnimationLoop
+        // conservaba su intervalo de construcción (100 ms, más lento que el 4x).
+        this.updateSpeed();
         this._gridController.initDisplays();
         this._displayController?.updateNeighborhoodInfo();
         this._ruleController.loadRules();
