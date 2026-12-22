@@ -205,7 +205,7 @@ En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda
 | Arrastrar                        | Rota la cámara                             |
 | Clic derecho o Shift + Arrastrar | Desplaza la cámara                         |
 | Rueda / Pellizco                 | Acerca o aleja                             |
-| Doble clic                       | Vuelve al encuadre inicial                 |
+| Doble clic o botón Recentrar     | Vuelve al encuadre inicial                 |
 | A                                | Siembra de nuevo                           |
 | G                                | Bordes de las celdas (opción del panel 3D) |
 

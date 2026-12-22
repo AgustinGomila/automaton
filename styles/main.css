@@ -2940,6 +2940,11 @@ body.mode-3d .only-2d {
     display: none !important;
 }
 
+/* Lo contrario: controles de la cámara, sin sentido en 2D */
+body:not(.mode-3d) .only-3d {
+    display: none !important;
+}
+
 /* Laterales de la barra inferior (grilla 1fr auto 1fr): se ocultan sin dejar su
    columna, así los controles siguen centrados respecto de la pantalla como en 2D */
 body.mode-3d .only-2d-slot {

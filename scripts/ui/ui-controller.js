@@ -421,6 +421,12 @@ class UIController {
         this._addEventListener(document.getElementById('limitType'), 'change', () => this.updateLimitType());
         this._addEventListener(document.getElementById('limitValue'), 'input', () => this.updateLimitValue());
 
+        // Solo visible en los modos de volumen, los únicos cuyo renderer tiene cámara
+        const recenterBtn = document.getElementById('recenterBtn');
+        if (recenterBtn) {
+            this._addEventListener(recenterBtn, 'click', () => this.automaton.renderer.recenter?.());
+        }
+
         const perfToggle = document.getElementById('perfToggle');
         if (perfToggle) {
             this._addEventListener(perfToggle, 'click', () => this._togglePerf());

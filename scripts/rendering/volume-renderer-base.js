@@ -101,6 +101,11 @@ class VolumeRendererBase {
         this._fit();
     }
 
+    /** Vuelve la cámara al encuadre inicial: centro, distancia y ángulo. */
+    recenter() {
+        this.camera.reset();
+    }
+
     get autoRotate() {
         return this.camera.autoRotate;
     }

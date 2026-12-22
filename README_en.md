@@ -193,14 +193,14 @@ Details of each optimization, with measurements and the discarded ones, are in
 
 In 3D mode the pointer moves the camera and the volume is not edited cell by cell (it is seeded):
 
-| Action                      | Result                       |
-|-----------------------------|------------------------------|
-| Drag                        | Rotate the camera            |
-| Right click or Shift + Drag | Pan the camera               |
-| Wheel / Pinch               | Zoom in or out               |
-| Double click                | Back to the initial framing  |
-| A                           | Reseed                       |
-| G                           | Cell edges (3D panel option) |
+| Action                          | Result                       |
+|---------------------------------|------------------------------|
+| Drag                            | Rotate the camera            |
+| Right click or Shift + Drag     | Pan the camera               |
+| Wheel / Pinch                   | Zoom in or out               |
+| Double click or Recenter button | Back to the initial framing  |
+| A                               | Reseed                       |
+| G                               | Cell edges (3D panel option) |
 
 Lenia 3D uses the same camera controls; **A** seeds a soup and **C** clears the world.
 
