@@ -19,7 +19,11 @@ node --input-type=module --check < scripts/ruta/al/modulo.js   # módulos ESM
 node --check scripts/infrastructure/workers/automaton-worker.js # workers (scripts clásicos)
 ```
 
-- **No hay suite de tests.** `tests/` está en `.gitignore` y contiene harnesses locales.
+- **Pruebas en el navegador:** `node .claude/skills/probar-app/probar.mjs [prueba…]` compara la copia de trabajo con
+  `HEAD` en Chrome headless (skill `probar-app`). No hay tests unitarios; `tests/` está en `.gitignore` y contiene
+  harnesses locales.
+- **Revisión antes de commitear:** `.claude/hooks/check-commit.mjs` frena los `git commit` de Claude si fallan la
+  sintaxis, las claves i18n, el árbol de los README, el mensaje o aparece un `package.json`.
 - **Benchmark:** `benchmark.html` (abrir en el navegador servido) mide step avg/p95, render avg y gen/s por motor.
 - **Micro-benchmarks en Node:** copiar `scripts/` fuera del repo, crear ahí un `package.json` temporal con
   `{"type":"module"}` e importar los motores reales. Nunca dejar ese `package.json` dentro del repo.
