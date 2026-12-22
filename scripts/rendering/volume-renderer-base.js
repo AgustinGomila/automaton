@@ -394,6 +394,7 @@ class VolumeRendererBase {
         const dpr = Math.min(window.devicePixelRatio || 1, AppConfig.VOLUME.MAX_DPR);
         gc.width = Math.max(1, Math.round(area.w * dpr));
         gc.height = Math.max(1, Math.round(area.h * dpr));
+        this.camera.viewportChanged();
         return true;
     }
 

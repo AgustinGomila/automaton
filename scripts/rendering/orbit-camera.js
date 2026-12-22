@@ -16,6 +16,9 @@ const norm = (v) => {
 };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+/** Aire alrededor del volumen en el encuadre inicial. */
+const FRAME_MARGIN = 1.05;
+
 class OrbitCamera {
     /**
      * @param {HTMLElement} element — recibe los eventos de puntero
@@ -43,16 +46,23 @@ class OrbitCamera {
     reset() {
         const [sx, sy, sz] = this._bounds;
         this.target = [sx / 2, sy / 2, sz / 2];
-        this.distance = 1.9 * Math.max(sx, sy, sz);
         this.yaw = 0.65;
         this.pitch = 0.42;
+        this.distance = this._fitDistance();
+        this._framed = true;
         this.onChange?.();
+    }
+
+    /** El lienzo cambió de tamaño: reencuadra, salvo que el usuario ya haya movido la vista. */
+    viewportChanged() {
+        if (this._framed) this.reset();
     }
 
     /** @returns {boolean} si la cámara se movió */
     update(dtSeconds) {
         if (!this.autoRotate || this._pointers.size) return false;
         this.yaw += this.autoRotateSpeed * dtSeconds;
+        this._framed = false;
         return true;
     }
 
@@ -82,12 +92,29 @@ class OrbitCamera {
     // INTERNOS
     // =========================================
 
+    /** Distancia a la que las 8 esquinas del volumen entran en el lienzo, con la orientación actual. */
+    _fitDistance() {
+        const {fwd, right, up} = this.basis();
+        const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        const tanV = Math.tan(this.fov / 2) / FRAME_MARGIN;
+        const tanH = tanV * ((this.el.clientWidth || 1) / (this.el.clientHeight || 1));
+        let distance = 1;
+        for (let c = 0; c < 8; c++) {
+            const corner = this._bounds.map((size, axis) => (c >> axis & 1 ? size : -size) / 2);
+            const need = Math.max(Math.abs(dot(corner, up)) / tanV, Math.abs(dot(corner, right)) / tanH);
+            distance = Math.max(distance, need - dot(corner, fwd));
+        }
+        return distance;
+    }
+
     _rotate(dx, dy) {
+        this._framed = false;
         this.yaw -= dx * 0.008;
         this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + dy * 0.008));
     }
 
     _pan(dx, dy) {
+        this._framed = false;
         const {right, up} = this.basis();
         // Desplazamiento proporcional a la distancia: el punto bajo el cursor acompaña
         const k = this.distance * 2 * Math.tan(this.fov / 2) / (this.el.clientHeight || 1);
@@ -95,6 +122,7 @@ class OrbitCamera {
     }
 
     _zoom(factor) {
+        this._framed = false;
         const max = 6 * Math.max(...this._bounds);
         this.distance = Math.max(1, Math.min(max, this.distance * factor));
     }
