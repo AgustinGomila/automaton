@@ -1140,7 +1140,7 @@ menos, en cristales con muchas nacidas por paso (/1,2/2: 2,4–3,2×).
 filas a la ida y a la vuelta, y el crecimiento y la cuantización recorrían las n³ celdas.
 
 **Cambio:** `Lenia3DSimulation` marca qué filas en x pueden tener masa. `convolve()` acepta dos
-marcas por fila, opcionales (Lenia 2D no las usa):
+marcas por fila, opcionales:
 
 - **Ida:** las filas sin masa no se transforman, y la FFT sobre y saltea los planos vacíos.
 - **Vuelta:** solo se calculan los planos y las filas a menos de R de alguna con masa, y el
@@ -1166,6 +1166,28 @@ reglas donde el salteo no vale.
 | 128³                                | 63,5 ms, 16 gen/s | 19,5 ms, 51 gen/s |
 
 Chrome 159 headless; incluye la cuantización y la ida y vuelta al worker.
+
+### 2026-12 (XXI) — Lenia 2D: el mismo salteo, por columnas
+
+`LeniaEngine` usa las marcas de (XX) con las columnas del grid, que son las filas de la FFT. La
+FFT entre columnas va siempre entera; se ahorran las de cada columna, el crecimiento y la
+cuantización. Cualquier edición marca todas las columnas y el paso siguiente las ajusta: así
+ninguna herramienta (pincel, pan, estampado, bordes) tiene que saber cuáles tocó. En los ejes sin
+wrap la franja de ceros de la FFT (≥ R) evita que un borde alcance al otro.
+
+**Paridad:** 0 diferencias bit a bit en estado, masa y cuantización, con bordes toroidales y
+cerrados, sopas, las tres funciones de crecimiento, reglas donde el salteo no vale y ediciones en
+marcha (pan, pincel, goma, otra criatura, cambio de tamaño y de regla).
+
+| Orbium, `benchmark.html`, 200 pasos | Antes            | Después          |
+|-------------------------------------|------------------|------------------|
+| 256 × 256                           | 1,56 ms          | 0,72 ms          |
+| 512 × 512                           | 5,5–6,7 ms       | 2,2–2,6 ms       |
+| 1024 × 1024                         | 23,5 ms, 42 gen/s | 9,6–9,8 ms, 102–104 gen/s |
+
+Chrome 159 headless. En Node, mediana de las especies con una criatura: 2,0× a 256 × 128 (17
+especies) y 2,2× a 512 × 256 (7). Con todas las columnas ocupadas no cambia (0,80 → 0,79 ms a
+256 × 128; 3,41 → 3,41 ms a 512 × 256).
 
 ---
 

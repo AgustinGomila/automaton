@@ -31,7 +31,13 @@
  *
  * ─── Costo ─────────────────────────────────────────────────────────────
  * Convolución por FFT real (core/fft-convolution.js): no depende de R. En el
- * navegador: 0,6 ms/paso a 256 × 128, 2,5 ms a 512 × 256, 11 ms a 1024 × 512.
+ * navegador: 0,6 ms/paso a 256 × 128, 2,5 ms a 512 × 256, 11 ms a 1024 × 512
+ * con el mundo lleno; con una criatura sola, cerca de la mitad.
+ *
+ * Salteo del vacío: `_live` marca las columnas que pueden tener masa. Si en el vacío
+ * el crecimiento es negativo, una columna sin masa a menos de R sigue en 0: el paso
+ * solo transforma las que tienen masa y calcula las que están a su alcance, con el
+ * mismo resultado. Una edición marca todas y el paso siguiente las ajusta.
  */
 
 import {RealConv2D} from '../fft-convolution.js';
@@ -209,6 +215,7 @@ class LeniaEngine {
             for (let y = 0; y < H; y++) tmp[dst + (y + sy) % H] = A[src + y];
         }
         A.set(tmp.subarray(0, A.length));
+        this._live.fill(1, 0, W);
         this._dirty = true;
         this._ctx.renderer?.markAllDirty();
     }
@@ -248,50 +255,56 @@ class LeniaEngine {
     /** @returns {boolean} continued: false si el mundo quedó vacío y no puede revivir */
     step() {
         const A = this.A, U = this._U;
-        const H = this.height, fh = this._fh;
+        const W = this.width, H = this.height, fh = this._fh;
+        const live = this._live;
+        const need = this._emptyDecays() ? this._reachColumns() : null;
         // Con un eje sin wrap la FFT es más grande: el mundo va al comienzo del
         // buffer, que tiene ceros en el resto (nunca se escriben)
         let src = A;
         if (this._P) {
             src = this._P;
             if (fh === H) src.set(A);
-            else for (let x = 0; x < this.width; x++) src.set(A.subarray(x * H, x * H + H), x * fh);
+            else for (let x = 0; x < W; x++) src.set(A.subarray(x * H, x * H + H), x * fh);
         }
-        this._conv.convolve(src, this._kernelSpectrum, U);
+        this._conv.convolve(src, this._kernelSpectrum, U, need && live, need);
         // Columnas de U al layout del mundo (alto H): la copia va hacia adelante sin pisarse
-        if (fh !== H) for (let x = 0; x < this.width; x++) U.copyWithin(x * H, x * fh, x * fh + H);
+        if (fh !== H) for (let x = 0; x < W; x++) U.copyWithin(x * H, x * fh, x * fh + H);
 
         const {T, m, s, gn} = this.params;
         const dt = 1 / T;
-        const len = A.length;
+        const k9 = 1 / (9 * s * s), k2 = 1 / (2 * s * s);
         let mass = 0;
-        if (gn === 1) {
-            const k9 = 1 / (9 * s * s);
-            for (let i = 0; i < len; i++) {
-                const d = U[i] - m;
-                const q = 1 - d * d * k9;
-                const g = q > 0 ? q * q * q * q * 2 - 1 : -1;
-                let v = A[i] + dt * g;
-                v = v < 0 ? 0 : (v > 1 ? 1 : v);
-                A[i] = v;
-                mass += v;
+        for (let x = 0; x < W; x++) {
+            if (need !== null && need[x] === 0) continue;
+            const from = x * H, to = from + H;
+            const before = mass;
+            if (gn === 1) {
+                for (let i = from; i < to; i++) {
+                    const d = U[i] - m;
+                    const q = 1 - d * d * k9;
+                    const g = q > 0 ? q * q * q * q * 2 - 1 : -1;
+                    let v = A[i] + dt * g;
+                    v = v < 0 ? 0 : (v > 1 ? 1 : v);
+                    A[i] = v;
+                    mass += v;
+                }
+            } else if (gn === 2) {
+                for (let i = from; i < to; i++) {
+                    const d = U[i] - m;
+                    let v = A[i] + dt * (Math.exp(-d * d * k2) * 2 - 1);
+                    v = v < 0 ? 0 : (v > 1 ? 1 : v);
+                    A[i] = v;
+                    mass += v;
+                }
+            } else {
+                for (let i = from; i < to; i++) {
+                    let v = A[i] + dt * (Math.abs(U[i] - m) <= s ? 1 : -1);
+                    v = v < 0 ? 0 : (v > 1 ? 1 : v);
+                    A[i] = v;
+                    mass += v;
+                }
             }
-        } else if (gn === 2) {
-            const k2 = 1 / (2 * s * s);
-            for (let i = 0; i < len; i++) {
-                const d = U[i] - m;
-                let v = A[i] + dt * (Math.exp(-d * d * k2) * 2 - 1);
-                v = v < 0 ? 0 : (v > 1 ? 1 : v);
-                A[i] = v;
-                mass += v;
-            }
-        } else {
-            for (let i = 0; i < len; i++) {
-                let v = A[i] + dt * (Math.abs(U[i] - m) <= s ? 1 : -1);
-                v = v < 0 ? 0 : (v > 1 ? 1 : v);
-                A[i] = v;
-                mass += v;
-            }
+            live[x] = this._columnLive(before, mass, from, to);
         }
         this.mass = mass;
         this.generation++;
@@ -359,6 +372,9 @@ class LeniaEngine {
             this._fh = fh;
             this._U = new Float64Array(fw * fh);
             this._P = fw === W && fh === H ? null : new Float64Array(fw * fh);
+            // Por columna de la FFT: 1 si puede tener masa. Las de la franja de ceros, 0
+            this._live = new Uint8Array(fw).fill(1, 0, W);
+            this._reach = new Uint8Array(fw);
         }
         const core = KERNEL_CORES[kn];
         const B = b.length;
@@ -387,6 +403,41 @@ class LeniaEngine {
         return v >= 0 && v < size ? v : -1;
     }
 
+    /**
+     * 1 si la columna A[from..to) quedó con masa. La suma acumulada lo dice casi siempre;
+     * si no creció se mira celda a celda, porque un valor ínfimo puede perderse en ella.
+     */
+    _columnLive(before, after, from, to) {
+        if (after > before) return 1;
+        const A = this.A;
+        for (let i = from; i < to; i++) if (A[i] !== 0) return 1;
+        return 0;
+    }
+
+    /**
+     * El vacío lejos de la masa no cambia: el crecimiento con U = 0 es negativo. El margen
+     * cubre el redondeo de la FFT, que da potenciales de ~1e-17 en lugar de 0 (igual que
+     * en Lenia3DSimulation).
+     */
+    _emptyDecays() {
+        const {m, s, gn} = this.params;
+        return gn === 1 || gn === 2 ? this._growthAtZero() < -1e-6 : Math.abs(m) - s > 1e-6;
+    }
+
+    /** Columnas de la FFT a menos de R de alguna con masa, con wrap (la franja de ceros separa los bordes). */
+    _reachColumns() {
+        const {_live: live, _reach: reach, _fw: fw} = this;
+        const mask = fw - 1, D = Math.min(this.params.R - 1, fw >> 1);
+        // Ventana deslizante de 2D + 1 columnas
+        let count = 0;
+        for (let k = -D; k <= D; k++) count += live[k & mask];
+        for (let x = 0; x < fw; x++) {
+            reach[x] = count > 0 ? 1 : 0;
+            count += live[(x + D + 1) & mask] - live[(x - D) & mask];
+        }
+        return reach;
+    }
+
     _growthAtZero() {
         const {m, s, gn} = this.params;
         if (gn === 1) {
@@ -400,6 +451,7 @@ class LeniaEngine {
     /** Tras editar A fuera del paso: masa y render al día. */
     _edited(mass = this._totalMass()) {
         this.mass = mass;
+        this._live.fill(1, 0, this.width);
         this._dirty = true;
         this._ctx.renderer?.markAllDirty();
     }
@@ -413,8 +465,12 @@ class LeniaEngine {
     /** Estado cuantizado a 0..255 (al día con A). */
     _quantized() {
         if (this._dirty) {
-            const A = this.A, q = this._q;
-            for (let i = 0; i < A.length; i++) q[i] = (A[i] * 255 + 0.5) | 0;
+            const A = this.A, q = this._q, H = this.height;
+            for (let x = 0; x < this.width; x++) {
+                const from = x * H, to = from + H;
+                if (this._live[x] === 0) q.fill(0, from, to);
+                else for (let i = from; i < to; i++) q[i] = (A[i] * 255 + 0.5) | 0;
+            }
             this._dirty = false;
         }
         return this._q;

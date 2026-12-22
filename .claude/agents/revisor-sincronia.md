@@ -25,6 +25,7 @@ revisión general de código ni de estilo.
 | `core/engines/triangle-step.wat` ↔ `triangle-step-wasm.js`; `core/engines/automaton3d-step.wat` ↔ `automaton3d-step-wasm.js`; `rendering/grid-fill.wat` ↔ `wasm-renderer.js` | Si cambió el código del `.wat` (no solo comentarios), tiene que cambiar `WASM_BASE64`, y al revés. También la firma: orden y cantidad de parámetros, y offsets de memoria |
 | `triangle-step.wat` ↔ el paso en JS de `core/engines/triangle-engine.js`; `automaton3d-step.wat` ↔ `_scanJs()`, `_spread()` y `_rows` de `automaton3d-engine.js` y `rhombic3d-engine.js`; `grid-fill.wat` ↔ el relleno en JS de `rendering/grid-renderer.js` | El JS es el respaldo sin WASM: mismo resultado |
 | `core/engines/automaton3d-engine.js`, `pyramid3d-engine.js`, `rhombic3d-engine.js` | Misma interfaz pública. `rhombic3d` hereda: mirar su `extends` antes de dar algo por faltante |
+| `core/engines/lenia-engine.js` ↔ `lenia3d-simulation.js` | Misma regla de crecimiento y misma condición para saltear el vacío (`_emptyDecays()`, con su margen) |
 | `rendering/triangle-renderer.js` ↔ `triangle-webgl2-renderer.js` | Mismas opciones de configuración y mismo orden de prioridad de los colores |
 | `AppConfig` (`utils/config.js`) ↔ literales | Un valor de `AppConfig` repetido a mano en otro archivo. `CANVAS_MARGIN` = 2 × padding de `#canvas-container` en `styles/main.css` |
 | Atajos | `ui/ui-controller.js` (`_handleKeyDown` y `Keys`), modal de ayuda de `index.html` y tablas de los dos README |

@@ -105,8 +105,8 @@ internationalization.
 - **Lenia via real FFT** (`fft-convolution.js`): the kernel convolution is computed in the spectrum, at a cost
   independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
   copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same
-  evolution up to rounding. The
-  state is quantized to 256 tones once per frame and painted through the WASM palette path
+  evolution up to rounding. The state is quantized to 256 tones once per frame and painted through the WASM palette path.
+  It skips empty columns and those the creature does not reach: ~2× faster with a single one, same result
 - **Lenia 3D in a worker**: the real FFT convolution over three axes costs up to ~6.5 ms per step at 64³ and 55 ms at
   128³, so it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state
   without copies. The FFT skips empty rows and those the creature does not reach (1.5× and ~3× faster with a single
