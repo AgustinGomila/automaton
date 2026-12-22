@@ -1875,6 +1875,25 @@ body:not([data-mode="standard"]) .only-lifelike {
     background: #d97706;
 }
 
+/* "Aplicar Regla" y debajo "Aleatoria" en los cuadros de regla: apilados, porque en
+   fila no entran en el ancho del panel */
+.rule-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.rule-actions .btn-apply-rule {
+    margin-top: 0;
+}
+
+/* Entre los presets de Wolfram y Triangular (grilla de 2 columnas) ocupa la fila entera */
+.wolfram-presets .btn-random-rule,
+.triangle-presets .btn-random-rule {
+    grid-column: 1 / -1;
+}
+
 /* ============================================================
    GRILLA DE VECINDAD PERSONALIZADA
    ============================================================ */
@@ -2927,15 +2946,22 @@ body.mode-3d .only-2d-slot {
     visibility: hidden;
 }
 
-/* Lenia: el mundo es n × n con n potencia de 2 y estado continuo; se oculta lo que
-   opera sobre el grid binario (tamaño, vecindad, patrones, deshacer, worker). Zoom,
-   líneas de grilla y densidad (sopa) siguen valiendo */
-body[data-mode="lenia"] .no-lenia {
+/* Controles sin efecto en un motor: data-hide-in="motor …" los oculta cuando body
+   lleva data-engine="motor" (SpecialModeUI; Generations es su propio motor). Ej.: en
+   Lenia el tamaño, la vecindad, el worker, los colores por estado y el balde; en
+   WireWorld los colores que no sean el fondo */
+body[data-engine="standard"] [data-hide-in~="standard"],
+body[data-engine="generations"] [data-hide-in~="generations"],
+body[data-engine="wolfram"] [data-hide-in~="wolfram"],
+body[data-engine="rd2d"] [data-hide-in~="rd2d"],
+body[data-engine="triangle"] [data-hide-in~="triangle"],
+body[data-engine="hexagonal"] [data-hide-in~="hexagonal"],
+body[data-engine="ulam-warburton"] [data-hide-in~="ulam-warburton"],
+body[data-engine="langton"] [data-hide-in~="langton"],
+body[data-engine="wireworld"] [data-hide-in~="wireworld"],
+body[data-engine="lenia"] [data-hide-in~="lenia"],
+body[data-engine="ca3d"] [data-hide-in~="ca3d"] {
     display: none !important;
-}
-
-body[data-mode="lenia"] .no-lenia-slot {
-    visibility: hidden;
 }
 
 .lenia-actions {

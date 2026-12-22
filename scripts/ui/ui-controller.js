@@ -372,11 +372,11 @@ class UIController {
 
         this._bindRandomPercentageControl();
 
-        // Lenia no coloca patrones ni usa el balde (su barra y botones se ocultan): un
-        // patrón o el balde activos de antes quedarían con preview y cursor colgados
+        // Lenia no usa el balde (su botón se oculta): activo de antes quedaría con el
+        // cursor colgado. El patrón elegido lo resuelve el filtro de la barra (en Lenia
+        // solo quedan sus especies)
         this._cleanups.push(eventBus.on(Events.AUTOMATON_MODE_CHANGED, ({mode}) => {
             if (mode !== SpecialEngineManager.MODES.LENIA) return;
-            this.deselectPattern();
             const cc = this._canvasController;
             if (cc?.bucketToolActive) {
                 cc.bucketToolActive = false;
@@ -478,14 +478,14 @@ class UIController {
             this._canvasController.altPressed = true;
         }
 
-        // 3D y Lenia: el estado no es el grid binario (sin deshacer, patrones, balde ni
-        // selección; el 3D tampoco tiene líneas resaltadas); los atajos de simulación y
-        // de vista siguen valiendo
+        // 3D y Lenia: el estado no es el grid binario (sin deshacer, balde ni selección;
+        // el 3D tampoco tiene patrones ni líneas resaltadas); los atajos de simulación y
+        // de vista siguen valiendo. En Lenia, R rota la especie elegida en la barra
         const mode = this.automaton.specialMode;
         if (mode === SpecialEngineManager.MODES.CA3D || mode === SpecialEngineManager.MODES.LENIA) {
             const k = e.key.toLowerCase();
-            if ((e.ctrlKey && k === Keys.Z) || k === Keys.R || k === Keys.B || k === Keys.DELETE) return;
-            if (k === Keys.H && mode === SpecialEngineManager.MODES.CA3D) return;
+            if ((e.ctrlKey && k === Keys.Z) || k === Keys.B || k === Keys.DELETE) return;
+            if ((k === Keys.R || k === Keys.H) && mode === SpecialEngineManager.MODES.CA3D) return;
         }
         if (mode === SpecialEngineManager.MODES.CA3D) {
             const k = e.key.toLowerCase();

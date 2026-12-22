@@ -252,7 +252,8 @@ class EffectsController {
         if (!swatchesContainer) return;
 
         if (!generationsActive) {
-            // Restaurar swatches binarios con los colores de la paleta activa
+            // Restaurar swatches binarios con los colores de la paleta activa. data-hide-in:
+            // los modos donde ese color no se ve (igual que en index.html)
             const p = getActivePalette();
             swatchesContainer.innerHTML = `
                 <div class="activity-swatch-item">
@@ -261,19 +262,19 @@ class EffectsController {
                         <input type="color" value="${p.dead}" id="colorDead">
                     </div>
                 </div>
-                <div class="activity-swatch-item">
+                <div data-hide-in="wireworld" class="activity-swatch-item">
                     <div class="activity-swatch" id="swatchBorn" data-state="born" style="--swatch-color:${p.born}" title="Naciendo (0→1)">
                         <span class="activity-swatch-label">+1</span>
                         <input type="color" value="${p.born}" id="colorBorn">
                     </div>
                 </div>
-                <div class="activity-swatch-item">
+                <div data-hide-in="wireworld rd2d" class="activity-swatch-item">
                     <div class="activity-swatch" id="swatchAlive" data-state="alive" style="--swatch-color:${p.alive}" title="Vivo (1→1)">
                         <span class="activity-swatch-label">1</span>
                         <input type="color" value="${p.alive}" id="colorAlive">
                     </div>
                 </div>
-                <div class="activity-swatch-item">
+                <div data-hide-in="wireworld wolfram ulam-warburton" class="activity-swatch-item">
                     <div class="activity-swatch" id="swatchDying" data-state="dying" style="--swatch-color:${p.dying}" title="Muriendo (1→0)">
                         <span class="activity-swatch-label">−1</span>
                         <input type="color" value="${p.dying}" id="colorDying">

@@ -246,7 +246,9 @@ class CanvasController {
             const touch = e.touches[0];
             const {x, y} = this.automaton.getCellFromMouse(touch);
 
-            if (this._isLeniaActive()) {
+            if (this._isLeniaActive() && this._patternState.pattern) {
+                this._placeLeniaPattern(x, y);
+            } else if (this._isLeniaActive()) {
                 // Lenia: el pincel suave, como con el mouse
                 isTouchDrawing = true;
                 this.automaton.drawCellAt({x, y}, 1);
@@ -403,7 +405,12 @@ class CanvasController {
         const {x, y} = this.automaton.getCellFromMouse(e);
         this.lastCell = {x, y};
 
-        // Lenia: pincel suave del panel (Ctrl borra); sin patrones, balde ni selección
+        // Lenia: con una especie de la barra la coloca (Aleatorio: sopa); si no,
+        // pincel suave del panel (Ctrl borra). Sin balde ni selección
+        if (this._isLeniaActive() && this._patternState.pattern) {
+            this._placeLeniaPattern(x, y);
+            return;
+        }
         if (this._isLeniaActive()) {
             const erase = this.ctrlPressed;
             this.automaton.drawCellAt({x, y}, erase ? 0 : 1);
@@ -671,12 +678,13 @@ class CanvasController {
         const {x, y} = this.automaton.getCellFromMouse(e);
         this._updateMouseCoords(x, y);
 
+        const influence = this._influenceApplies();
         if (this._patternState.pattern) {
             this._getPatternManager()?.showPatternPreview(x, y);
-            if (this.showInfluenceArea) this._getPatternManager()?.showInfluenceArea(x, y);
+            if (influence) this._getPatternManager()?.showInfluenceArea(x, y);
         } else {
             this._getPatternManager()?.hidePatternPreview();
-            if (this.showInfluenceArea && !this.selection) this._getPatternManager()?.showInfluenceArea(x, y);
+            if (influence && !this.selection) this._getPatternManager()?.showInfluenceArea(x, y);
         }
 
         if (this.isMouseDown) {
@@ -766,13 +774,37 @@ class CanvasController {
 
             const {x, y} = this.automaton.getCellFromMouse(e);
             this._getPatternManager()?.showPatternPreview(x, y);
-            if (this.showInfluenceArea) this._getPatternManager()?.showInfluenceArea(x, y);
+            if (this._influenceApplies()) this._getPatternManager()?.showInfluenceArea(x, y);
         }
 
         return false;
     }
 
     // =========================================
+
+    /**
+     * Lenia: coloca en (x, y) la especie seleccionada en la barra, tal como se ve
+     * (LeniaController aplica su regla); Aleatorio siembra una sopa.
+     */
+    _placeLeniaPattern(x, y) {
+        const selected = this._patternState.pattern;
+        if (selected.pattern === 'random') {
+            this.automaton.randomize(parseInt(document.getElementById('randomPercentage')?.value ?? 50, 10) / 100);
+            return;
+        }
+        eventBus.emit(Events.LENIA_PLACE_REQUESTED, {key: this._patternState.key, pattern: selected.pattern, x, y});
+    }
+
+    /**
+     * El área de influencia dibuja la vecindad Moore/Neumann del autómata: solo vale en
+     * los motores donde su botón se ve (data-hide-in del botón rápido en index.html; en
+     * Lenia, Wolfram, RD-2D o Langton la vecindad es otra o no existe).
+     */
+    _influenceApplies() {
+        if (!this.showInfluenceArea) return false;
+        const hideIn = document.getElementById('quickInfluenceToggle')?.dataset.hideIn;
+        return !hideIn?.split(' ').includes(document.body.dataset.engine);
+    }
 
     _isLeniaActive() {
         return this.automaton.specialMode === SpecialEngineManager.MODES.LENIA && !!this.automaton.leniaEngine?.isActive;

@@ -8,6 +8,7 @@ import {
     usesDigitNotation
 } from '../config/rules.js';
 import {rulesLoader} from '../config/rules-loader.js';
+import {randomLifeLikeRule} from '../config/random-rules.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType} from '../core/neighborhood-calculator.js';
 
@@ -177,6 +178,9 @@ class RuleController {
         this._addEventListener(
             document.getElementById('applyCustomRuleBtn'), 'click', () => this.applyCustomRule()
         );
+        this._addEventListener(
+            document.getElementById('randomCustomRuleBtn'), 'click', () => this.applyRandomRule()
+        );
         for (const input of RuleController._ruleFields()) {
             this._addEventListener(input, 'input', () => RuleController._sanitizeRuleInput(input));
             // Al salir del campo se compacta ("34 35 36 40" → "34-36 40"); si no es
@@ -326,6 +330,20 @@ class RuleController {
         } catch (error) {
             alert(`Error: ${RuleController.errorMessage(error)}`);
         }
+    }
+
+    /**
+     * Botón "Aleatoria": B/S al azar para la vecindad activa (con C > 2, Generations
+     * cuenta solo los 8 vecinos de Moore) con la C elegida, escrita en los campos y
+     * aplicada.
+     */
+    async applyRandomRule() {
+        const states = parseInt(document.getElementById('generationsStates')?.value) || 2;
+        const limit = ruleCountLimit(this.automaton.neighborCount);
+        const {birth, survival} = randomLifeLikeRule(states > 2 ? Math.min(8, limit) : limit);
+        await this.applyRule({birth, survival, states});
+        const notation = this.automaton.formatRule(birth, survival) + (states > 2 ? `/C${states}` : '');
+        this._onShowNotification?.(t('notif.rule.enabled', {rule: notation}), 'info', 2000);
     }
 
     /**

@@ -100,6 +100,9 @@ export const Events = Object.freeze({
     STATS_UPDATED: 'stats:updated',
     PERF_UPDATE: 'perf:update',
 
+    // lenia
+    LENIA_PLACE_REQUESTED: 'lenia:placeRequested',
+
     // pattern(s)
     PATTERN_CLEARED: 'pattern:cleared',
     PATTERN_ROTATION_CHANGED: 'pattern:rotationChanged',

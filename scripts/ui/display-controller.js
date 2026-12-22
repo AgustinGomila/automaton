@@ -4,7 +4,7 @@ import {formatNeighborCounts} from '../config/rules.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {getModePalette, PaletteMode} from '../config/mode-palettes.js';
-import {formatLeniaRule, GROWTH_NAMES, KERNEL_NAMES} from '../config/lenia-rules.js';
+import {formatLeniaRule, formatWorld, GROWTH_NAMES, KERNEL_NAMES} from '../config/lenia-rules.js';
 
 /**
  * DisplayController — Gestiona todas las actualizaciones del DOM informativo.
@@ -313,9 +313,17 @@ class DisplayController {
         });
     }
 
-    /** Lenia: núcleo radial de R celdas, siempre toroidal (la FFT lo es). */
+    /** Lenia: núcleo radial de R celdas, tamaño del mundo y sus bordes (por eje). */
     _leniaNeighborhoodText(info) {
-        return t('lenia.neighborhood', {R: info.params.R, n: info.kernelTaps.toLocaleString(), size: info.size});
+        const wrap = info.wrapX
+            ? (info.wrapY ? WrapMode.BOTH : WrapMode.HORIZONTAL)
+            : (info.wrapY ? WrapMode.VERTICAL : WrapMode.NONE);
+        return t('lenia.neighborhood', {
+            R: info.params.R,
+            n: info.kernelTaps.toLocaleString(),
+            size: formatWorld(info),
+            wrap: t(`config.wrap.${wrap}`).toLowerCase()
+        });
     }
 
     _wrapSymbol() {

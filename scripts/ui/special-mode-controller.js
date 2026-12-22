@@ -11,6 +11,8 @@ import {
     getModePalette, langtonColors, leniaColors, MODE_PALETTES, PaletteMode, setModePalette
 } from '../config/mode-palettes.js';
 import {getActivePalette} from '../config/palettes.js';
+import {randomElementaryRule, randomHexRule, randomLangtonRule} from '../config/random-rules.js';
+import {formatWorld} from '../config/lenia-rules.js';
 
 /**
  * SpecialModeController — Coordinador de los modos especiales del autómata.
@@ -97,16 +99,26 @@ class SpecialModeController {
         });
 
         // Botón "Aplicar Regla" — aplica los valores manuales de hexBirth/hexSurvival
-        this._addEventListener(
-            document.getElementById('applyHexRuleBtn'), 'click', () => {
-                if (!this.automaton.hexEngine?.isActive) return;
-                const birth = this._readHexBirth();
-                const survival = this._readHexSurvival();
-                this.automaton.hexEngine.setRule(birth, survival);
-                this._ui.updateModeIndicator(SpecialEngineManager.MODES.HEXAGONAL);
-                this._onUpdateHeader();
-            }
-        );
+        const applyHexRule = () => {
+            if (!this.automaton.hexEngine?.isActive) return;
+            const birth = this._readHexBirth();
+            const survival = this._readHexSurvival();
+            this.automaton.hexEngine.setRule(birth, survival);
+            this._ui.updateModeIndicator(SpecialEngineManager.MODES.HEXAGONAL);
+            this._onUpdateHeader();
+        };
+        this._addEventListener(document.getElementById('applyHexRuleBtn'), 'click', applyHexRule);
+
+        // "Aleatoria": B/S al azar en los campos, aplicada
+        this._addEventListener(document.getElementById('randomHexRuleBtn'), 'click', () => {
+            const {birth, survival} = randomHexRule();
+            const birthInput = document.getElementById('hexBirth');
+            const survivalInput = document.getElementById('hexSurvival');
+            if (birthInput) birthInput.value = birth;
+            if (survivalInput) survivalInput.value = survival;
+            applyHexRule();
+            this._notifyRandomRule(`B${birth}/S${survival}`);
+        });
 
         // Slider de estados: C=2 → modo estándar, C>2 → Generations automático
         const generationsStates = document.getElementById('generationsStates');
@@ -135,6 +147,16 @@ class SpecialModeController {
                 }
             });
         }
+
+        // Langton "Aleatoria": la regla escrita (con su muestra de paleta) y la hormiga de nuevo
+        this._addEventListener(document.getElementById('langtonRandomRuleBtn'), 'click', () => {
+            const rule = randomLangtonRule();
+            const input = document.getElementById('langtonRule');
+            if (input) input.value = rule;
+            this._renderPalettePreview(PaletteMode.LANGTON);
+            if (this.automaton.langtonEngine?.isActive) this._reactivateLangton(rule);
+            this._notifyRandomRule(rule);
+        });
 
         // Presets Langton
         document.querySelectorAll('.btn-langton-preset[data-rule]').forEach(btn => {
@@ -202,21 +224,23 @@ class SpecialModeController {
             });
         }
 
-        // Presets Wolfram
-        document.querySelectorAll('.btn-preset[data-rule]').forEach(btn => {
-            this._addEventListener(btn, 'click', () => {
-                const rule = parseInt(btn.dataset.rule);
-                const input = document.getElementById('wolframRule');
-                const display = document.getElementById('wolframRuleDisplay');
-                if (input) input.value = rule;
-                if (display) display.textContent = rule.toString();
+        // Presets Wolfram y "Aleatoria"
+        const setWolframRule = (rule) => {
+            const input = document.getElementById('wolframRule');
+            const display = document.getElementById('wolframRuleDisplay');
+            if (input) input.value = rule;
+            if (display) display.textContent = rule.toString();
 
-                if (this.automaton.wolframEngine?.isActive) {
-                    this._reactivateWolfram(rule, {resetSeed: true});
-                    this._onShowNotification(t('notif.rule.enabled', {rule}), 'info', 1500);
-                }
-            });
+            if (this.automaton.wolframEngine?.isActive) {
+                this._reactivateWolfram(rule, {resetSeed: true});
+                this._onShowNotification(t('notif.rule.enabled', {rule}), 'info', 1500);
+            }
+        };
+        document.querySelectorAll('.wolfram-presets .btn-preset[data-rule]').forEach(btn => {
+            this._addEventListener(btn, 'click', () => setWolframRule(parseInt(btn.dataset.rule)));
         });
+        this._addEventListener(document.getElementById('wolframRandomRuleBtn'), 'click',
+            () => setWolframRule(randomElementaryRule()));
 
         // Regla triangular (slider)
         const triangleRuleInput = document.getElementById('triangleRule');
@@ -232,21 +256,28 @@ class SpecialModeController {
             });
         }
 
-        // Presets triangulares
-        document.querySelectorAll('.btn-preset[data-triangle-rule]').forEach(btn => {
-            this._addEventListener(btn, 'click', () => {
-                const rule = parseInt(btn.dataset.triangleRule);
-                const input = document.getElementById('triangleRule');
-                const display = document.getElementById('triangleRuleDisplay');
-                if (input) input.value = rule;
-                if (display) display.textContent = rule.toString();
+        // Presets triangulares y "Aleatoria"
+        const setTriangleRule = (rule) => {
+            const input = document.getElementById('triangleRule');
+            const display = document.getElementById('triangleRuleDisplay');
+            if (input) input.value = rule;
+            if (display) display.textContent = rule.toString();
 
-                if (this.automaton.triangleEngine?.isActive) {
-                    this._reactivateTriangle(rule, {reset: true});
-                    this._onShowNotification(t('notif.rule.enabled', {rule}), 'info', 1500);
-                }
-            });
+            if (this.automaton.triangleEngine?.isActive) {
+                this._reactivateTriangle(rule, {reset: true});
+                this._onShowNotification(t('notif.rule.enabled', {rule}), 'info', 1500);
+            }
+        };
+        document.querySelectorAll('.btn-preset[data-triangle-rule]').forEach(btn => {
+            this._addEventListener(btn, 'click', () => setTriangleRule(parseInt(btn.dataset.triangleRule)));
         });
+        this._addEventListener(document.getElementById('triangleRandomRuleBtn'), 'click',
+            () => setTriangleRule(randomElementaryRule()));
+    }
+
+    /** Aviso de la regla que salió del botón "Aleatoria". */
+    _notifyRandomRule(rule) {
+        this._onShowNotification(t('notif.rule.enabled', {rule}), 'info', 2000);
     }
 
     // =========================================
@@ -578,10 +609,11 @@ class SpecialModeController {
             // Antes de start(): el CSS oculta la barra de patrones y el zoom se elige
             // sobre el área que queda
             document.body.dataset.mode = SpecialEngineManager.MODES.LENIA;
+            document.body.dataset.engine = SpecialEngineManager.MODES.LENIA;
 
             this._lenia.start();
             const info = this.automaton.leniaEngine.getInfo();
-            this._finalizeActivation(SpecialEngineManager.MODES.LENIA, t('notif.lenia.enabled', {size: info.size}));
+            this._finalizeActivation(SpecialEngineManager.MODES.LENIA, t('notif.lenia.enabled', {size: formatWorld(info)}));
         } catch (error) {
             console.error('Error cargando Lenia:', error);
             this._onShowNotification(t('notif.lenia.error'), 'warning', 3000);

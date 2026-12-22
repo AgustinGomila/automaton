@@ -144,12 +144,47 @@ export function decodeLeniaCells(st) {
 }
 
 /**
- * Lado de mundo (potencia de 2) que da aire a una especie: el doble de lo que
- * ocupan su patrón o su núcleo, entre `min` y `max`.
+ * Ancho y alto del mundo para un lado mayor `long` y una proporción 2^shift:1
+ * (shift > 0 apaisado, < 0 vertical, 0 cuadrado). Ambos potencia de 2.
+ * @returns {{width: number, height: number}}
  */
-export function worldSizeFor({w, h}, R, {min = 64, max = 1024} = {}) {
-    const need = Math.max(w, h, 2 * R + 1) * 2;
-    let n = min;
-    while (n < need && n < max) n *= 2;
-    return n;
+export function worldDims(long, shift = 0) {
+    return shift >= 0
+        ? {width: long, height: long >> shift}
+        : {width: long >> -shift, height: long};
+}
+
+/**
+ * Proporción 2^shift:1 más cercana a un área (escala logarítmica), entre
+ * −maxShift y maxShift: 2,6:1 → 1 (2:1); 1,3:1 → 0 (cuadrado).
+ * @param {{w: number, h: number}|null} area
+ */
+export function aspectShiftFor(area, maxShift = 2) {
+    if (!area || !(area.w > 0) || !(area.h > 0)) return 0;
+    const shift = Math.round(Math.log2(area.w / area.h));
+    return Math.max(-maxShift, Math.min(maxShift, shift));
+}
+
+/**
+ * Mundo que da aire a una especie con la proporción pedida: el lado menor es al
+ * menos el doble de lo que ocupan su patrón o su núcleo (y al menos `min`), con el
+ * lado mayor hasta `max`. Si con esa proporción no entra, prueba proporciones más
+ * cercanas al cuadrado; en el último caso, el cuadrado más grande.
+ * @param {{w: number, h: number}} cells — tamaño del patrón (0 × 0 sin especie)
+ * @returns {{width: number, height: number}}
+ */
+export function worldFor({w, h}, R, {shift = 0, min = 64, max = 1024} = {}) {
+    const need = Math.max(w, h, 2 * R + 1) * 2, side = Math.max(need, min);
+    for (let s = shift; ; s -= Math.sign(s)) {
+        for (let long = 4; long <= max; long *= 2) {
+            const dims = worldDims(long, s);
+            if (Math.min(dims.width, dims.height) >= side) return dims;
+        }
+        if (s === 0) return {width: max, height: max};
+    }
+}
+
+/** "256 × 128", o "256²" si es cuadrado. */
+export function formatWorld({width, height}) {
+    return width === height ? `${width}²` : `${width} × ${height}`;
 }

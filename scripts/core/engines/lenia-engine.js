@@ -8,14 +8,23 @@
  * K(r) = b[min(⌊B·r⌋, B−1)] · core(B·r mod 1). Índices de config/lenia-rules.js.
  *
  * ─── Mundo ─────────────────────────────────────────────────────────────
- * Cuadrado n × n con n potencia de 2 (la FFT lo exige) y toroidal (la FFT lo
- * es). Estado en Float64Array: las especies son sensibles a la precisión
- * (las de Chakazul se calcularon en float64). Layout column-major como el
- * resto de la app: i = x·n + y.
+ * Rectángulo width × height, con los bordes del selector de la app en cada eje
+ * (wrapX: izquierda-derecha, wrapY: arriba-abajo):
+ *   - Eje con wrap: el lado es potencia de 2 y la FFT, toroidal por naturaleza,
+ *     lo cubre tal cual.
+ *   - Eje sin wrap: la FFT se hace sobre el lado + R redondeado a potencia de 2,
+ *     con el mundo en el comienzo y ceros en el resto. La franja de ceros (≥ R)
+ *     separa un borde del otro: lo que hay del otro lado del borde cuenta como
+ *     vacío (celdas muertas, como el modo Plano del 2D) y el lado puede ser
+ *     cualquiera. El controlador elige lado = potencia de 2 − R para que la FFT
+ *     cueste lo mismo que la toroidal.
+ * Estado en Float64Array: las especies son sensibles a la precisión (las de
+ * Chakazul se calcularon en float64). Layout column-major como el resto de la
+ * app: i = x·height + y (el de la FFT es igual, con su propio alto).
  *
  * ─── Render ────────────────────────────────────────────────────────────
  * Dibuja sobre el grid rectangular con GridRenderer (el grid de la app se
- * redimensiona a n × n al activar). El estado se cuantiza a 0..255 en columnas
+ * redimensiona a width × height al activar). El estado se cuantiza a 0..255 en columnas
  * Uint8Array solo cuando el renderer las pide (una vez por frame, no por paso)
  * y se colorea con la paleta de 256 tonos de Lenia (config/mode-palettes.js)
  * por el path de paleta del renderer (también WASM). grid[][] no se usa.
@@ -35,6 +44,13 @@ const KERNEL_CORES = Object.freeze({
     4: r => (r >= 0.25 && r <= 0.75) ? 1 : (r < 0.25 ? 0.5 : 0),
 });
 
+/** Menor potencia de 2 ≥ v (al menos 4, el mínimo de la FFT). */
+function pow2Ceil(v) {
+    let p = 4;
+    while (p < v) p *= 2;
+    return p;
+}
+
 class LeniaEngine {
     /**
      * @param {Object} ctx — contexto de SpecialEngineManager (usa ctx.renderer)
@@ -42,7 +58,10 @@ class LeniaEngine {
     constructor(ctx) {
         this._ctx = ctx;
         this.isActive = false;
-        this.n = 0;
+        this.width = 0;
+        this.height = 0;
+        this.wrapX = true;
+        this.wrapY = true;
         this.A = null;
         this.params = null;
         this.generation = 0;
@@ -53,12 +72,17 @@ class LeniaEngine {
 
     /**
      * @param {Object} options
-     * @param {number} options.size — lado del mundo (potencia de 2)
+     * @param {number} options.width  — columnas del mundo (potencia de 2 si wrapX)
+     * @param {number} options.height — filas del mundo (potencia de 2 si wrapY)
      * @param {Object} options.params — de normalizeParams/parseLeniaRule
+     * @param {boolean} [options.wrapX=true] — borde izquierdo unido al derecho
+     * @param {boolean} [options.wrapY=true] — borde superior unido al inferior
      */
-    activate({size, params}) {
+    activate({width, height, params, wrapX = true, wrapY = true}) {
         this.params = params;
-        this._allocate(size);
+        this.wrapX = wrapX;
+        this.wrapY = wrapY;
+        this._allocate(width, height);
         this._buildKernel();
         this.generation = 0;
         this._ctx.renderer.setColorProvider(
@@ -75,11 +99,37 @@ class LeniaEngine {
         this._ctx.renderer?.setColorProvider?.(null);
     }
 
-    /** Cambia el lado del mundo; el contenido se pierde (no hay equivalente). */
-    resize(size) {
-        this._allocate(size);
+    /**
+     * Cambia el tamaño o los bordes del mundo. Con keep el contenido se conserva
+     * centrado (recortado si el mundo se achica), sin reiniciar la cuenta: es el
+     * cambio de bordes con el mundo en marcha; sin keep, el mundo queda vacío.
+     */
+    resize(width, height, {wrapX = this.wrapX, wrapY = this.wrapY, keep = false} = {}) {
+        const old = keep && this.A ? {A: this.A, W: this.width, H: this.height} : null;
+        this.wrapX = wrapX;
+        this.wrapY = wrapY;
+        this._allocate(width, height);
         this._buildKernel();
-        this.generation = 0;
+        if (!old) {
+            this.generation = 0;
+            return;
+        }
+        const ox = (width - old.W) >> 1, oy = (height - old.H) >> 1;
+        for (let x = 0; x < old.W; x++) {
+            const nx = x + ox;
+            if (nx < 0 || nx >= width) continue;
+            for (let y = 0; y < old.H; y++) {
+                const ny = y + oy;
+                if (ny >= 0 && ny < height) this.A[nx * height + ny] = old.A[x * old.H + y];
+            }
+        }
+        this._edited();
+    }
+
+    /** El núcleo (2R+1) entra en los ejes con wrap (en los otros la FFT se agranda sola). */
+    fits(R) {
+        const side = 2 * R + 1;
+        return (!this.wrapX || side <= this.width) && (!this.wrapY || side <= this.height);
     }
 
     /** Cambia la regla sin tocar el estado. */
@@ -110,18 +160,41 @@ class LeniaEngine {
 
     /**
      * Copia un patrón (row-major w × h, como lo decodifica decodeLeniaCells)
-     * centrado en (cx, cy); con wrap toroidal.
+     * centrado en (cx, cy): en los ejes con wrap da la vuelta, en los otros se
+     * recorta en el borde. Las celdas vacías del patrón no pisan el mundo
+     * (clearFirst: false suma la criatura a lo que haya).
      */
-    place({w, h, data}, {cx = this.n >> 1, cy = this.n >> 1, clearFirst = true} = {}) {
-        const n = this.n, A = this.A;
+    place({w, h, data}, {cx = this.width >> 1, cy = this.height >> 1, clearFirst = true} = {}) {
+        const W = this.width, H = this.height, A = this.A;
         if (clearFirst) A.fill(0);
         const x0 = cx - (w >> 1), y0 = cy - (h >> 1);
         for (let y = 0; y < h; y++) {
-            const wy = ((y0 + y) % n + n) % n;
+            const wy = this._wrapIndex(y0 + y, H, this.wrapY);
+            if (wy < 0) continue;
             for (let x = 0; x < w; x++) {
                 const v = data[y * w + x];
                 if (!v) continue;
-                A[(((x0 + x) % n + n) % n) * n + wy] = v;
+                const wx = this._wrapIndex(x0 + x, W, this.wrapX);
+                if (wx >= 0) A[wx * H + wy] = v;
+            }
+        }
+        // Sumar una criatura a un mundo en marcha no reinicia la cuenta
+        if (clearFirst) this.generation = 0;
+        this._edited();
+    }
+
+    /**
+     * Sopa aleatoria: valores uniformes en un rectángulo centrado de `frac`
+     * del ancho y del alto; `density` es la fracción de celdas no vacías.
+     */
+    randomize(density = 0.5, frac = 0.5, rng = Math.random) {
+        const W = this.width, H = this.height;
+        const sw = Math.max(1, Math.floor(W * frac)), sh = Math.max(1, Math.floor(H * frac));
+        const ox = (W - sw) >> 1, oy = (H - sh) >> 1;
+        this.A.fill(0);
+        for (let x = 0; x < sw; x++) {
+            for (let y = 0; y < sh; y++) {
+                if (rng() < density) this.A[(ox + x) * H + oy + y] = rng();
             }
         }
         this.generation = 0;
@@ -129,19 +202,20 @@ class LeniaEngine {
     }
 
     /**
-     * Sopa aleatoria: valores uniformes en un cuadrado centrado de lado
-     * `frac`·n; `density` es la fracción de celdas no vacías.
+     * Desplaza el mundo (dx, dy) con wrap toroidal: el pan con Alt + arrastrar
+     * (mueve la vista también con bordes cerrados, como en el 2D).
      */
-    randomize(density = 0.5, frac = 0.5, rng = Math.random) {
-        const n = this.n, side = Math.max(1, Math.floor(n * frac)), o = (n - side) >> 1;
-        this.A.fill(0);
-        for (let x = 0; x < side; x++) {
-            for (let y = 0; y < side; y++) {
-                if (rng() < density) this.A[(o + x) * n + o + y] = rng();
-            }
+    shift(dx, dy) {
+        const W = this.width, H = this.height, A = this.A, tmp = this._U;
+        const sx = ((dx % W) + W) % W, sy = ((dy % H) + H) % H;
+        if (!sx && !sy) return;
+        for (let x = 0; x < W; x++) {
+            const src = x * H, dst = ((x + sx) % W) * H;
+            for (let y = 0; y < H; y++) tmp[dst + (y + sy) % H] = A[src + y];
         }
-        this.generation = 0;
-        this._edited();
+        A.set(tmp.subarray(0, A.length));
+        this._dirty = true;
+        this._ctx.renderer?.markAllDirty();
     }
 
     /**
@@ -149,14 +223,17 @@ class LeniaEngine {
      * @returns {boolean} si cambió algo
      */
     paint(cx, cy, radius, erase = false) {
-        const n = this.n, A = this.A;
+        const W = this.width, H = this.height, A = this.A;
         let changed = false;
         for (let dx = -radius; dx <= radius; dx++) {
-            const x = ((cx + dx) % n + n) % n;
+            const x = this._wrapIndex(cx + dx, W, this.wrapX);
+            if (x < 0) continue;
             for (let dy = -radius; dy <= radius; dy++) {
                 const d = Math.hypot(dx, dy) / radius;
                 if (d > 1) continue;
-                const i = x * n + (((cy + dy) % n + n) % n);
+                const y = this._wrapIndex(cy + dy, H, this.wrapY);
+                if (y < 0) continue;
+                const i = x * H + y;
                 const v = erase ? 0 : Math.max(A[i], 1 - d * d);
                 if (v !== A[i]) {
                     A[i] = v;
@@ -173,7 +250,18 @@ class LeniaEngine {
     /** @returns {boolean} continued: false si el mundo quedó vacío y no puede revivir */
     step() {
         const A = this.A, U = this._U;
-        this._conv.convolve(A, this._kernelSpectrum, U);
+        const H = this.height, fh = this._fh;
+        // Con un eje sin wrap la FFT es más grande: el mundo va al comienzo del
+        // buffer, que tiene ceros en el resto (nunca se escriben)
+        let src = A;
+        if (this._P) {
+            src = this._P;
+            if (fh === H) src.set(A);
+            else for (let x = 0; x < this.width; x++) src.set(A.subarray(x * H, x * H + H), x * fh);
+        }
+        this._conv.convolve(src, this._kernelSpectrum, U);
+        // Columnas de U al layout del mundo (alto H): la copia va hacia adelante sin pisarse
+        if (fh !== H) for (let x = 0; x < this.width; x++) U.copyWithin(x * H, x * fh, x * fh + H);
 
         const {T, m, s, gn} = this.params;
         const dt = 1 / T;
@@ -221,14 +309,17 @@ class LeniaEngine {
         return [];
     }
 
-    /** Población = masa total Σ A, redondeada (la densidad es masa / n²). */
+    /** Población = masa total Σ A, redondeada (la densidad es masa / celdas). */
     getPopulation() {
         return Math.round(this.mass);
     }
 
     getInfo() {
         return {
-            size: this.n,
+            width: this.width,
+            height: this.height,
+            wrapX: this.wrapX,
+            wrapY: this.wrapY,
             params: this.params,
             mass: this.mass,
             kernelTaps: this.kernelTaps,
@@ -238,26 +329,42 @@ class LeniaEngine {
 
     // ─── Privados ─────────────────────────────────────────────────────────
 
-    _allocate(size) {
-        if (size < 4 || (size & (size - 1)) !== 0) throw new Error(`Lenia: ${size} no es potencia de 2`);
-        this.n = size;
-        this.A = new Float64Array(size * size);
-        this._U = new Float64Array(size * size);
-        this._conv = new RealConv2D(size);
-        this._q = new Uint8Array(size * size);
-        this._cols = Array.from({length: size}, (_, x) => this._q.subarray(x * size, (x + 1) * size));
+    _allocate(width, height) {
+        for (const [v, wrap] of [[width, this.wrapX], [height, this.wrapY]]) {
+            if (!Number.isInteger(v) || v < 1) throw new Error(`Lenia: lado ${v} inválido`);
+            if (wrap && (v < 4 || (v & (v - 1)) !== 0)) throw new Error(`Lenia: ${v} no es potencia de 2`);
+        }
+        this.width = width;
+        this.height = height;
+        const cells = width * height;
+        this.A = new Float64Array(cells);
+        this._conv = null;   // la arma _buildKernel: su tamaño depende de R sin wrap
+        this._q = new Uint8Array(cells);
+        this._cols = Array.from({length: width}, (_, x) => this._q.subarray(x * height, (x + 1) * height));
         this.mass = 0;
         this._dirty = true;
     }
 
     /** Núcleo normalizado, centrado en el origen con wrap, y su espectro (real: núcleo par). */
     _buildKernel() {
-        const n = this.n;
+        const W = this.width, H = this.height;
         const {R, b, kn} = this.params;
-        if (2 * R + 1 > n) throw new Error(`Lenia: R=${R} no entra en ${n}²`);
+        if (!this.fits(R)) throw new Error(`Lenia: R=${R} no entra en ${W}×${H}`);
+        // Tamaño de la FFT: el lado en los ejes con wrap; lado + R (la franja de
+        // ceros que separa los bordes) a potencia de 2 en los otros
+        const fw = this.wrapX ? W : pow2Ceil(W + R);
+        const fh = this.wrapY ? H : pow2Ceil(H + R);
+        if (!this._conv || this._fw !== fw || this._fh !== fh) {
+            // Filas contiguas de la FFT = columnas del grid (alto), tantas como el ancho
+            this._conv = new RealConv2D(fh, fw);
+            this._fw = fw;
+            this._fh = fh;
+            this._U = new Float64Array(fw * fh);
+            this._P = fw === W && fh === H ? null : new Float64Array(fw * fh);
+        }
         const core = KERNEL_CORES[kn];
         const B = b.length;
-        const k = new Float64Array(n * n);
+        const k = new Float64Array(fw * fh);
         let sum = 0, taps = 0;
         for (let dx = -R; dx <= R; dx++) {
             for (let dy = -R; dy <= R; dy++) {
@@ -267,13 +374,19 @@ class LeniaEngine {
                 const Br = B * r;
                 const v = b[Math.min(Math.floor(Br), B - 1)] * core(Math.min(Br % 1, 1));
                 if (!v) continue;
-                k[((dx + n) % n) * n + ((dy + n) % n)] = v;
+                k[((dx + fw) % fw) * fh + ((dy + fh) % fh)] = v;
                 sum += v;
             }
         }
         if (sum > 0) for (let i = 0; i < k.length; i++) k[i] /= sum;
         this._kernelSpectrum = this._conv.kernelSpectrum(k);
         this.kernelTaps = taps;
+    }
+
+    /** Índice en un eje: con wrap da la vuelta; sin wrap, −1 fuera del mundo. */
+    _wrapIndex(v, size, wrap) {
+        if (wrap) return ((v % size) + size) % size;
+        return v >= 0 && v < size ? v : -1;
     }
 
     _growthAtZero() {

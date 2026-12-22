@@ -3,15 +3,28 @@ import {AppConfig} from '../utils/config.js';
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {
-    decodeLeniaCells, formatLeniaRule, LeniaRuleError, normalizeParams, parseLeniaRule, worldSizeFor
+    aspectShiftFor, decodeLeniaCells, formatLeniaRule, formatWorld, LeniaRuleError, normalizeParams,
+    parseLeniaRule, worldDims, worldFor
 } from '../config/lenia-rules.js';
 import {measureCanvasArea} from './grid-fit.js';
+import {WrapMode} from '../core/neighborhood-calculator.js';
+import {patternLoader} from '../config/pattern-loader.js';
+import {randomLeniaRule} from '../config/random-rules.js';
 
-/** Lados de mundo elegibles (potencias de 2: la FFT lo exige). '' = Auto. */
+/**
+ * Lado mayor de los mundos elegibles (potencias de 2: la FFT lo exige); el menor
+ * sale de la proporción de la pantalla. '' = Auto.
+ */
 const WORLD_SIZES = [64, 128, 256, 512, 1024];
-/** Mundo mínimo en Auto: con menos, las especies chicas cruzan el borde toroidal enseguida. */
+/** Lado menor mínimo en Auto: con menos, las especies chicas cruzan el borde toroidal enseguida. */
 const AUTO_MIN_SIZE = 128;
+/** Proporción más alargada del mundo: 2^2 = 4:1 (o 1:4). */
+const MAX_ASPECT_SHIFT = 2;
 const SPECIES_URL = 'assets/lenia-species.json';
+/** Categoría de las especies en la barra de patrones (solo visibles en Lenia). */
+export const LENIA_PATTERN_CATEGORY = 'lenia';
+/** Color de las miniaturas de la barra: el valor de cada celda es la opacidad. */
+const THUMB_COLOR = '#22d3ee';
 /** Especie inicial: Orbium, la de la figura del artículo de Chan. */
 const DEFAULT_SPECIES = 'O2u';
 
@@ -23,9 +36,12 @@ const DEFAULT_SPECIES = 'O2u';
  * demás modos son de SpecialModeController, que llama a start() una vez
  * cargado el motor.
  *
- * El mundo es n × n con n potencia de 2: al activar se redimensiona el grid de
- * la app a n × n (y el zoom para que entre en pantalla), y al salir se restaura
- * el tamaño anterior.
+ * El mundo parte de un tamaño de FFT con lados potencia de 2 y la proporción
+ * (1:1, 2:1, 4:1 o vertical) más cercana al área del canvas. Los bordes salen
+ * del selector Bordes de la app (Vecindad): en un eje con wrap el mundo mide lo
+ * que la FFT; en uno sin wrap mide R menos (la franja de ceros que separa los
+ * bordes), así la FFT cuesta lo mismo. Al activar se redimensiona el grid de la
+ * app al mundo (y el zoom para que llene la pantalla); al salir se restaura.
  *
  * Especies: assets/lenia-species.json (selección de Chakazul/Lenia, MIT), que
  * se descarga la primera vez que se activa el modo.
@@ -52,12 +68,18 @@ class LeniaController {
     bindEvents() {
         const $ = (id) => document.getElementById(id);
 
+        // Clic en el canvas con una especie de la barra de patrones seleccionada
+        this._cleanups.push(eventBus.on(Events.LENIA_PLACE_REQUESTED, (req) => this._placeFromBar(req)));
+        // Selector Bordes (toroidal, cilíndrico, plano): el mundo cambia conservando lo que hay
+        this._cleanups.push(eventBus.on(Events.AUTOMATON_WRAP_CHANGED, () => this._applyWrap()));
+
         const sizeSelect = $('leniaSize');
         if (sizeSelect) {
             const auto = new Option(t('lenia.size.auto'), '');
             auto.dataset.i18n = 'lenia.size.auto';
             sizeSelect.replaceChildren(auto, ...WORLD_SIZES.map(s => new Option(`${s}²`, String(s))));
         }
+        this._refreshSizeOptions();
 
         const speciesSelect = $('leniaSpecies');
         this._on(speciesSelect, 'change', () => {
@@ -69,6 +91,7 @@ class LeniaController {
 
         const ruleInput = $('leniaRule');
         this._on($('applyLeniaRuleBtn'), 'click', () => this._applyRule());
+        this._on($('randomLeniaRuleBtn'), 'click', () => this._applyRandomRule());
         this._on(ruleInput, 'keydown', (e) => {
             if (e.key === 'Enter') this._applyRule();
         });
@@ -137,6 +160,7 @@ class LeniaController {
             .then(doc => {
                 this._species = doc.groups.flatMap(g => g.species.map(s => ({...s, group: g.name})));
                 this._fillSpeciesSelect(doc.groups);
+                patternLoader.addPatterns(this._speciesPatterns());
             })
             .catch(e => {
                 this._loading = null;
@@ -154,12 +178,12 @@ class LeniaController {
         const sp = this._selectedSpecies();
         const params = sp ? normalizeParams(sp.params) : this.readRule();
         const cells = sp ? decodeLeniaCells(sp.cells) : null;
-        const n = this._worldSize(params, cells);
-
         const a = this.automaton;
         this._savedGrid = {width: a.gridWidth, height: a.gridHeight, cellSize: a.cellSize};
-        this._setWorld(n);
-        a.leniaEngine.activate({size: n, params});
+        const world = this._world(params, cells);
+        this._setWorld(world);
+        a.leniaEngine.activate({...world, params});
+        this._refreshSizeOptions();
         this._setRuleField(params);
         if (cells) a.leniaEngine.place(cells);
         else a.leniaEngine.randomize(this._density());
@@ -219,6 +243,65 @@ class LeniaController {
         select.disabled = false;
     }
 
+    /**
+     * Las especies como patrones de la barra (categoría 'lenia'): matriz de
+     * valores 0..1 por fila, que la barra rota y espeja como cualquier patrón.
+     * Clave: 'lenia-<índice en el selector>'.
+     */
+    _speciesPatterns() {
+        const out = {};
+        this._species.forEach((sp, i) => {
+            const {w, h, data} = decodeLeniaCells(sp.cells);
+            const pattern = Array.from({length: h}, (_, y) => Array.from(data.subarray(y * w, (y + 1) * w)));
+            const p = normalizeParams(sp.params);
+            out[`lenia-${i}`] = {
+                name: sp.name,
+                description: `${sp.code} · ${sp.group} · ${formatLeniaRule(p)}`,
+                category: LENIA_PATTERN_CATEGORY,
+                rule: 'general',
+                cellCount: data.reduce((count, v) => count + (v > 0 ? 1 : 0), 0),
+                color: THUMB_COLOR,
+                pattern,
+                leniaIndex: i,
+            };
+        });
+        return out;
+    }
+
+    /**
+     * Coloca la especie de la barra en (x, y), tal como se ve (rotada/espejada),
+     * sin vaciar el mundo. Si su regla es otra, el mundo pasa a la de la especie.
+     * @param {{key: string, pattern: number[][], x: number, y: number}} req
+     */
+    _placeFromBar({key, pattern, x, y}) {
+        const index = patternLoader.PATTERNS[key]?.leniaIndex;
+        const sp = this._species?.[index];
+        if (!sp || !this._isActive()) return;
+        const engine = this.automaton.leniaEngine;
+        const params = normalizeParams(sp.params);
+        if (!this._fits(params, engine)) return;
+
+        const rule = formatLeniaRule(params);
+        if (rule !== formatLeniaRule(engine.params)) {
+            engine.setParams(params);
+            this._refreshSizeOptions();
+            this._onShowNotification(t('notif.lenia.rule', {rule}), 'info', 1500);
+        }
+        const select = document.getElementById('leniaSpecies');
+        if (select) select.value = String(index);
+        this._setRuleField(params);
+
+        const h = pattern.length, w = pattern[0].length;
+        const data = new Float64Array(w * h);
+        pattern.forEach((row, r) => row.forEach((v, c) => (data[r * w + c] = v)));
+        engine.place({w, h, data}, {cx: x, cy: y, clearFirst: false});
+
+        const a = this.automaton;
+        a.updateStats(engine.getPopulation());
+        a.render();
+        this._onUpdateHeader();
+    }
+
     _selectedSpecies() {
         const value = document.getElementById('leniaSpecies')?.value;
         return value ? this._species?.[Number(value)] ?? null : null;
@@ -228,21 +311,84 @@ class LeniaController {
         return parseInt(document.getElementById('randomPercentage')?.value ?? 50, 10) / 100;
     }
 
-    /** Lado elegido, o en Auto el que da aire a la especie (o al núcleo). */
-    _worldSize(params, cells) {
-        const chosen = parseInt(document.getElementById('leniaSize')?.value, 10);
-        if (WORLD_SIZES.includes(chosen)) return chosen;
-        return worldSizeFor(cells ?? {w: 0, h: 0}, params.R, {min: AUTO_MIN_SIZE, max: 1024});
+    /** Proporción del mundo según el área del canvas (2^shift:1). */
+    _aspectShift() {
+        return aspectShiftFor(measureCanvasArea(), MAX_ASPECT_SHIFT);
     }
 
-    /** Grid de la app a n × n y zoom para que el mundo entre en pantalla. */
-    _setWorld(n) {
+    /**
+     * Textos del selector de tamaño: el mundo que daría cada opción con la proporción,
+     * los bordes y el R actuales ("256 × 128", o "243 × 115" plano con R=13), y
+     * deshabilitadas las que no tienen lugar para el núcleo.
+     */
+    _refreshSizeOptions() {
+        const select = document.getElementById('leniaSize');
+        if (!select) return;
+        const shift = this._aspectShift();
+        let R = this.automaton.leniaEngine?.params?.R;
+        if (R === undefined) {
+            try {
+                R = this.readRule().R;
+            } catch {
+                R = 0;
+            }
+        }
+        for (const option of select.options) {
+            if (!option.value) continue;
+            const fft = worldDims(Number(option.value), shift);
+            option.textContent = formatWorld(this._visible(fft, R));
+            // El núcleo no entra: la opción queda visible pero no se puede elegir
+            option.disabled = 2 * R + 1 > Math.min(fft.width, fft.height);
+        }
+    }
+
+    /** Bordes del selector de la app por eje: X une izquierda y derecha, Y arriba y abajo. */
+    _wrap() {
+        const mode = this.automaton.wrapMode;
+        return {
+            wrapX: mode === WrapMode.BOTH || mode === WrapMode.HORIZONTAL,
+            wrapY: mode === WrapMode.BOTH || mode === WrapMode.VERTICAL,
+        };
+    }
+
+    /** Mundo sobre una FFT de tamaño fft: en los ejes sin wrap, R menos (al menos 1). */
+    _visible(fft, R) {
+        const {wrapX, wrapY} = this._wrap();
+        return {
+            width: wrapX ? fft.width : Math.max(1, fft.width - R),
+            height: wrapY ? fft.height : Math.max(1, fft.height - R),
+            wrapX, wrapY, fft,
+        };
+    }
+
+    /** Mundo para la regla (y la especie, en Auto) con los bordes actuales. */
+    _world(params, cells) {
+        return this._visible(this._worldDims(params, cells), params.R);
+    }
+
+    /** ¿El motor ya tiene ese mundo? */
+    _isSameWorld(engine, world) {
+        return engine.width === world.width && engine.height === world.height &&
+            engine.wrapX === world.wrapX && engine.wrapY === world.wrapY;
+    }
+
+    /** Tamaño de FFT elegido (lado mayor, con la proporción de la pantalla), o en Auto el que da aire a la especie. */
+    _worldDims(params, cells) {
+        const shift = this._aspectShift();
+        const chosen = parseInt(document.getElementById('leniaSize')?.value, 10);
+        if (WORLD_SIZES.includes(chosen)) return worldDims(chosen, shift);
+        return worldFor(cells ?? {w: 0, h: 0}, params.R, {shift, min: AUTO_MIN_SIZE, max: 1024});
+    }
+
+    /** Grid de la app al tamaño del mundo y zoom para que llene la pantalla. */
+    _setWorld({width, height}) {
         const a = this.automaton;
-        if (a.gridWidth !== n || a.gridHeight !== n) a.resizeGrid(n, n);
+        if (a.gridWidth !== width || a.gridHeight !== height) a.resizeGrid(width, height);
         const area = measureCanvasArea();
         if (!area) return;
         const {MIN_CELL_SIZE, MAX_CELL_SIZE} = AppConfig.GRID;
-        const size = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, Math.floor(Math.min(area.w, area.h) / n)));
+        const fit = Math.floor(Math.min(area.w / width, area.h / height));
+        const size = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, fit));
         if (size !== a.cellSize) a.setCellSize(size);
         this._syncZoom(size);
     }
@@ -258,13 +404,13 @@ class LeniaController {
     _loadSpecies(sp) {
         const params = normalizeParams(sp.params);
         const engine = this.automaton.leniaEngine;
-        const n = this._worldSize(params, decodeLeniaCells(sp.cells));
-        if (!this._fits(params, n)) return;
+        const world = this._world(params, decodeLeniaCells(sp.cells));
+        if (!this._fits(params, world)) return;
         this._stop();
-        if (n !== engine.n) {
-            this._setWorld(n);
+        if (!this._isSameWorld(engine, world)) {
+            this._setWorld(world);
             engine.params = params;
-            engine.resize(n);
+            engine.resize(world.width, world.height, world);
         }
         this._placeSpecies(sp);
     }
@@ -273,18 +419,26 @@ class LeniaController {
     _placeSpecies(sp) {
         const engine = this.automaton.leniaEngine;
         const params = normalizeParams(sp.params);
-        if (!this._fits(params, engine.n)) return;
+        if (!this._fits(params, engine)) return;
         this._stop();
         engine.setParams(params);
         engine.place(decodeLeniaCells(sp.cells));
         this._afterEdit();
+        this._refreshSizeOptions();
         this._onUpdateHeader();
     }
 
-    /** El núcleo (2R+1) entra en un mundo de lado n; si no, avisa. */
-    _fits(params, n) {
-        if (2 * params.R + 1 <= n) return true;
-        this._onShowNotification(t('lenia.error.world', {size: n}), 'warning', 3000);
+    /**
+     * El núcleo (2R+1) entra en el mundo; si no, avisa. Un mundo por armar (de
+     * _world) se mide por su FFT; el motor, por sus ejes con wrap (en los otros
+     * la FFT se agranda sola).
+     */
+    _fits(params, world) {
+        const ok = world.fft
+            ? 2 * params.R + 1 <= Math.min(world.fft.width, world.fft.height)
+            : world.fits(params.R);
+        if (ok) return true;
+        this._onShowNotification(t('lenia.error.world', {size: formatWorld(world.fft ?? world)}), 'warning', 3000);
         return false;
     }
 
@@ -300,24 +454,64 @@ class LeniaController {
         this._setRuleField(params);
         if (!this._isActive()) return;
         const engine = this.automaton.leniaEngine;
-        if (!this._fits(params, engine.n)) return;
+        if (!this._fits(params, engine)) return;
         engine.setParams(params);
+        this._refreshSizeOptions();
         this.automaton.render();
         this._onUpdateHeader();
         this._onShowNotification(t('notif.lenia.rule', {rule: formatLeniaRule(params)}), 'info', 1500);
+    }
+
+    /**
+     * "Aleatoria": anillos, μ y σ al azar con el R y el T actuales (así el núcleo sigue
+     * entrando en el mundo), aplicada sobre una sopa nueva: con otra regla la criatura
+     * que había casi nunca sobrevive, y la sopa es la forma de explorar una regla.
+     */
+    _applyRandomRule() {
+        let current;
+        try {
+            current = this.readRule();
+        } catch {
+            current = this.automaton.leniaEngine?.params ?? {R: 13, T: 10};
+        }
+        const input = document.getElementById('leniaRule');
+        if (input) input.value = randomLeniaRule(current);
+        const speciesSelect = document.getElementById('leniaSpecies');
+        if (speciesSelect) speciesSelect.value = '';
+        this._applyRule();
+        if (this._isActive()) this.automaton.randomize(this._density());
     }
 
     /** Tamaño elegido: mundo nuevo con la regla actual y la especie (o una sopa). */
     _resizeWorld() {
         const engine = this.automaton.leniaEngine;
         const sp = this._selectedSpecies();
-        const n = this._worldSize(engine.params, sp ? decodeLeniaCells(sp.cells) : null);
-        if (n === engine.n || !this._fits(engine.params, n)) return;
+        const world = this._world(engine.params, sp ? decodeLeniaCells(sp.cells) : null);
+        if (this._isSameWorld(engine, world) || !this._fits(engine.params, world)) return;
         this._stop();
-        this._setWorld(n);
-        engine.resize(n);
+        this._setWorld(world);
+        engine.resize(world.width, world.height, world);
         if (sp) this._placeSpecies(sp);
         else this.automaton.randomize(this._density());
+        this._onUpdateHeader();
+    }
+
+    /**
+     * Bordes cambiados en el selector de la app: mundo con los bordes nuevos (en un
+     * eje cerrado, R más angosto) y lo que había, centrado; la simulación sigue.
+     */
+    _applyWrap() {
+        if (!this._isActive()) return;
+        const engine = this.automaton.leniaEngine;
+        const sp = this._selectedSpecies();
+        const world = this._world(engine.params, sp ? decodeLeniaCells(sp.cells) : null);
+        this._refreshSizeOptions();
+        if (this._isSameWorld(engine, world) || !this._fits(engine.params, world)) return;
+        this._setWorld(world);
+        engine.resize(world.width, world.height, {...world, keep: true});
+        const a = this.automaton;
+        a.updateStats(engine.getPopulation());
+        a.render();
         this._onUpdateHeader();
     }
 

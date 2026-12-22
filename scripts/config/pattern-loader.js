@@ -66,6 +66,15 @@ class PatternLoader {
         }
     }
 
+    /**
+     * Suma patrones que se cargan aparte (las especies de Lenia, al activar el
+     * modo). Las claves existentes se reemplazan.
+     * @param {Object.<string, Object>} patterns
+     */
+    addPatterns(patterns) {
+        this.PATTERNS = {...this.PATTERNS, ...patterns};
+    }
+
     /** @private */
     _loadEmbeddedPatterns() {
         this.PATTERNS = DEFAULT_PATTERNS;

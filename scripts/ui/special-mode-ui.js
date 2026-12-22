@@ -119,8 +119,11 @@ class SpecialModeUI {
         // Generations es parte de Life-like 2D: comparte botón y panel (Reglas)
         const barMode = isStandardLike ? SpecialEngineManager.MODES.STANDARD : mode;
 
-        // El CSS muestra Reglas en Life-like y, en los especiales, solo el panel del modo
+        // El CSS muestra Reglas en Life-like y, en los especiales, solo el panel del modo.
+        // data-engine es el motor real (Generations aparte): los controles que no aplican
+        // a un motor llevan data-hide-in="motor …" y se ocultan
         document.body.dataset.mode = barMode;
+        document.body.dataset.engine = mode;
         document.querySelectorAll('.mode-panel[data-mode-panel]').forEach(panel => {
             panel.hidden = panel.dataset.modePanel !== barMode;
         });

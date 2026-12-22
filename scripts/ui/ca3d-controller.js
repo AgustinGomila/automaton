@@ -2,6 +2,7 @@ import {t} from './i18n.js';
 import {AppConfig} from '../utils/config.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {parseRule3D, PRESETS_3D, Rule3DError, seedRadiusFor} from '../config/rules3d.js';
+import {randomRule3D} from '../config/random-rules.js';
 import {measureCanvasArea} from './grid-fit.js';
 
 /**
@@ -63,6 +64,14 @@ class CA3DController {
 
         const ruleInput = $('ca3dRule');
         this._on($('applyCA3DRuleBtn'), 'click', () => this._applyRule({fromInput: true}));
+        // "Aleatoria": como elegir un ejemplo, la regla nueva arranca sobre una siembra
+        // nueva (con la caja y la densidad del panel)
+        this._on($('randomCA3DRuleBtn'), 'click', () => {
+            ruleInput.value = randomRule3D();
+            if (presetSelect) presetSelect.value = '';
+            this._presetSeed = null;
+            this._applyRule({fromInput: true, reseed: true});
+        });
         this._on(ruleInput, 'keydown', (e) => {
             if (e.key === 'Enter') this._applyRule({fromInput: true});
         });

@@ -20,6 +20,9 @@ import {NeighborhoodType} from '../core/neighborhood-calculator.js';
 import {rulesLoader} from './rules-loader.js';
 import {patternLoader} from './pattern-loader.js';
 
+/** Categoría de las especies de Lenia (LeniaController las registra al activar el modo). */
+const LENIA_CATEGORY = 'lenia';
+
 // =========================================
 // FUNCIONES AUXILIARES
 // =========================================
@@ -224,9 +227,16 @@ class PatternManager {
     }
 
     _isPatternVisible(pattern) {
+        // Lenia: solo sus especies y Aleatorio (sopa); sus especies, solo en Lenia
+        // (valores continuos: en el grid binario no significan nada), aun con "todos"
+        const cat = pattern.category;
+        if (this._filter.mode === SpecialEngineManager.MODES.LENIA) {
+            return cat === LENIA_CATEGORY || pattern.pattern === 'random';
+        }
+        if (cat === LENIA_CATEGORY) return false;
+
         if (this._showAll) return true;
 
-        const cat = pattern.category;
         if (!cat || cat === 'general') return true;
         if (cat !== this._filter.mode) return false;
 
@@ -417,14 +427,17 @@ class PatternManager {
         const offsetX = (40 - cols * cellSize) / 2;
         const offsetY = (40 - rows * cellSize) / 2;
 
+        // Celdas 0/1; las especies de Lenia traen valores 0..1, que van como opacidad
         ctx.fillStyle = color || '#10b981';
         for (let row = 0; row < rows; row++) {
             for (let col = 0; col < cols; col++) {
-                if (patternData[row][col] === 1) {
-                    ctx.fillRect(offsetX + col * cellSize, offsetY + row * cellSize, cellSize, cellSize);
-                }
+                const v = patternData[row][col];
+                if (!(v > 0)) continue;
+                ctx.globalAlpha = v < 1 ? v : 1;
+                ctx.fillRect(offsetX + col * cellSize, offsetY + row * cellSize, cellSize, cellSize);
             }
         }
+        ctx.globalAlpha = 1;
     }
 
     _updatePatternInfo() {
@@ -497,14 +510,18 @@ class PatternManager {
 
         for (let row = 0; row < patternData.length; row++) {
             for (let col = 0; col < patternData[row].length; col++) {
-                if (!patternData[row][col]) continue;
+                const v = patternData[row][col];
+                if (!v) continue;
                 const gx = x - patternOffX + col;
                 const gy = y - patternOffY + row;
                 if (gx >= 0 && gx < gw && gy >= 0 && gy < gh) {
+                    // Lenia: el valor 0..1 de la celda como opacidad
+                    ctx.globalAlpha = v < 1 ? 0.15 + 0.85 * v : 1;
                     ctx.fillRect(gx * cellSize, gy * cellSize, cellSize, cellSize);
                 }
             }
         }
+        ctx.globalAlpha = 1;
         this.isPreviewVisible = true;
     }
 

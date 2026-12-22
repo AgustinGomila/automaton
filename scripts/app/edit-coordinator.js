@@ -459,7 +459,8 @@ class EditCoordinator {
 
         gm.shift(dx, dy);
 
-        const {specialMode, rd2dEngine, langtonEngine, wireworldEngine} = this._a;
+        const {specialMode, rd2dEngine, langtonEngine, wireworldEngine, leniaEngine} = this._a;
+        if (specialMode === SpecialEngineManager.MODES.LENIA && leniaEngine?.isActive) leniaEngine.shift(dx, dy);
         if (specialMode === SpecialEngineManager.MODES.RD2D && rd2dEngine?.isActive) rd2dEngine.shift(dx, dy);
         if (specialMode === SpecialEngineManager.MODES.LANGTON && langtonEngine?.isActive) langtonEngine.shift(dx, dy);
         if (specialMode === SpecialEngineManager.MODES.WIREWORLD && wireworldEngine?.isActive) wireworldEngine.shift(dx, dy);

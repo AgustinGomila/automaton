@@ -1,18 +1,19 @@
 /**
- * fft-convolution.js — Convolución 2D toroidal de un campo real n × n por FFT
+ * fft-convolution.js — Convolución 2D toroidal de un campo real n × rows por FFT
  * real (Lenia: potencial U = K ∗ A con núcleos de hasta ~4000 vecinos, cuyo
  * costo por FFT no depende del radio).
  *
- * El layout es plano con "filas" contiguas de n: sirve igual para row-major o
- * column-major (i = x·n + y, el de la app), porque la convolución con un núcleo
- * radial es simétrica en los dos ejes.
+ * El layout es plano con "filas" contiguas de n (n y rows potencias de 2, no
+ * necesariamente iguales): sirve igual para row-major o column-major (i = x·h + y,
+ * el de la app), porque la convolución con un núcleo radial es simétrica en los
+ * dos ejes.
  *
  * Frente a una FFT 2D compleja con columnas copiadas una por una (medido en el
  * prototipo: 2,3× a 128², 3,2× a 512², con paridad hasta el redondeo):
  *   - Filas: dos filas reales por FFT compleja (z = a + i·b) y separación por
  *     simetría: Xa[k] = (Z[k] + Z̄[n−k]) / 2, Xb[k] = (Z[k] − Z̄[n−k]) / 2i.
- *     Solo se guardan k = 0..n/2 (el resto es el conjugado): espectro n × (n/2+1).
- *   - Columnas: la FFT a lo largo de y se aplica a filas enteras a la vez
+ *     Solo se guardan k = 0..n/2 (el resto es el conjugado): espectro rows × (n/2+1).
+ *   - Columnas: la FFT entre filas (rows puntos) se aplica a filas enteras a la vez
  *     (mariposas entre filas, bucle interno contiguo), sin copiar columnas.
  *   - Inversa: columnas igual; filas de a pares, reconstruyendo el espectro
  *     completo por simetría hermítica: IFFT(Xa + i·Xb) = a + i·b.
@@ -20,35 +21,51 @@
  */
 
 export class RealConv2D {
-    /** @param {number} n — lado, potencia de 2 (≥ 4) */
-    constructor(n) {
-        if (n < 4 || (n & (n - 1)) !== 0) throw new Error(`RealConv2D: ${n} no es potencia de 2`);
+    /**
+     * Campo de `rows` filas contiguas de `n` valores (n·rows en total). En el layout
+     * column-major de la app (i = x·h + y) una "fila" es una columna: n = alto, rows = ancho.
+     * @param {number} n    — largo de fila, potencia de 2 (≥ 4)
+     * @param {number} rows — cantidad de filas, potencia de 2 (≥ 4); por defecto n (cuadrado)
+     */
+    constructor(n, rows = n) {
+        for (const v of [n, rows]) {
+            if (v < 4 || (v & (v - 1)) !== 0) throw new Error(`RealConv2D: ${v} no es potencia de 2`);
+        }
         this.n = n;
+        this.rows = rows;
         this.h = n >> 1;
         this.w = this.h + 1;
-        const bits = Math.log2(n);
-        this.rev = new Uint32Array(n);
-        for (let i = 0; i < n; i++) {
-            let r = 0;
-            for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
-            this.rev[i] = r;
-        }
-        this.cos = new Float64Array(this.h);
-        this.sin = new Float64Array(this.h);
-        for (let k = 0; k < this.h; k++) {
-            this.cos[k] = Math.cos(2 * Math.PI * k / n);
-            this.sin[k] = Math.sin(2 * Math.PI * k / n);
-        }
+        // FFT a lo largo de la fila (n puntos) y entre filas (rows puntos)
+        this._row = RealConv2D._tables(n);
+        this._col = rows === n ? this._row : RealConv2D._tables(rows);
         this.zr = new Float64Array(n);
         this.zi = new Float64Array(n);
-        this.Sr = new Float64Array(n * this.w);
-        this.Si = new Float64Array(n * this.w);
+        this.Sr = new Float64Array(rows * this.w);
+        this.Si = new Float64Array(rows * this.w);
+    }
+
+    /** Bit-reversal y twiddles de una FFT de `size` puntos. */
+    static _tables(size) {
+        const bits = Math.log2(size);
+        const rev = new Uint32Array(size);
+        for (let i = 0; i < size; i++) {
+            let r = 0;
+            for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+            rev[i] = r;
+        }
+        const half = size >> 1;
+        const cos = new Float64Array(half), sin = new Float64Array(half);
+        for (let k = 0; k < half; k++) {
+            cos[k] = Math.cos(2 * Math.PI * k / size);
+            sin[k] = Math.sin(2 * Math.PI * k / size);
+        }
+        return {size, rev, cos, sin};
     }
 
     /**
      * Espectro de un núcleo real y par: se guarda solo la parte real (la
-     * imaginaria es redondeo), en el layout n × (n/2+1) de este módulo.
-     * @param {Float64Array} k — n × n row-major, centrado en el origen con wrap
+     * imaginaria es redondeo), en el layout rows × (n/2+1) de este módulo.
+     * @param {Float64Array} k — rows × n, centrado en el origen con wrap
      */
     kernelSpectrum(k) {
         this.forward(k);
@@ -68,9 +85,9 @@ export class RealConv2D {
     }
 
     forward(A) {
-        const {n, h, w, zr, zi, Sr, Si} = this;
+        const {n, rows, h, w, zr, zi, Sr, Si} = this;
         const mask = n - 1;
-        for (let y = 0; y < n; y += 2) {
+        for (let y = 0; y < rows; y += 2) {
             const oa = y * n, ob = oa + n;
             for (let x = 0; x < n; x++) {
                 zr[x] = A[oa + x];
@@ -92,10 +109,10 @@ export class RealConv2D {
     }
 
     inverse(out) {
-        const {n, h, w, zr, zi, Sr, Si} = this;
+        const {n, rows, h, w, zr, zi, Sr, Si} = this;
         this._columns(true);
-        const scale = 1 / (n * n);
-        for (let y = 0; y < n; y += 2) {
+        const scale = 1 / (n * rows);
+        for (let y = 0; y < rows; y += 2) {
             const sa = y * w, sb = sa + w;
             for (let k = 0; k < n; k++) {
                 let aR, aI, bR, bI;
@@ -120,9 +137,10 @@ export class RealConv2D {
         }
     }
 
-    /** FFT a lo largo de y sobre las w columnas a la vez (mariposas entre filas). */
+    /** FFT entre filas sobre las w columnas del espectro a la vez (mariposas entre filas). */
     _columns(inv) {
-        const {n, w, rev, cos, sin, Sr, Si} = this;
+        const {w, Sr, Si} = this;
+        const {size: n, rev, cos, sin} = this._col;
         for (let i = 0; i < n; i++) {
             const j = rev[i];
             if (j <= i) continue;
@@ -156,7 +174,7 @@ export class RealConv2D {
 
     /** FFT 1D compleja in-place de n puntos (sin escalar). */
     _fft(re, im, inv) {
-        const n = this.n, rev = this.rev, cos = this.cos, sin = this.sin;
+        const {size: n, rev, cos, sin} = this._row;
         for (let i = 0; i < n; i++) {
             const j = rev[i];
             if (j > i) {

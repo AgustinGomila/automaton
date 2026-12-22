@@ -20,6 +20,9 @@ completa del grid e internacionalización ES/EN.
   una regla completa en los campos B/S (o en cualquier lugar con "Personalizada" seleccionada) la aplica, en las mismas
   notaciones que la cabecera de un RLE: `B345678/S014578`, `S23/B3`, Generations (`B2/S/C3`) o HROT
   (`R5,C0,S34-58,B34-45,NM`)
+- Botón "Aleatoria" en todo modo con regla editable (Life-like/Generations/HROT, Hexagonal, Lenia, 3D, Langton,
+  Wolfram, Triangular): genera una regla al azar dentro de la zona de las reglas conocidas del modo (nacimiento sin
+  B0/B1, rangos en vecindades grandes, σ proporcional a μ en Lenia) y la aplica; en Lenia y 3D, sobre una siembra nueva
 - Vecindad Moore (8 vecinos) o Von Neumann (4 vecinos), con radio configurable (1–10)
 - Grid rectangular: ancho y alto independientes con bloqueo de proporción y presets
 - Ajuste a la ventana: al iniciar y con el botón de ajuste el grid ocupa todo el espacio disponible; al cambiar de
@@ -53,9 +56,13 @@ completa del grid e internacionalización ES/EN.
   actividad
 - **Lenia** — Autómata continuo de Bert Chan: estados de 0 a 1, núcleo radial de radio R (hasta miles de vecinos) y
   función de crecimiento con centro y ancho. 51 especies de [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
-  (una por grupo taxonómico, más Orbium, Gyrorbium y patrones de Life) que se descargan al activar el modo; regla
-  editable en caliente (`R=13;T=10;b=1;m=0.15;s=0.015;kn=1;gn=1`), mundo toroidal de 64² a 1024² (Auto según la
-  especie), pincel suave, sopa aleatoria y paleta propia de 256 tonos (Viridis, Inferno, Jet, Océano, Monocromo).
+  (una por grupo taxonómico, más Orbium, Gyrorbium y patrones de Life) que se descargan al activar el modo, en el
+  selector del panel y en la barra de patrones (clic en el canvas: la coloca ahí, rotada o espejada, con su regla); regla
+  editable en caliente (`R=13;T=10;b=1;m=0.15;s=0.015;kn=1;gn=1`), mundo con la proporción 1:1, 2:1 o 4:1 más
+  cercana a la pantalla y lado mayor hasta 1024 (Auto según la especie), con los bordes del selector Bordes:
+  toroidal, cilíndrico o plano (fuera del borde, vacío). La FFT exige lados potencia de 2 en los ejes que dan la
+  vuelta; en los cerrados el mundo mide R menos y la FFT se rellena con esa franja de ceros, así cuesta lo mismo.
+  Pincel suave, sopa aleatoria y paleta propia de 256 tonos (Viridis, Inferno, Jet, Océano, Monocromo).
   La población es la masa total
 
 ### Edición e Interacción
@@ -133,6 +140,9 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
   Ulam-Warburton, Langton, WireWorld, Lenia | 3D); en pantallas angostas quedan solo los íconos. El panel izquierdo abre con
   las opciones del modo elegido: Reglas en Life-like 2D, o el panel propio de cada modo especial
 - Indicador de modo activo con detalles de regla
+- El panel izquierdo oculta lo que no tiene efecto en el modo activo: vecindad y radio fuera de Life-like, worker en
+  los modos especiales, área de influencia donde la vecindad es otra (Wolfram, RD-2D, Triangular, Hexagonal, Langton,
+  Lenia, 3D), efecto de actividad y colores que el modo no usa (p. ej. en WireWorld solo queda el fondo)
 - Paletas de colores predefinidas (Clásica, Océano, Fuego, Bosque, Neón, Viridis, Monocromo) en el panel Efectos: fijan
   los colores de muerta, nacida, viva y muriendo, y la rampa de decaimiento de Generations y del modo 3D. Editar un
   color la deja como Personalizada; los modos que se activan después la respetan, y la elección se guarda en el
@@ -178,14 +188,18 @@ En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda
 | A                                   | Siembra de nuevo                |
 | G                                   | Bordes de los cubos (opción del panel 3D) |
 
-En Lenia el pincel deposita una campana suave del radio del panel; no hay patrones, balde, selección ni deshacer:
+En Lenia el pincel deposita una campana suave del radio del panel y la barra de patrones muestra las especies; no
+hay balde, selección ni deshacer:
 
-| Acción                  | Resultado                          |
-|-------------------------|------------------------------------|
-| Clic / Arrastrar        | Pincel suave                       |
-| Ctrl + Clic / Arrastrar | Borra                              |
-| A                       | Sopa aleatoria en el centro        |
-| C                       | Vacía el mundo                     |
+| Acción                                | Resultado                                          |
+|---------------------------------------|----------------------------------------------------|
+| Clic / Arrastrar                      | Pincel suave                                       |
+| Ctrl + Clic / Arrastrar               | Borra                                              |
+| Clic con una especie de la barra      | La coloca ahí, sin vaciar el mundo, con su regla   |
+| R / Clic derecho (Alt: espejo)        | Rota o espeja la especie elegida                   |
+| Alt + Arrastrar                       | Desplaza el mundo (toroidal)                       |
+| A                                     | Sopa aleatoria en el centro                        |
+| C                                     | Vacía el mundo                                     |
 
 ### Atajos Globales
 
@@ -284,7 +298,7 @@ Hexagonal tienen geometría propia: traen su grid manager y su renderer, que ree
 está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager. El modo 3D también reemplaza el
 renderer: un canvas WebGL2 cubre el área del canvas y recibe el mouse para la cámara, el volumen vive en su propio
 motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`). Lenia dibuja sobre
-el grid rectangular sin usar `grid[][]`: su estado continuo vive en el motor, el grid de la app pasa a n × n (y vuelve
+el grid rectangular sin usar `grid[][]`: su estado continuo vive en el motor, el grid de la app pasa al tamaño del mundo (y vuelve
 a su tamaño al salir) y el renderer lee el estado cuantizado como fuente de paleta.
 
 ### Bus de Eventos
@@ -403,6 +417,7 @@ automaton/
     │   ├── palettes.js                 # Paletas por estado compartidas (2D y 3D) y rampa de decaimiento
     │   ├── mode-palettes.js            # Paletas propias de WireWorld, RD-2D, Langton y Lenia
     │   ├── lenia-rules.js              # Regla de Lenia en una línea y decoder RLE de las especies
+    │   ├── random-rules.js             # Reglas al azar del botón "Aleatoria" de cada modo
     │   ├── patterns.js                 # PatternManager, rotateMatrix, getPatternWithRotation
     │   └── pattern-loader.js           # Singleton patternLoader, emite patterns:loaded
     │
