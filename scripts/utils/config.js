@@ -248,6 +248,34 @@ export const AppConfig = Object.freeze({
     }),
 
     // =========================================================================
+    // LENIA 3D (modo especial LENIA3D)
+    // =========================================================================
+    LENIA3D: Object.freeze({
+        /**
+         * Lados del mundo (cubo toroidal, potencia de 2 por la FFT). Medido en el
+         * navegador (RTX 2060, Granome ventilans): 64³ a 154 gen/s (5,7 ms por paso),
+         * 128³ a 15 gen/s (53 ms): por eso el segundo se ofrece como lento.
+         */
+        SIZES: Object.freeze([64, 128]),
+
+        /** Lado por defecto. */
+        DEFAULT_SIZE: 64,
+
+        /**
+         * Presupuesto del worker por respuesta (ms): hace los pasos que entren y
+         * devuelve el estado, así cada frame tiene uno nuevo sin que el hilo
+         * principal espere. Algo menos que un frame de 60 fps por la cuantización.
+         */
+        RUN_BUDGET_MS: 14,
+
+        /**
+         * Lado de los bloques del mapa de ocupación (máximo por bloque, calculado en
+         * el worker) con que el shader saltea el vacío.
+         */
+        BLOCK: 8,
+    }),
+
+    // =========================================================================
     // ESTADO / HISTORIAL
     // =========================================================================
     STATE: Object.freeze({

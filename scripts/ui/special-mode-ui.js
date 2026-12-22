@@ -69,6 +69,10 @@ class SpecialModeUI {
         this.toggleControls('leniaControls', show);
     }
 
+    toggleLenia3DControls(show) {
+        this.toggleControls('lenia3dControls', show);
+    }
+
     toggleRD2DControls(show) {
         this.toggleControls('.rd2d-info', show, {cssQuery: true, toggleClass: false});
     }
@@ -116,8 +120,10 @@ class SpecialModeUI {
             eventBus.emit(Events.AUTOMATON_FILTER_CHANGED, {mode, rule: null});
         }
 
-        // Generations es parte de Life-like 2D: comparte botón y panel (Reglas)
-        const barMode = isStandardLike ? SpecialEngineManager.MODES.STANDARD : mode;
+        // Generations es parte de Life-like 2D: comparte botón y panel (Reglas).
+        // Lenia 3D, de Lenia: la dimensión se elige en su panel
+        const barMode = isStandardLike ? SpecialEngineManager.MODES.STANDARD
+            : mode === SpecialEngineManager.MODES.LENIA3D ? SpecialEngineManager.MODES.LENIA : mode;
 
         // El CSS muestra Reglas en Life-like y, en los especiales, solo el panel del modo.
         // data-engine es el motor real (Generations aparte): los controles que no aplican

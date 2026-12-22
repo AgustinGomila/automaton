@@ -27,6 +27,7 @@ import {PopulationChart} from './population-chart.js';
 import {AppConfig} from '../utils/config.js';
 import {LimitType} from '../app/simulator-limiter.js';
 import {WrapMode} from '../core/neighborhood-calculator.js';
+import {formatLeniaRule} from '../config/lenia-rules.js';
 
 /**
  * Catálogo de teclas que escucha el atajo global de teclado (_handleKeyDown/Up).
@@ -325,9 +326,10 @@ class UIController {
             this._addEventListener(randomBtn, 'click', () => {
                 const percentage = this._getPercentage();
                 this.automaton.randomize(percentage);
-                // 3D: siembra la caja del panel 3D, no la densidad global
+                // 3D: siembra propia (caja del panel, sopa de Lenia), no la densidad global
+                const M = SpecialEngineManager.MODES;
                 this._showNotification(
-                    this.automaton.specialMode === SpecialEngineManager.MODES.CA3D
+                    [M.CA3D, M.LENIA3D].includes(this.automaton.specialMode)
                         ? t('notif.ca3d.seeded')
                         : t('notif.randomized', {density: Math.round(percentage * 100)}),
                     'info', 1500
@@ -479,15 +481,18 @@ class UIController {
         }
 
         // 3D y Lenia: el estado no es el grid binario (sin deshacer, balde ni selección;
-        // el 3D tampoco tiene patrones ni líneas resaltadas); los atajos de simulación y
+        // los de volumen tampoco tiene patrones ni líneas resaltadas); los atajos de simulación y
         // de vista siguen valiendo. En Lenia, R rota la especie elegida en la barra
         const mode = this.automaton.specialMode;
-        if (mode === SpecialEngineManager.MODES.CA3D || mode === SpecialEngineManager.MODES.LENIA) {
+        const M = SpecialEngineManager.MODES;
+        const isVolume = mode === M.CA3D || mode === M.LENIA3D;
+        if (isVolume || mode === M.LENIA) {
             const k = e.key.toLowerCase();
             if ((e.ctrlKey && k === Keys.Z) || k === Keys.B || k === Keys.DELETE) return;
-            if ((k === Keys.R || k === Keys.H) && mode === SpecialEngineManager.MODES.CA3D) return;
+            if ((k === Keys.R || k === Keys.H) && isVolume) return;
+            if (k === Keys.G && mode === M.LENIA3D) return;   // sin grilla ni cubos
         }
-        if (mode === SpecialEngineManager.MODES.CA3D) {
+        if (mode === M.CA3D) {
             const k = e.key.toLowerCase();
             // G: borde de los cubos (opción del panel 3D), no la grilla 2D
             if (k === Keys.G && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -790,18 +795,22 @@ class UIController {
         const engineGm = a.specialMode === M.TRIANGLE ? a.triangleEngine?.gridManager
             : a.specialMode === M.HEXAGONAL ? a.hexEngine?.gridManager : null;
         const speed = document.getElementById('speedControl')?.value ?? '?';
-        const ca3d = a.specialMode === M.CA3D ? a.ca3dEngine : null;
-        const grid = ca3d
-            ? `${ca3d.sx}×${ca3d.sy}×${ca3d.sz} (${ca3d.rule?.text}, ${this.automaton.renderer?.viewportSize ?? '?'} px)`
+        const volume = a.specialMode === M.CA3D
+            ? {size: a.ca3dEngine.sx, rule: a.ca3dEngine.rule?.text}
+            : a.specialMode === M.LENIA3D
+                ? {size: a.lenia3dEngine.n, rule: formatLeniaRule(a.lenia3dEngine.params)}
+                : null;
+        const grid = volume
+            ? `${volume.size}×${volume.size}×${volume.size} (${volume.rule}, ${a.renderer?.viewportSize ?? '?'} px)`
             : `${a.gridWidth}×${a.gridHeight}` +
             (engineGm ? ` (${a.specialMode} ${engineGm.width}×${engineGm.height})` : '');
         const gpuMs = p.gpuMs === undefined ? '' : ` · upload ${ms(p.uploadMs)} · GPU ${p.gpuMs === null ? 'n/a' : ms(p.gpuMs)}`;
-        const gpuName = ca3d ? this.automaton.renderer?.gpuName : null;
+        const gpuName = volume ? this.automaton.renderer?.gpuName : null;
 
         return [
             `Cellular Automaton — Perf overlay (${new Date().toLocaleString()})`,
-            `Mode: ${p.mode ?? a.specialMode ?? 'Standard'} · ${ca3d ? 'Volume' : 'Grid'} ${grid} · ` +
-            (ca3d ? '' : `Zoom ${a.cellSize}px · `) + `Speed ${speed}/10 · Gen ${a.generation}`,
+            `Mode: ${p.mode ?? a.specialMode ?? 'Standard'} · ${volume ? 'Volume' : 'Grid'} ${grid} · ` +
+            (volume ? '' : `Zoom ${a.cellSize}px · `) + `Speed ${speed}/10 · Gen ${a.generation}`,
             `gen/s ${p.genPerSec ?? 0} · N/frame ${p.nPerFrame ?? '-'} · fps ${p.fps ?? 0} · ` +
             `frame ${ms(p.frameMs)} · jitter ±${ms(p.frameJitterMs)} · frame max ${ms(p.frameMaxMs)}`,
             `step ${ms(p.stepMs)} · render ${ms(p.renderMs)}${gpuMs} · total ${ms((p.stepMs ?? 0) + (p.renderMs ?? 0))}`,

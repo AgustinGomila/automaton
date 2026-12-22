@@ -7,6 +7,7 @@ import {RuleController} from './rule-neighborhood-controller.js';
 import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
 import {CA3DController} from './ca3d-controller.js';
 import {LeniaController} from './lenia-controller.js';
+import {Lenia3DController} from './lenia3d-controller.js';
 import {
     getModePalette, langtonColors, leniaColors, MODE_PALETTES, PaletteMode, setModePalette
 } from '../config/mode-palettes.js';
@@ -65,6 +66,9 @@ class SpecialModeController {
         // Panel de Lenia (especie, regla, mundo, pincel)
         this._lenia = new LeniaController({automaton, onUpdateHeader, onShowNotification});
 
+        // Panel de Lenia 3D (especie, regla, volumen, vista)
+        this._lenia3d = new Lenia3DController({automaton, onUpdateHeader, onShowNotification});
+
         this._cleanups = [];
     }
 
@@ -75,6 +79,7 @@ class SpecialModeController {
         });
 
         this._ca3d.bindEvents();
+        this._lenia3d.bindEvents();
         this._lenia.bindEvents();
         this._bindModePalettes();
 
@@ -145,6 +150,16 @@ class SpecialModeController {
                     langtonRuleInput.value = rule;
                     this._reactivateLangton(rule);
                 }
+            });
+        }
+
+        // Lenia 2D/3D: con Lenia activa cambia de motor; si no, vale para la próxima vez
+        const leniaDims = document.getElementById('leniaDims');
+        if (leniaDims) {
+            this._addEventListener(leniaDims, 'change', () => {
+                const M = SpecialEngineManager.MODES;
+                const mode = this.automaton.specialMode;
+                if (mode === M.LENIA || mode === M.LENIA3D) this.selectMode(M.LENIA);
             });
         }
 
@@ -301,10 +316,11 @@ class SpecialModeController {
                     [PaletteMode.WIREWORLD]: this.automaton.wireworldEngine,
                     [PaletteMode.RD2D]: this.automaton.rd2dEngine,
                     [PaletteMode.LANGTON]: this.automaton.langtonEngine,
-                    [PaletteMode.LENIA]: this.automaton.leniaEngine,
+                    [PaletteMode.LENIA]: this.automaton.lenia3dEngine ?? this.automaton.leniaEngine,
                 }[mode];
                 if (engine?.isActive) {
-                    engine.applyPalette();
+                    // El renderer de Lenia 3D lee la paleta en cada render
+                    engine.applyPalette?.();
                     this.automaton.render();
                     // La leyenda de WireWorld en la cabecera lleva los colores
                     if (mode === PaletteMode.WIREWORLD) this._onUpdateHeader();
@@ -365,12 +381,14 @@ class SpecialModeController {
      * Activa un modo desde la fila de modos, con la configuración de su panel.
      * 'standard' vuelve a Life-like 2D (estándar o Generations según C); elegir
      * el modo que ya está activo no hace nada. Ignora clics mientras un modo
-     * se está cargando (import() dinámico).
+     * se está cargando (import() dinámico). 'lenia' es la de 2D o la de 3D según el
+     * selector de su panel.
      * @param {string} mode — SpecialEngineManager.MODES.X
      */
     async selectMode(mode) {
         const M = SpecialEngineManager.MODES;
         const current = this.automaton.specialMode ?? M.STANDARD;
+        if (mode === M.LENIA && this._leniaDims() === '3') mode = M.LENIA3D;
         const currentIsLifeLike = current === M.STANDARD || current === M.GENERATIONS;
         if (this._switching || mode === current || (mode === M.STANDARD && currentIsLifeLike)) return;
 
@@ -401,24 +419,44 @@ class SpecialModeController {
                     return await this.activateWireworldMode();
                 case M.LENIA:
                     return await this.activateLeniaMode();
+                case M.LENIA3D:
+                    return await this.activateLenia3DMode();
                 case M.CA3D:
                     return await this.activateCA3DMode();
             }
         } finally {
             this._switching = false;
+            this._syncLeniaDims();
         }
+    }
+
+    /** Dimensión elegida en el panel de Lenia: '2' o '3'. */
+    _leniaDims() {
+        return document.getElementById('leniaDims')?.value ?? '2';
+    }
+
+    /**
+     * El selector 2D/3D muestra la Lenia que quedó activa: si se tocó durante una carga
+     * (se ignora) o si falló la activación. En otros modos conserva lo elegido.
+     */
+    _syncLeniaDims() {
+        const M = SpecialEngineManager.MODES;
+        const mode = this.automaton.specialMode;
+        const select = document.getElementById('leniaDims');
+        if (select && (mode === M.LENIA || mode === M.LENIA3D)) select.value = mode === M.LENIA3D ? '3' : '2';
     }
 
     /**
      * Vuelve a Life-like 2D con la desactivación propia del modo saliente:
      * Triangle y Hex dejan el grid rectangular vacío (su contenido no tiene
-     * equivalente) y el 3D reinicia la generación.
+     * equivalente) y los de volumen reinician la generación.
      */
     _leaveCurrentMode(current) {
         const M = SpecialEngineManager.MODES;
         if (current === M.TRIANGLE) return this.deactivateTriangleMode();
         if (current === M.HEXAGONAL) return this.deactivateHexMode();
         if (current === M.CA3D) return this.deactivateCA3DMode();
+        if (current === M.LENIA3D) return this.deactivateLenia3DMode();
         return this._returnToStandard();
     }
 
@@ -582,25 +620,35 @@ class SpecialModeController {
     }
 
     /**
-     * Activa Lenia: mundo continuo n × n sobre el grid rectangular, con la especie
-     * o la regla del panel. Las especies se descargan la primera vez.
+     * Descarga las especies del panel (2D o 3D) y comprueba que haya con qué arrancar:
+     * una especie o una regla escrita válida.
+     * @param {LeniaController|Lenia3DController} panel
+     * @returns {Promise<boolean>}
      */
-    async activateLeniaMode() {
+    async _loadLeniaSpecies(panel) {
         try {
-            await this._lenia.loadSpecies();
+            await panel.loadSpecies();
         } catch (error) {
             // Sin especies (sin red): sigue con la regla escrita
             console.error('Especies de Lenia:', error);
             this._onShowNotification(t('notif.lenia.species.error'), 'warning', 3000);
         }
+        if (panel.hasSpecies()) return true;
         try {
-            this._lenia.readRule();
+            panel.readRule();
+            return true;
         } catch (e) {
-            if (!document.getElementById('leniaSpecies')?.value) {
-                this._onShowNotification(t('notif.rule.error', {message: this._lenia.ruleErrorMessage(e)}), 'warning', 3000);
-                return;
-            }
+            this._onShowNotification(t('notif.rule.error', {message: panel.ruleErrorMessage(e)}), 'warning', 3000);
+            return false;
         }
+    }
+
+    /**
+     * Activa Lenia: mundo continuo n × n sobre el grid rectangular, con la especie
+     * o la regla del panel. Las especies se descargan la primera vez.
+     */
+    async activateLeniaMode() {
+        if (!await this._loadLeniaSpecies(this._lenia)) return;
         try {
             await this._prepareEngine(SpecialEngineManager.MODES.LENIA);
 
@@ -619,6 +667,37 @@ class SpecialModeController {
             this._onShowNotification(t('notif.lenia.error'), 'warning', 3000);
             this._returnToStandard();
         }
+    }
+
+    /**
+     * Activa Lenia 3D: cubo toroidal con la especie o la regla del panel, calculado en
+     * un worker y dibujado por Lenia3DRenderer en lugar del grid 2D.
+     */
+    async activateLenia3DMode() {
+        if (!await this._loadLeniaSpecies(this._lenia3d)) return;
+        try {
+            await this._prepareEngine(SpecialEngineManager.MODES.LENIA3D);
+
+            this._ui.toggleLenia3DControls(true);
+            this._ui.setModeSelectors(true);
+            document.body.classList.add('mode-3d');
+
+            this._lenia3d.start();
+            const {size} = this.automaton.lenia3dEngine.getInfo();
+            this._finalizeActivation(SpecialEngineManager.MODES.LENIA3D, t('notif.lenia.enabled', {size: `${size}³`}), true);
+        } catch (error) {
+            console.error('Error cargando Lenia 3D:', error);
+            this._onShowNotification(t('notif.lenia3d.error'), 'warning', 3000);
+            // Que el botón Lenia no insista con el 3D (p. ej. sin WebGL2)
+            const dims = document.getElementById('leniaDims');
+            if (dims) dims.value = '2';
+            await this.deactivateLenia3DMode();
+        }
+    }
+
+    deactivateLenia3DMode() {
+        this.automaton.generation = 0;
+        return this._returnToStandard();
     }
 
     /** G en el modo 3D: borde de los cubos. */
@@ -899,6 +978,17 @@ class SpecialModeController {
                 }
             },
             {
+                name: SpecialEngineManager.MODES.LENIA3D,
+                hideControls: () => {
+                    this._ui.toggleLenia3DControls(false);
+                    document.body.classList.remove('mode-3d');
+                },
+                deactivate: () => {
+                    if (this.automaton.lenia3dEngine) this._refreshStatsAfterSwitch = true;
+                    this.automaton._engineManager.deactivateLenia3D();
+                }
+            },
+            {
                 name: SpecialEngineManager.MODES.CA3D,
                 hideControls: () => {
                     this._ui.toggleCA3DControls(false);
@@ -1126,6 +1216,8 @@ class SpecialModeController {
         this._ca3d = null;
         this._lenia?.destroy();
         this._lenia = null;
+        this._lenia3d?.destroy();
+        this._lenia3d = null;
         this.automaton = null;
     }
 }

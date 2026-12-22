@@ -64,6 +64,10 @@ completa del grid e internacionalización ES/EN.
   vuelta; en los cerrados el mundo mide R menos y la FFT se rellena con esa franja de ceros, así cuesta lo mismo.
   Pincel suave, sopa aleatoria y paleta propia de 256 tonos (Viridis, Inferno, Jet, Océano, Monocromo).
   La población es la masa total
+- **Lenia 3D** — La misma regla con núcleo esférico en un cubo toroidal (opción Espacio del panel de Lenia): 64³ por
+  defecto o 128³, más lento. 34 especies 3D de Chakazul/Lenia (esferas, óvalos, poliedros, membranas), regla editable
+  en caliente, sumar otra criatura al azar y sopa. Vista de niebla (densidad ajustable) o de superficie (umbral), corte
+  del cubo para ver el interior, seguir a la criatura y la cámara y la paleta de los otros modos
 
 ### Edición e Interacción
 
@@ -98,6 +102,9 @@ completa del grid e internacionalización ES/EN.
   independiente del radio; dos filas reales por FFT compleja y columnas transformadas de a filas enteras (sin copiar
   columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta el
   redondeo. El estado se cuantiza a 256 tonos una vez por frame y se pinta por el path de paleta en WASM
+- **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta 5,7 ms por paso a 64³ y 53 ms a 128³, así
+  que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin copias.
+  El shader saltea el vacío con el máximo de cada bloque de 8³
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
   una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader
@@ -187,6 +194,8 @@ En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda
 | Doble clic                          | Vuelve al encuadre inicial      |
 | A                                   | Siembra de nuevo                |
 | G                                   | Bordes de los cubos (opción del panel 3D) |
+
+Lenia 3D usa los mismos controles de cámara; **A** siembra una sopa y **C** vacía el mundo.
 
 En Lenia el pincel deposita una campana suave del radio del panel y la barra de patrones muestra las especies; no
 hay balde, selección ni deshacer:
@@ -290,14 +299,16 @@ calientes recorren por columna.
   frame se ajustan solos para sostener ~60 fps.
 - **Modos especiales**: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor del paso
   (generación, población, celdas cambiadas, si continúa). Corren en el hilo principal en lotes con tope de tiempo
-  (`WORKER.MAIN_THREAD_FRAME_MS`).
+  (`WORKER.MAIN_THREAD_FRAME_MS`). La excepción es Lenia 3D, que calcula en su propio worker: el bucle le pide pasos y
+  el estado llega después por `onEngineUpdate()`.
 
 Los motores multiestado del grid rectangular (RD-2D, Langton, WireWorld, Generations) mantienen un `stateGrid` propio
 sincronizado con el grid binario y colorean vía `renderer.setColorProvider(fn, {columns, palette})`. Triangle y
 Hexagonal tienen geometría propia: traen su grid manager y su renderer, que reemplaza al del autómata mientras el modo
 está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager. El modo 3D también reemplaza el
 renderer: un canvas WebGL2 cubre el área del canvas y recibe el mouse para la cámara, el volumen vive en su propio
-motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`). Lenia dibuja sobre
+motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`); Lenia 3D hace lo mismo y comparte
+con él la base de su renderer (`VolumeRendererBase`). Lenia 2D dibuja sobre
 el grid rectangular sin usar `grid[][]`: su estado continuo vive en el motor, el grid de la app pasa al tamaño del mundo (y vuelve
 a su tamaño al salir) y el renderer lee el estado cuantizado como fuente de paleta.
 
@@ -332,7 +343,7 @@ la constante `Events` del mismo módulo.
 El navegador cachea el módulo — activaciones posteriores del mismo modo no producen ninguna
 petición de red adicional.
 
-Los modos Triangle, Hexagonal y 3D usan `Promise.all([...])` para cargar en paralelo todos sus
+Los modos Triangle, Hexagonal, 3D y Lenia 3D usan `Promise.all([...])` para cargar en paralelo todos sus
 módulos (engine, grid manager y renderer).
 
 ---
@@ -346,7 +357,8 @@ automaton/
 ├── assets/
 │   ├── rules.json                      # Reglas B/S predefinidas
 │   ├── patterns.json                   # Librería de patrones
-│   └── lenia-species.json              # Especies de Lenia (Chakazul/Lenia, MIT)
+│   ├── lenia-species.json              # Especies de Lenia (Chakazul/Lenia, MIT)
+│   └── lenia3d-species.json            # Especies de Lenia 3D (Chakazul/Lenia, MIT)
 ├── docs/
 │   └── performance-optimizations.md    # Registro de optimizaciones con mediciones
 ├── images/                             # Favicon y animaciones de ejemplo
@@ -366,7 +378,8 @@ automaton/
     │   ├── event-bus.js                # EventBus singleton con on() / once() / emit()
     │   └── workers/
     │       ├── automaton-worker.js     # Worker estándar (script clásico, sin ESM)
-    │       └── grid-worker-manager.js  # Gestor del worker estándar
+    │       ├── grid-worker-manager.js  # Gestor del worker estándar
+    │       └── lenia3d-worker.js       # Worker de Lenia 3D (módulo)
     │
     ├── core/
     │   ├── cellular-automaton.js       # Core CA: aplica reglas B/S, doble buffer
@@ -374,6 +387,7 @@ automaton/
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann con radio configurable
     │   ├── stable-tiles.js             # Salteo de bloques estables del paso Moore r1
     │   ├── fft-convolution.js          # Convolución 2D toroidal por FFT real (Lenia)
+    │   ├── fft-convolution-3d.js       # La misma en 3D (Lenia 3D)
     │   ├── hex-grid-manager.js         # Grid hexagonal pointy-top
     │   ├── triangle-grid-manager.js    # Grid triangular con lógica de vecindad
     │   └── engines/
@@ -387,6 +401,8 @@ automaton/
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
     │       ├── automaton3d-engine.js   # Motor 3D S/B/C/N: paso incremental con salteo del vacío
     │       ├── lenia-engine.js         # Lenia: estado continuo float64, núcleo y crecimiento
+    │       ├── lenia3d-engine.js       # Lenia 3D: motor en el hilo principal, pide pasos al worker
+    │       ├── lenia3d-simulation.js   # Lenia 3D: estado, núcleo esférico y paso (en el worker)
     │       ├── triangle-engine.js      # Motor ETA, paso por columna
     │       ├── triangle-step-wasm.js   # Paso de Triangle en WASM SIMD (grids sobre su memoria)
     │       ├── triangle-step.wat       # Fuente WAT del paso de Triangle (embebido en base64)
@@ -399,8 +415,10 @@ automaton/
     │   ├── hex-renderer.js             # Hexagonal: por píxeles (radio chico) o path vectorial
     │   ├── triangle-renderer.js        # Canvas 2D para grid triangular (fallback)
     │   ├── triangle-webgl2-renderer.js # WebGL2 instanced para grid triangular
+    │   ├── volume-renderer-base.js     # Base de los renderers de volumen: lienzo, cámara, área, GPU
+    │   ├── lenia3d-renderer.js         # Lenia 3D: superficie o niebla por ray marching
     │   ├── volume-webgl2-renderer.js   # Modo 3D: ray marching del volumen en WebGL2
-    │   ├── orbit-camera.js             # Cámara orbital del modo 3D (rotar, desplazar, acercar)
+    │   ├── orbit-camera.js             # Cámara orbital de los modos 3D (rotar, desplazar, acercar)
     │   └── visible-viewport.js         # Región visible del canvas: Hex y Triangle dibujan solo lo visible
     │
     ├── app/
@@ -433,6 +451,7 @@ automaton/
         ├── special-mode-ui.js          # Paneles, toggles, indicadores de modo
         ├── ca3d-controller.js          # Panel del modo 3D: regla, volumen, siembra y vista
         ├── lenia-controller.js         # Panel de Lenia: especie, regla, mundo y pincel
+        ├── lenia3d-controller.js       # Panel de Lenia 3D: especie, regla, cubo y vista
         ├── grid-controller.js          # Dimensiones del grid, zoom, autofit
         ├── grid-fit.js                 # Tamaño de grid que entra en pantalla por geometría (rect, triángulo, hex)
         ├── import-export-controller.js # Importación RLE, MC y MCL; exportación RLE y MCL

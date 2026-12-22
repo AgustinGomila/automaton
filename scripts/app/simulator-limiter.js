@@ -83,6 +83,16 @@ class SimulationLimiter {
         return this.isLimitReached;
     }
 
+    /**
+     * Pasos que faltan para el límite de generaciones (Infinity si no hay), para no
+     * pasarse al pedir varios de una vez.
+     * @param {number} generation
+     * @returns {number}
+     */
+    remainingSteps(generation) {
+        return this.maxGenerations === null ? Infinity : Math.max(0, this.maxGenerations - generation);
+    }
+
     reset() {
         this.isLimitReached = false;
     }

@@ -36,13 +36,7 @@
 
 import {RealConv2D} from '../fft-convolution.js';
 import {leniaColors} from '../../config/mode-palettes.js';
-
-const KERNEL_CORES = Object.freeze({
-    1: r => Math.pow(4 * r * (1 - r), 4),
-    2: r => (r > 0 && r < 1) ? Math.exp(4 - 1 / (r * (1 - r))) : 0,
-    3: r => (r >= 0.25 && r <= 0.75) ? 1 : 0,
-    4: r => (r >= 0.25 && r <= 0.75) ? 1 : (r < 0.25 ? 0.5 : 0),
-});
+import {KERNEL_CORES} from '../../config/lenia-rules.js';
 
 /** Menor potencia de 2 ≥ v (al menos 4, el mínimo de la FFT). */
 function pow2Ceil(v) {

@@ -28,6 +28,13 @@ const THUMB_COLOR = '#22d3ee';
 /** Especie inicial: Orbium, la de la figura del artículo de Chan. */
 const DEFAULT_SPECIES = 'O2u';
 
+/** Mensaje traducido de un error de regla (lo comparte el panel 3D). */
+export function leniaRuleMessage(error) {
+    return error instanceof LeniaRuleError
+        ? t(`lenia.error.${error.code}`, error.params)
+        : String(error?.message ?? error);
+}
+
 /**
  * LeniaController — Panel del modo Lenia.
  *
@@ -135,11 +142,14 @@ class LeniaController {
         return parseLeniaRule(document.getElementById('leniaRule')?.value ?? '');
     }
 
+    /** Hay una especie elegida (si no, vale la regla escrita). */
+    hasSpecies() {
+        return this._selectedSpecies() !== null;
+    }
+
     /** Mensaje traducido de un error de regla. */
     ruleErrorMessage(error) {
-        return error instanceof LeniaRuleError
-            ? t(`lenia.error.${error.code}`, error.params)
-            : String(error?.message ?? error);
+        return leniaRuleMessage(error);
     }
 
     // =========================================

@@ -60,6 +60,10 @@ internationalization.
   world is R smaller and the FFT is padded with that strip of zeros, so it costs the same.
   Soft brush, random soup and an own 256-tone palette (Viridis, Inferno, Jet, Ocean, Monochrome).
   Population is the total mass
+- **Lenia 3D** — The same rule with a spherical kernel in a toroidal cube (Space option of the Lenia panel): 64³ by
+  default or 128³, slower. 34 3D species from Chakazul/Lenia (spheres, ovals, polyhedra, membranes), rule editable on
+  the fly, add another creature at random and soup. Fog view (adjustable density) or surface view (threshold), a cut
+  through the cube to see inside, follow the creature, and the camera and palette of the other modes
 
 ### Editing and Interaction
 
@@ -94,6 +98,9 @@ internationalization.
   independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
   copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same evolution up to rounding. The
   state is quantized to 256 tones once per frame and painted through the WASM palette path
+- **Lenia 3D in a worker**: the real FFT convolution over three axes costs 5.7 ms per step at 64³ and 53 ms at 128³, so
+  it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state without
+  copies. The shader skips empty space using the maximum of each 8³ block
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
   texture uploaded whole each generation, with the occlusion neighbors counted in the shader
@@ -181,6 +188,8 @@ In 3D mode the pointer moves the camera and the volume is not edited cell by cel
 | Double click                     | Back to the initial framing    |
 | A                                | Reseed                         |
 | G                                | Cube edges (3D panel option)   |
+
+Lenia 3D uses the same camera controls; **A** seeds a soup and **C** clears the world.
 
 In Lenia the brush deposits a soft bell of the panel's radius and the patterns bar shows the species; there is no
 bucket, selection or undo:
@@ -284,14 +293,16 @@ every frame with 1, 2, 4, 8 and 16 steps per frame.
   self-tune to sustain ~60 fps.
 - **Special modes**: `SpecialEngineManager.stepActive()` advances the active engine and returns a step descriptor
   (generation, population, changed cells, whether it continues). They run on the main thread in time-capped batches
-  (`WORKER.MAIN_THREAD_FRAME_MS`).
+  (`WORKER.MAIN_THREAD_FRAME_MS`). The exception is Lenia 3D, which computes in its own worker: the loop requests steps
+  and the state arrives later through `onEngineUpdate()`.
 
 Multi-state engines on the rectangular grid (RD-2D, Langton, WireWorld, Generations) keep their own `stateGrid`
 synced with the binary grid and color through `renderer.setColorProvider(fn, {columns, palette})`. Triangle and
 Hexagonal have their own geometry: they bring their own grid manager and renderer, which replaces the automaton's
 while the mode is active; resize, zoom, mouse coordinates and drawing are delegated to the grid manager. 3D mode also
 replaces the renderer: a WebGL2 canvas covers the canvas area and takes the mouse for the camera, the volume lives in
-its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`). Lenia draws on the
+its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`); Lenia 3D does the same and
+shares its renderer base (`VolumeRendererBase`). 2D Lenia draws on the
 rectangular grid without using `grid[][]`: its continuous state lives in the engine, the app grid takes the world's size (and
 returns to its size on exit) and the renderer reads the quantized state as a palette source.
 
@@ -326,7 +337,7 @@ constant of the same module.
 The browser caches the module — subsequent activations of the same mode produce no additional
 network requests.
 
-Triangle, Hexagonal and 3D modes use `Promise.all([...])` to load all their modules in parallel
+Triangle, Hexagonal, 3D and Lenia 3D modes use `Promise.all([...])` to load all their modules in parallel
 (engine, grid manager and renderer).
 
 ---
@@ -340,7 +351,8 @@ automaton/
 ├── assets/
 │   ├── rules.json                      # Predefined B/S rules
 │   ├── patterns.json                   # Pattern library
-│   └── lenia-species.json              # Lenia species (Chakazul/Lenia, MIT)
+│   ├── lenia-species.json              # Lenia species (Chakazul/Lenia, MIT)
+│   └── lenia3d-species.json            # Lenia 3D species (Chakazul/Lenia, MIT)
 ├── docs/
 │   └── performance-optimizations.md    # Optimization log with measurements
 ├── images/                             # Favicon and sample animations
@@ -360,7 +372,8 @@ automaton/
     │   ├── event-bus.js                # EventBus singleton with on() / once() / emit()
     │   └── workers/
     │       ├── automaton-worker.js     # Standard worker (classic script, no ESM)
-    │       └── grid-worker-manager.js  # Standard worker manager
+    │       ├── grid-worker-manager.js  # Standard worker manager
+    │       └── lenia3d-worker.js       # Lenia 3D worker (module)
     │
     ├── core/
     │   ├── cellular-automaton.js       # CA core: applies B/S rules, double buffer
@@ -368,6 +381,7 @@ automaton/
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann with configurable radius
     │   ├── stable-tiles.js             # Skipping stable blocks in the Moore r1 step
     │   ├── fft-convolution.js          # Toroidal 2D convolution via real FFT (Lenia)
+    │   ├── fft-convolution-3d.js       # The same in 3D (Lenia 3D)
     │   ├── hex-grid-manager.js         # Pointy-top hexagonal grid
     │   ├── triangle-grid-manager.js    # Triangular grid with neighborhood logic
     │   └── engines/
@@ -381,6 +395,8 @@ automaton/
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
     │       ├── lenia-engine.js         # Lenia: continuous float64 state, kernel and growth
+    │       ├── lenia3d-engine.js       # Lenia 3D: main-thread engine, requests steps from the worker
+    │       ├── lenia3d-simulation.js   # Lenia 3D: state, spherical kernel and step (in the worker)
     │       ├── triangle-engine.js      # ETA engine, column-major step
     │       ├── triangle-step-wasm.js   # Triangle step in WASM SIMD (grids in its memory)
     │       ├── triangle-step.wat       # WAT source of the Triangle step (embedded as base64)
@@ -393,8 +409,10 @@ automaton/
     │   ├── hex-renderer.js             # Hexagonal: pixel-based (small radius) or vector path
     │   ├── triangle-renderer.js        # Canvas 2D for triangular grid (fallback)
     │   ├── triangle-webgl2-renderer.js # WebGL2 instanced for triangular grid
+    │   ├── volume-renderer-base.js     # Base of the volume renderers: canvas, camera, area, GPU
+    │   ├── lenia3d-renderer.js         # Lenia 3D: surface or fog via ray marching
     │   ├── volume-webgl2-renderer.js   # 3D mode: WebGL2 ray marching of the volume
-    │   ├── orbit-camera.js             # 3D mode orbit camera (rotate, pan, zoom)
+    │   ├── orbit-camera.js             # Orbit camera of the 3D modes (rotate, pan, zoom)
     │   └── visible-viewport.js         # Visible canvas region: Hex and Triangle draw only what is visible
     │
     ├── app/
@@ -427,6 +445,7 @@ automaton/
         ├── special-mode-ui.js          # Panels, toggles, mode indicators
         ├── ca3d-controller.js          # 3D mode panel: rule, volume, seeding and view
         ├── lenia-controller.js         # Lenia panel: species, rule, world and brush
+        ├── lenia3d-controller.js       # Lenia 3D panel: species, rule, cube and view
         ├── grid-controller.js          # Grid dimensions, zoom, autofit
         ├── grid-fit.js                 # Grid size that fits on screen per geometry (rect, triangle, hex)
         ├── import-export-controller.js # RLE, MC and MCL import; RLE and MCL export

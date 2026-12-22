@@ -14,6 +14,8 @@
  * '.' o 'b' = 0; 'A'..'X' = 1..24; 'o' = 255; 'p'..'y' + 'A'..'X' = 25..255;
  * un número repite el símbolo siguiente; '$' cierra la fila; '!' termina.
  * Valores / 255 → [0, 1].
+ * Las 3D (assets/lenia3d-species.json, de Python/animals3D.json) usan el mismo RLE
+ * con '%' para cerrar cada plano.
  */
 
 /** Límites de la regla editable (los de las especies quedan holgados adentro). */
@@ -24,6 +26,14 @@ export const LENIA_LIMITS = Object.freeze({
 });
 
 export const KERNEL_NAMES = Object.freeze({1: 'polynomial', 2: 'exponential', 3: 'step', 4: 'life'});
+/** Perfil de un anillo del núcleo, por kn (0 ≤ r < 1). Lo comparten Lenia 2D y 3D. */
+export const KERNEL_CORES = Object.freeze({
+    1: r => Math.pow(4 * r * (1 - r), 4),
+    2: r => (r > 0 && r < 1) ? Math.exp(4 - 1 / (r * (1 - r))) : 0,
+    3: r => (r >= 0.25 && r <= 0.75) ? 1 : 0,
+    4: r => (r >= 0.25 && r <= 0.75) ? 1 : (r < 0.25 ? 0.5 : 0),
+});
+
 export const GROWTH_NAMES = Object.freeze({1: 'polynomial', 2: 'gaussian', 3: 'step'});
 
 /** Error de regla con código traducible (claves lenia.error.<code> en i18n). */
@@ -141,6 +151,29 @@ export function decodeLeniaCells(st) {
     const data = new Float64Array(w * h);
     rows.forEach((r, y) => r.forEach((v, x) => (data[y * w + x] = v)));
     return {w, h, data};
+}
+
+/**
+ * Decodifica las celdas RLE de una especie 3D: planos cerrados con '%'.
+ * @param {string} st
+ * @returns {{w: number, h: number, d: number, data: Float64Array}} data[x + w·(y + h·z)]
+ */
+export function decodeLeniaCells3D(st) {
+    // El número del cierre de plano repite también el de fila (rle2arr), pero solo
+    // agrega filas vacías al final: basta con los planos vacíos que saltea
+    const planes = [];
+    for (const [, body, count] of st.replace(/!+$/, '').concat('%').matchAll(/([^%]*?)(\d*)%/g)) {
+        planes.push(decodeLeniaCells(body));
+        for (let i = 1; i < Number(count || 1); i++) planes.push(decodeLeniaCells(''));
+    }
+    const w = Math.max(...planes.map(p => p.w)), h = Math.max(...planes.map(p => p.h)), d = planes.length;
+    const data = new Float64Array(w * h * d);
+    planes.forEach((p, z) => {
+        for (let y = 0; y < p.h; y++) {
+            data.set(p.data.subarray(y * p.w, (y + 1) * p.w), w * (y + h * z));
+        }
+    });
+    return {w, h, d, data};
 }
 
 /**

@@ -43,6 +43,7 @@ class SpecialEngineManager {
         WIREWORLD: 'wireworld',
         GENERATIONS: 'generations',
         LENIA: 'lenia',
+        LENIA3D: 'lenia3d',
         CA3D: 'ca3d'
     });
 
@@ -61,6 +62,8 @@ class SpecialEngineManager {
         this._measureArea = () => null;
         this._readSeed3D = () => ({radius: 8, density: 0.3});
         this._readLeniaBrush = () => 6;
+        this._onLenia3DError = () => {
+        };
 
         this.specialMode = null;
         this._specialEngineLoaded = false;
@@ -74,6 +77,7 @@ class SpecialEngineManager {
         this.wireworldEngine = null;
         this.generationsEngine = null;
         this.leniaEngine = null;
+        this.lenia3dEngine = null;
         this.ca3dEngine = null;
 
         this._originalRenderer = null;
@@ -121,6 +125,16 @@ class SpecialEngineManager {
             default:
                 return null;
         }
+    }
+
+    /**
+     * Motor activo que calcula los pasos en su propio worker (Lenia 3D), o null. No
+     * pasa por stepActive(): el bucle le pide pasos y el estado llega después, por
+     * automaton.onEngineUpdate().
+     */
+    getAsyncEngine() {
+        return this.specialMode === SpecialEngineManager.MODES.LENIA3D && this.lenia3dEngine?.isActive
+            ? this.lenia3dEngine : null;
     }
 
     _describeStep(engine, {label, stopMessage = null, skipActivity = false}) {
@@ -223,7 +237,8 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.LENIA && this.leniaEngine?.isActive) {
             return this.leniaEngine.getPopulation();
         }
-        return null;
+        // Lenia 3D: masa del último estado recibido del worker, O(1)
+        return this.getAsyncEngine()?.getPopulation() ?? null;
     }
 
     /**
@@ -239,7 +254,7 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
             return this.ca3dEngine.n;
         }
-        return null;
+        return this.getAsyncEngine()?.cellCount ?? null;
     }
 
     /**
@@ -273,13 +288,15 @@ class SpecialEngineManager {
                 return {mode, info: this.ca3dEngine?.getInfo() ?? null};
             case SpecialEngineManager.MODES.LENIA:
                 return {mode, info: this.leniaEngine?.getInfo() ?? null};
+            case SpecialEngineManager.MODES.LENIA3D:
+                return {mode, info: this.lenia3dEngine?.getInfo() ?? null};
             default:
                 return {mode, info: null};
         }
     }
 
     /**
-     * Proveedores de la UI para el modo 3D (el núcleo no importa de ui/).
+     * Proveedores de la UI para los modos 3D (el núcleo no importa de ui/).
      * @param {Object} providers
      * @param {() => ({w: number, h: number}|null)} providers.measureArea — área
      *   disponible para el canvas: el volumen se dibuja en ella, no en el grid 2D
@@ -300,6 +317,15 @@ class SpecialEngineManager {
         if (readBrush) this._readLeniaBrush = readBrush;
     }
 
+    /**
+     * Aviso a la UI de que falló el worker de Lenia 3D.
+     * @param {Object} handlers
+     * @param {(message: string) => void} handlers.onError
+     */
+    configureLenia3D({onError}) {
+        this._onLenia3DError = onError;
+    }
+
     // =========================================
     // ACTIVACIÓN / DESACTIVACIÓN
     // =========================================
@@ -317,6 +343,7 @@ class SpecialEngineManager {
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
         this.leniaEngine?.deactivate?.();
+        this.lenia3dEngine?.deactivate?.();
         this.ca3dEngine?.deactivate?.();
         this._restoreOriginals();
 
@@ -487,40 +514,68 @@ class SpecialEngineManager {
                 import('./automaton3d-engine.js'),
                 import('../../rendering/volume-webgl2-renderer.js')
             ]);
-            if (!VolumeWebGL2Renderer.isSupported()) throw new Error('WebGL2 no disponible');
-
-            const currentRenderer = this._getRenderer();
-            currentRenderer?._destroyGridOverlay?.();
-            this._originalRenderer = currentRenderer;
-            this._originalCore = this._getCore();
-
-            const canvas = document.getElementById('canvas');
-            const ctx2d = canvas.getContext('2d');
-            if (ctx2d) ctx2d.clearRect(0, 0, canvas.width, canvas.height);
-
             // La cosmética del panel "Efectos" (paleta activa) sigue valiendo en 3D
             const palette = getActivePalette();
-            const renderer = new VolumeWebGL2Renderer({
-                canvas,
-                container: document.getElementById('canvas-container'),
-                measureArea: this._measureArea,
+            this._useVolumeRenderer(VolumeWebGL2Renderer, {
                 // Borde de los cubos: opción propia del modo 3D (apagada por defecto), no
                 // la grilla 2D; CA3DController la aplica desde su panel
                 showGrid: false,
-                showActivityEffect: currentRenderer?.getConfig?.('showActivityEffect') ?? true,
-                colorDead: palette.dead,
+                showActivityEffect: this._getRenderer()?.getConfig?.('showActivityEffect') ?? true,
                 colorAlive: palette.alive,
                 colorBorn: palette.born,
                 colorDying: palette.dying
             });
-            this._setRenderer(renderer);
-            // Al volver (o pasar a otro modo) hay que liberar su contexto WebGL y su capa
-            this._destroyRendererOnRestore = true;
             this.ca3dEngine = new Automaton3DEngine();
             this.specialMode = SpecialEngineManager.MODES.CA3D;
+
+        } else if (engineName === SpecialEngineManager.MODES.LENIA3D) {
+            // El mundo se carga en Lenia3DController.start() (regla y especie del panel)
+            const [
+                {Lenia3DEngine},
+                {Lenia3DRenderer}
+            ] = await Promise.all([
+                import('./lenia3d-engine.js'),
+                import('../../rendering/lenia3d-renderer.js')
+            ]);
+            this._useVolumeRenderer(Lenia3DRenderer);
+            const automaton = this._getAutomaton();
+            this.lenia3dEngine = new Lenia3DEngine({
+                onUpdate: (reply) => automaton.onEngineUpdate(reply),
+                onError: (message) => this._onLenia3DError(message)
+            });
+            this.specialMode = SpecialEngineManager.MODES.LENIA3D;
         }
 
         this._specialEngineLoaded = true;
+    }
+
+    /**
+     * Reemplaza el renderer del autómata por uno de volumen (modos 3D y Lenia 3D), que
+     * dibuja en el área disponible. _restoreOriginals() lo destruye y repone el de antes.
+     * @param {typeof import('../../rendering/volume-renderer-base.js').VolumeRendererBase} Renderer
+     * @param {Object} [options] — los propios de esa clase
+     */
+    _useVolumeRenderer(Renderer, options = {}) {
+        if (!Renderer.isSupported()) throw new Error('WebGL2 no disponible');
+
+        const currentRenderer = this._getRenderer();
+        currentRenderer?._destroyGridOverlay?.();
+        this._originalRenderer = currentRenderer;
+        this._originalCore = this._getCore();
+
+        const canvas = document.getElementById('canvas');
+        const ctx2d = canvas.getContext('2d');
+        if (ctx2d) ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+
+        this._setRenderer(new Renderer({
+            canvas,
+            container: document.getElementById('canvas-container'),
+            measureArea: this._measureArea,
+            colorDead: getActivePalette().dead,
+            ...options
+        }));
+        // Al volver (o pasar a otro modo) hay que liberar su contexto WebGL y su capa
+        this._destroyRendererOnRestore = true;
     }
 
     // =========================================
@@ -551,7 +606,7 @@ class SpecialEngineManager {
             this.triangleEngine.resize(w, h);
             handledRenderer = true;
 
-        } else if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
+        } else if (this._isVolumeActive()) {
             // El volumen no depende del grid 2D; el renderer sigue al área disponible
             handledRenderer = true;
 
@@ -596,6 +651,7 @@ class SpecialEngineManager {
         return this.specialMode === SpecialEngineManager.MODES.TRIANGLE ||
             this.specialMode === SpecialEngineManager.MODES.HEXAGONAL ||
             this.specialMode === SpecialEngineManager.MODES.LENIA ||
+            this.specialMode === SpecialEngineManager.MODES.LENIA3D ||
             this.specialMode === SpecialEngineManager.MODES.CA3D;
     }
 
@@ -615,7 +671,7 @@ class SpecialEngineManager {
             return {handled: true};
         }
         // 3D: el zoom es de la cámara (rueda), el de celdas no aplica
-        if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
+        if (this._isVolumeActive()) {
             return {handled: true};
         }
         return {handled: false};
@@ -663,7 +719,7 @@ class SpecialEngineManager {
             return {handled: true, changed: !!changed, dirtyX: coords.col, dirtyY: coords.row};
         }
         // 3D: sin dibujo celda a celda (se siembra)
-        if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
+        if (this._isVolumeActive()) {
             return {handled: true, changed: false, dirtyX: 0, dirtyY: 0};
         }
         // Lenia: pincel suave (campana) del radio del panel; estado 0 borra
@@ -693,7 +749,7 @@ class SpecialEngineManager {
         if (this.specialMode === M.LENIA && this.leniaEngine?.isActive) {
             return this.leniaEngine.getPopulation();
         }
-        return null;
+        return this.getAsyncEngine()?.getPopulation() ?? null;
     }
 
     /**
@@ -735,6 +791,7 @@ class SpecialEngineManager {
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
         this.leniaEngine?.deactivate?.();
+        this.lenia3dEngine?.deactivate?.();
         this.ca3dEngine?.deactivate?.();
 
         this.wolframEngine = null;
@@ -746,6 +803,7 @@ class SpecialEngineManager {
         this.wireworldEngine = null;
         this.generationsEngine = null;
         this.leniaEngine = null;
+        this.lenia3dEngine = null;
         this.ca3dEngine = null;
         this._originalRenderer = null;
         this._originalCore = null;
@@ -790,6 +848,9 @@ class SpecialEngineManager {
                 return true;
             case SpecialEngineManager.MODES.LENIA:
                 this.leniaEngine?.clear();
+                return true;
+            case SpecialEngineManager.MODES.LENIA3D:
+                this.lenia3dEngine?.clear();
                 return true;
             case SpecialEngineManager.MODES.CA3D:
                 this.ca3dEngine?.clear();
@@ -847,6 +908,11 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.LENIA && this.leniaEngine?.isActive) {
             this.leniaEngine.randomize(density);
             return {handled: true, population: this.leniaEngine.getPopulation(), resetLimit: true};
+        }
+        // Lenia 3D: sopa en una esfera central según la regla; la masa llega con la respuesta
+        if (this.getAsyncEngine()) {
+            this.lenia3dEngine.randomize();
+            return {handled: true, population: null, resetLimit: true};
         }
         // 3D: la siembra de la regla (caja central con radio y densidad del panel 3D);
         // la densidad global apunta a llenar el plano, no a una semilla en el volumen
@@ -1018,6 +1084,17 @@ class SpecialEngineManager {
     }
 
     /**
+     * Desactiva Lenia 3D: termina su worker y restaura renderer/core originales.
+     */
+    deactivateLenia3D() {
+        if (!this.lenia3dEngine) return;
+        this.lenia3dEngine.deactivate();
+        this.lenia3dEngine = null;
+        this._restoreOriginals();
+        this._getAutomaton()._resizeRenderer();
+    }
+
+    /**
      * Desactiva el modo hexagonal y restaura renderer/core originales.
      */
     deactivateHex() {
@@ -1041,6 +1118,12 @@ class SpecialEngineManager {
     // =========================================
     // UTILIDADES PRIVADAS
     // =========================================
+
+    /** Modo activo con volumen propio (3D, Lenia 3D): sin grid, zoom ni dibujo 2D. */
+    _isVolumeActive() {
+        return (this.specialMode === SpecialEngineManager.MODES.CA3D && !!this.ca3dEngine?.isActive) ||
+            !!this.getAsyncEngine();
+    }
 
     _restoreOriginals() {
         if (this._originalRenderer) {

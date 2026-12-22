@@ -159,12 +159,13 @@ class DisplayController {
                 break;
             }
 
-            case M.LENIA: {
+            case M.LENIA:
+            case M.LENIA3D: {
                 const p = info?.params;
                 if (!p) break;
                 const rule = formatLeniaRule(p);
-                this._setTitle(t('app.title.lenia', {rule}));
-                this._setH1('fas fa-bacterium', t('header.title', {ruleName: `Lenia R=${p.R}`}));
+                this._setTitle(t(info.size ? 'app.title.lenia3d' : 'app.title.lenia', {rule}));
+                this._setH1('fas fa-bacterium', t('header.title', {ruleName: `Lenia${info.size ? ' 3D' : ''} R=${p.R}`}));
                 this._setRulesSpecific(`
                     <p><span class="lenia-kernel"><i class="fas fa-bullseye"></i> ${t('lenia.kernel')}</span> R=${p.R} · b=${p.bText} · ${t(`lenia.kn.${KERNEL_NAMES[p.kn]}`)}</p>
                     <p><span class="lenia-growth"><i class="fas fa-seedling"></i> ${t('lenia.growth')}</span> μ=${p.m} · σ=${p.s} · ${t(`lenia.gn.${GROWTH_NAMES[p.gn]}`)}</p>
@@ -224,8 +225,9 @@ class DisplayController {
         };
 
         const mode = this.automaton.specialMode;
-        if (mode === M.LENIA) {
-            const li = this.automaton.leniaEngine?.getInfo();
+        if (mode === M.LENIA || mode === M.LENIA3D) {
+            const engine = mode === M.LENIA ? this.automaton.leniaEngine : this.automaton.lenia3dEngine;
+            const li = engine?.getInfo();
             el.innerHTML = `<i class="fas fa-bacterium"></i> ${li?.params ? this._leniaNeighborhoodText(li) : ''}`;
         } else if (mode === M.CA3D) {
             const ci = this.automaton.ca3dEngine?.getInfo();
@@ -313,7 +315,10 @@ class DisplayController {
         });
     }
 
-    /** Lenia: núcleo radial de R celdas, tamaño del mundo y sus bordes (por eje). */
+    /**
+     * Lenia: núcleo radial de R celdas, tamaño del mundo y sus bordes (por eje).
+     * `size` es el lado del cubo, solo en 3D.
+     */
     _leniaNeighborhoodText(info) {
         const wrap = info.wrapX
             ? (info.wrapY ? WrapMode.BOTH : WrapMode.HORIZONTAL)
@@ -321,7 +326,7 @@ class DisplayController {
         return t('lenia.neighborhood', {
             R: info.params.R,
             n: info.kernelTaps.toLocaleString(),
-            size: formatWorld(info),
+            size: info.size ? `${info.size}³` : formatWorld(info),
             wrap: t(`config.wrap.${wrap}`).toLowerCase()
         });
     }

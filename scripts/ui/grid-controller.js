@@ -204,7 +204,8 @@ class GridController {
         // 3D: el volumen tiene su propio tamaño y su lienzo sigue al área solo.
         // Lenia: el mundo es n × n con n potencia de 2 (lo elige su panel)
         const mode = this.automaton.specialMode;
-        if (mode === SpecialEngineManager.MODES.CA3D || mode === SpecialEngineManager.MODES.LENIA) return null;
+        const M = SpecialEngineManager.MODES;
+        if (mode === M.CA3D || mode === M.LENIA || mode === M.LENIA3D) return null;
         const area = measureCanvasArea();
         if (!area) return null;
 

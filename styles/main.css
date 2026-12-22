@@ -2960,14 +2960,21 @@ body[data-engine="ulam-warburton"] [data-hide-in~="ulam-warburton"],
 body[data-engine="langton"] [data-hide-in~="langton"],
 body[data-engine="wireworld"] [data-hide-in~="wireworld"],
 body[data-engine="lenia"] [data-hide-in~="lenia"],
+body[data-engine="lenia3d"] [data-hide-in~="lenia3d"],
 body[data-engine="ca3d"] [data-hide-in~="ca3d"] {
     display: none !important;
 }
 
 .lenia-actions {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 6px;
     margin-bottom: 10px;
+}
+
+/* Con tres botones (Lenia 3D) el último ocupa la segunda fila */
+.lenia-actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
 }
 
 /* Selector de paleta sobre los swatches de "Colores por estado" */

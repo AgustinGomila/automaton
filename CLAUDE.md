@@ -51,11 +51,13 @@ bit 31 puede marcar que la celda nació: leer x como `(p >>> 16) & 0x7FFF`). Los
   hacia afuera solo salen índices cambiados y valores.
 - *Modos especiales*: `SpecialEngineManager.stepActive()` avanza el motor activo y devuelve un descriptor
   (`generation`, `population`, `changedCells`, `continued`…). Corren en el hilo principal en lotes con tope de tiempo
-  (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Ninguno tiene worker propio (los de Hex y Triangle se
-  eliminaron: el paso en el hilo principal medía menos que el costo de copiar el grid por resultado).
+  (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Los de Hex y Triangle no tienen worker propio (se
+  eliminó: el paso en el hilo principal medía menos que el costo de copiar el grid por resultado). La excepción es
+  *Lenia 3D* (paso de 6–53 ms): `getAsyncEngine()` la saca de `stepActive()`, el bucle pide pasos con
+  `requestSteps()` y el estado llega por `automaton.onEngineUpdate()`, que dibuja una vez por frame.
 
 **Motores especiales** (`core/engines/*`): `special-engine-manager.js` los carga con `import()` dinámico al
-activarlos y gestiona su ciclo de vida. Dos familias:
+activarlos y gestiona su ciclo de vida. Tres familias:
 
 - *Sobre el grid rectangular* (RD-2D, Wolfram, Ulam-Warburton, Langton, WireWorld, Generations): los multiestado
   mantienen un `stateGrid` propio sincronizado con `grid[][]` (hook de edición `onCellSet`) y colorean vía
@@ -63,6 +65,9 @@ activarlos y gestiona su ciclo de vida. Dos familias:
 - *Con geometría propia* (Triangle, Hex): tienen su grid manager y **reemplazan el renderer** del autómata
   (`_originalRenderer` se restaura al desactivar). Resize, zoom, coordenadas de mouse y dibujo se delegan al
   manager (`onResize`, `onCellSizeChange`, `getCellCoords`, `onDrawCell`).
+- *De volumen* (3D, Lenia 3D): renderer propio por ray marching sobre `VolumeRendererBase`, sin grid ni dibujo con el
+  puntero (`body.mode-3d` oculta las herramientas 2D). Lenia 3D comparte botón y panel con Lenia (selector Espacio),
+  pero es otro modo: `body[data-mode="lenia"]`, `body[data-engine="lenia3d"]`.
 
 **Render** (`rendering/`): `GridRenderer` hace dirty rendering (`utils/dirty-set.js`) y cae a render completo sobre
 `RENDER.FULL_RENDER_THRESHOLD`. Path pixel: `ImageData` + `Uint32Array`, con WASM (framebuffer compartido) para

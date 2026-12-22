@@ -93,6 +93,8 @@ class CellularAutomaton {
         // Costo (EMA) de stats + render del batch de modos especiales: lo que
         // se descuenta del presupuesto de frame antes de decidir cuántos pasos.
         this._specialRenderMs = 0;
+        // Pasos y cómputo recibidos de un motor con worker propio, a mostrar en el próximo frame
+        this._engineFrame = null;
 
         // === WORKERS ===
         this._workerManager = new GridWorkerManager({
@@ -370,6 +372,10 @@ class CellularAutomaton {
         return this._engineManager.leniaEngine;
     }
 
+    get lenia3dEngine() {
+        return this._engineManager.lenia3dEngine;
+    }
+
     get worker() {
         return this._workerManager._worker;
     }
@@ -529,6 +535,8 @@ class CellularAutomaton {
 
     nextGeneration() {
         if (this.checkLimits()) return 0;
+        const asyncEngine = this._engineManager.getAsyncEngine();
+        if (asyncEngine) return asyncEngine.stepOnce() ? 1 : 0;
         const t0 = performance.now();
         return this.specialMode
             ? this._stepEngineMode(t0)
@@ -583,6 +591,49 @@ class CellularAutomaton {
         this.render();
         this._debugTiming(desc.label, t0, tStep, performance.now());
         return 1;
+    }
+
+    /**
+     * Estado nuevo de un motor con worker propio (Lenia 3D): respuesta a pasos
+     * (steps > 0) o a una edición. Los pasos pendientes se vuelven a pedir enseguida,
+     * así el worker no espera al render, que va una vez por frame aunque lleguen
+     * varias respuestas.
+     * @param {{steps: number, batchMs: number}} reply
+     */
+    onEngineUpdate({steps, batchMs}) {
+        const engine = this._engineManager.getAsyncEngine();
+        if (this._isDestroyed || !engine) return;
+        this.generation = engine.generation;
+        if (steps > 0 && this.isRunning) {
+            if (engine.mass === 0) {
+                this.stop();
+                eventBus.emit(Events.AUTOMATON_RUNNING_CHANGED, {isRunning: false});
+            } else {
+                this.checkLimits();
+            }
+        }
+        if (this.isRunning) engine.continueSteps(this._limiter.remainingSteps(this.generation));
+        else engine.cancelSteps();
+
+        if (this._engineFrame) {
+            this._engineFrame.steps += steps;
+            this._engineFrame.batchMs += batchMs;
+            return;
+        }
+        this._engineFrame = {steps, batchMs};
+        requestAnimationFrame(() => this._showEngineFrame());
+    }
+
+    /** Stats, render y tiempos de lo que llegó del worker desde el frame anterior. */
+    _showEngineFrame() {
+        const {steps, batchMs} = this._engineFrame;
+        this._engineFrame = null;
+        const engine = this._engineManager?.getAsyncEngine();
+        if (this._isDestroyed || !engine) return;
+        const t0 = performance.now();
+        this.updateStats(engine.getPopulation());
+        this.render();
+        if (steps > 0) this._debugTiming('Lenia 3D', t0 - batchMs, t0, performance.now(), steps);
     }
 
     _stepStandardMode(t0) {
@@ -757,6 +808,16 @@ class CellularAutomaton {
     // =========================================
 
     _step(stepsPerFrame = 1) {
+        const asyncEngine = this._engineManager.getAsyncEngine();
+        if (asyncEngine) {
+            // Solo pide los pasos de este frame: el estado llega por onEngineUpdate()
+            if (this.checkLimits()) return;
+            asyncEngine.requestSteps(
+                Math.min(stepsPerFrame, this._limiter.remainingSteps(this.generation)),
+                AppConfig.LENIA3D.RUN_BUDGET_MS
+            );
+            return;
+        }
         if (this.specialMode) {
             // Batch de N pasos por frame con un único render al final (paridad
             // con la ruta estándar). checkLimits() por iteración replica el guard

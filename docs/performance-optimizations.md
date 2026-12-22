@@ -1022,6 +1022,34 @@ celdas), de 1,06 a 0,10 ms por movimiento (headless, con `getImageData` al final
 tanda); el alfa difiere en 1/255 como máximo. Con patrones chicos cuesta más, 0,09 ms
 contra 0,005: irrelevante a un evento por frame.
 
+### 2026-12 (XVI) — Lenia 3D: FFT real en tres ejes, en un worker
+
+La convolución 3D (`fft-convolution-3d.js`) reusa la 2D de (XV): el cubo n³ son n² filas
+reales de n, y la etapa entre filas se parte en una FFT sobre y (dentro de cada plano) y otra
+sobre z (entre planos). Contra la convolución directa, diferencia relativa ≤ 2,5e-15.
+
+- **Worker propio** (`lenia3d-worker.js`): un paso cuesta lo que un frame o más, así que no
+  entra en el presupuesto del hilo principal. El worker hace los pasos que entren en
+  `LENIA3D.RUN_BUDGET_MS`, cuantiza a 0..255 y transfiere los buffers; el hilo principal
+  pide más apenas recibe y dibuja una vez por frame.
+- **Mapa de ocupación por eje**: el máximo por bloque de 8³ (con una celda de margen) se
+  reduce en x, después en y, después en z. Mismo resultado bit a bit que recorrer los
+  bloques; con criaturas grandes la cuantización baja de ~3 a 1,3 ms a 64³.
+
+En el navegador del usuario (Chrome 159, RTX 2060, 1868 × 914, Granome ventilans, vista de
+superficie, velocidad máxima), medido con el prototipo:
+
+| Mundo | gen/s | Paso (ms) | Cuantizar (ms) | Subida (ms) | GPU (ms) | fps |
+|-------|-------|-----------|----------------|-------------|----------|-----|
+| 64³   | 154   | 5.68      | 1.29           | 0.02        | 3.56     | 60  |
+| 128³  | 15    | 53.28     | 9.39           | 0.20        | 7.77     | 60  |
+
+Por eso 64³ es el valor por defecto. Integrado en la app, en Chrome headless con la misma
+especie a 64³: 145 gen/s contra 148 del prototipo, con el mismo estado bit a bit tras 20
+pasos (5 especies). En el navegador del usuario (Opera / Chrome 159, 1496 × 637, Diguttome
+saliens, velocidad 10): 159 gen/s a 60 fps, GPU 1,1 ms. En el overlay, *step* es el cómputo del frame entero (unos 2 pasos más
+la cuantización), no el de un paso.
+
 ---
 
 ## Evaluadas y descartadas
