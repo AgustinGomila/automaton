@@ -17,6 +17,7 @@
 
 import {AppConfig} from '../../utils/config.js';
 import {getActivePalette} from '../../config/palettes.js';
+import {Cell3D} from '../../config/rules3d.js';
 
 /**
  * Eje de evolución del motor Wolfram (autómata 1D que se dibuja fila a fila).
@@ -61,6 +62,7 @@ class SpecialEngineManager {
         this._getAutomaton = getAutomaton;
         this._measureArea = () => null;
         this._readSeed3D = () => ({radius: 8, density: 0.3});
+        this._readCell3D = () => Cell3D.CUBE;
         this._readLeniaBrush = () => 6;
         this._onLenia3DError = () => {
         };
@@ -252,7 +254,7 @@ class SpecialEngineManager {
             return width * height;
         }
         if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
-            return this.ca3dEngine.n;
+            return this.ca3dEngine.cellCount;
         }
         return this.getAsyncEngine()?.cellCount ?? null;
     }
@@ -302,10 +304,12 @@ class SpecialEngineManager {
      *   disponible para el canvas: el volumen se dibuja en ella, no en el grid 2D
      * @param {() => {radius: number, density: number}} providers.readSeed — siembra
      *   del panel 3D (Aleatorio en el modo 3D)
+     * @param {() => string} providers.readCell — tipo de celda elegido (Cell3D)
      */
-    configure3D({measureArea, readSeed}) {
+    configure3D({measureArea, readSeed, readCell}) {
         if (measureArea) this._measureArea = measureArea;
         if (readSeed) this._readSeed3D = readSeed;
+        if (readCell) this._readCell3D = readCell;
     }
 
     /**
@@ -508,16 +512,16 @@ class SpecialEngineManager {
 
         } else if (engineName === SpecialEngineManager.MODES.CA3D) {
             const [
-                {Automaton3DEngine},
+                engine,
                 {VolumeWebGL2Renderer}
             ] = await Promise.all([
-                import('./automaton3d-engine.js'),
+                this._create3DEngine(this._readCell3D()),
                 import('../../rendering/volume-webgl2-renderer.js')
             ]);
             // La cosmética del panel "Efectos" (paleta activa) sigue valiendo en 3D
             const palette = getActivePalette();
             this._useVolumeRenderer(VolumeWebGL2Renderer, {
-                // Borde de los cubos: opción propia del modo 3D (apagada por defecto), no
+                // Borde de las celdas: opción propia del modo 3D (apagada por defecto), no
                 // la grilla 2D; CA3DController la aplica desde su panel
                 showGrid: false,
                 showActivityEffect: this._getRenderer()?.getConfig?.('showActivityEffect') ?? true,
@@ -525,7 +529,7 @@ class SpecialEngineManager {
                 colorBorn: palette.born,
                 colorDying: palette.dying
             });
-            this.ca3dEngine = new Automaton3DEngine();
+            this.ca3dEngine = engine;
             this.specialMode = SpecialEngineManager.MODES.CA3D;
 
         } else if (engineName === SpecialEngineManager.MODES.LENIA3D) {
@@ -547,6 +551,31 @@ class SpecialEngineManager {
         }
 
         this._specialEngineLoaded = true;
+    }
+
+    /** Motor del modo 3D para un tipo de celda (Cell3D), sin activar. */
+    async _create3DEngine(cell) {
+        if (cell === Cell3D.PYRAMID) {
+            const {Pyramid3DEngine} = await import('./pyramid3d-engine.js');
+            return new Pyramid3DEngine();
+        }
+        const {Automaton3DEngine} = await import('./automaton3d-engine.js');
+        return new Automaton3DEngine();
+    }
+
+    /**
+     * Cambia el tipo de celda con el modo 3D activo. El motor anterior sigue hasta que el
+     * nuevo está cargado; el llamador activa el nuevo en el mismo turno.
+     * @param {string} cell — Cell3D
+     * @returns {Promise<boolean>} false si mientras cargaba se salió del modo o se eligió otra
+     */
+    async replace3DEngine(cell) {
+        const previous = this.ca3dEngine;
+        const engine = await this._create3DEngine(cell);
+        if (!previous || this.ca3dEngine !== previous || this._readCell3D() !== cell) return false;
+        previous.deactivate();
+        this.ca3dEngine = engine;
+        return true;
     }
 
     /**

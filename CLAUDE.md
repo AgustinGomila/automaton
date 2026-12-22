@@ -66,7 +66,8 @@ activarlos y gestiona su ciclo de vida. Tres familias:
   (`_originalRenderer` se restaura al desactivar). Resize, zoom, coordenadas de mouse y dibujo se delegan al
   manager (`onResize`, `onCellSizeChange`, `getCellCoords`, `onDrawCell`).
 - *De volumen* (3D, Lenia 3D): renderer propio por ray marching sobre `VolumeRendererBase`, sin grid ni dibujo con el
-  puntero (`body.mode-3d` oculta las herramientas 2D). Lenia 3D comparte botón y panel con Lenia (selector Espacio),
+  puntero (`body.mode-3d` oculta las herramientas 2D). El modo 3D tiene un motor por tipo de celda (`Cell3D`: cúbica,
+  piramidal) con la misma interfaz, y el renderer elige el shader según `engine.cell`. Lenia 3D comparte botón y panel con Lenia (selector Espacio),
   pero es otro modo: `body[data-mode="lenia"]`, `body[data-engine="lenia3d"]`.
 
 **Render** (`rendering/`): `GridRenderer` hace dirty rendering (`utils/dirty-set.js`) y cae a render completo sobre

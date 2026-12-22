@@ -1,6 +1,7 @@
 import {t} from './i18n.js';
 import {rulesLoader} from '../config/rules-loader.js';
 import {formatNeighborCounts} from '../config/rules.js';
+import {Cell3D} from '../config/rules3d.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {getModePalette, PaletteMode} from '../config/mode-palettes.js';
@@ -145,7 +146,11 @@ class DisplayController {
 
             case M.CA3D: {
                 const ci = info ?? {ruleString: '', states: 2, neighborhood: 'M', size: 0};
-                const [survive = '', birth = ''] = ci.ruleString.split('/');
+                const pyramid = ci.cell === Cell3D.PYRAMID;
+                // Cubos S/B/C/N; pirámides B…/S…, con los conteos en dígitos sueltos
+                const [survive = '', birth = ''] = pyramid
+                    ? ci.ruleString.split('/').reverse().map(part => [...part.slice(1)].join(','))
+                    : ci.ruleString.split('/');
                 const list = (v) => v ? v.replaceAll(',', ', ') : '—';
                 this._setTitle(t('app.title.ca3d', {rule: ci.ruleString}));
                 this._setH1('fas fa-cube', t('header.title', {ruleName: `3D ${ci.ruleString}`}));
@@ -309,7 +314,8 @@ class DisplayController {
 
     /** Vecindad, volumen y bordes (∞ toroidal, □ cerrado) del modo 3D. */
     _ca3dNeighborhoodText(info) {
-        return t(info.neighborhood === 'VN' ? 'ca3d.neighborhood.vn' : 'ca3d.neighborhood.moore', {
+        const key = info.cell === Cell3D.PYRAMID ? 'pyramid' : info.neighborhood === 'VN' ? 'vn' : 'moore';
+        return t(`ca3d.neighborhood.${key}`, {
             size: info.size,
             wrap: info.wrap === false ? '□' : '∞'
         });

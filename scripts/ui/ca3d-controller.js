@@ -1,17 +1,53 @@
 import {t} from './i18n.js';
 import {AppConfig} from '../utils/config.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
-import {parseRule3D, PRESETS_3D, Rule3DError, seedRadiusFor} from '../config/rules3d.js';
-import {randomRule3D} from '../config/random-rules.js';
+import {
+    Cell3D,
+    parsePyramidRule,
+    parseRule3D,
+    PRESETS_3D,
+    PRESETS_PYRAMID,
+    Rule3DError,
+    seedRadiusFor
+} from '../config/rules3d.js';
+import {randomPyramidRule, randomRule3D} from '../config/random-rules.js';
 import {measureCanvasArea} from './grid-fit.js';
+
+/** Desde este radio de siembra, una regla al azar de pirámides puede no llevar B1. */
+const LARGE_SEED_RADIUS = 8;
+
+/** Lo que cambia en el panel según el tipo de celda. */
+const CELLS = Object.freeze({
+    [Cell3D.CUBE]: {
+        presets: PRESETS_3D,
+        defaultPreset: AppConfig.VOLUME.DEFAULT_PRESET,
+        parse: parseRule3D,
+        random: () => randomRule3D(),
+        ruleKey: 'ca3d.rule',
+        hintKey: 'ca3d.rule.hint',
+        placeholder: '4/4/5/M',
+    },
+    [Cell3D.PYRAMID]: {
+        presets: PRESETS_PYRAMID,
+        defaultPreset: AppConfig.VOLUME.DEFAULT_PYRAMID_PRESET,
+        parse: parsePyramidRule,
+        random: (radius) => randomPyramidRule(radius >= LARGE_SEED_RADIUS),
+        ruleKey: 'ca3d.pyramid.rule',
+        hintKey: 'ca3d.pyramid.rule.hint',
+        placeholder: 'B135/S02',
+    },
+});
 
 /**
  * CA3DController — Panel del modo 3D (subacordeón "Autómatas 3D").
  *
- * Responsabilidad: leer y sincronizar los controles del panel (ejemplo, regla,
- * volumen, bordes toroidales, siembra, color, oclusión, bordes de los cubos,
- * autorrotación) y aplicarlos al motor y al renderer 3D. La activación y la exclusión con los demás modos son de
+ * Responsabilidad: leer y sincronizar los controles del panel (tipo de celda,
+ * ejemplo, regla, volumen, bordes toroidales, siembra, color, oclusión, corte, bordes
+ * de las celdas, autorrotación) y aplicarlos al motor y al renderer 3D. La activación y la exclusión con los demás modos son de
  * SpecialModeController, que llama a start() una vez cargado el motor.
+ *
+ * Tipo de celda (cúbica o piramidal): cambia el motor, los ejemplos y la notación de la
+ * regla. El panel recuerda lo elegido en cada tipo.
  *
  * Siembra: una caja centrada con radio y densidad propios, no la densidad
  * global de "Aleatoriedad" (pensada para llenar el plano). Aleatorio (A) en el
@@ -30,10 +66,13 @@ class CA3DController {
         this._onShowNotification = onShowNotification;
         this._cleanups = [];
         this._presetSeed = null;   // siembra del ejemplo elegido (para recalcular con otro volumen)
+        this._cell = Cell3D.CUBE;
+        this._panelByCell = new Map();   // ejemplo, regla y siembra de cada tipo de celda
 
         automaton._engineManager.configure3D({
             measureArea: () => measureCanvasArea(),
-            readSeed: () => this.readSeed()
+            readSeed: () => this.readSeed(),
+            readCell: () => this._cell
         });
     }
 
@@ -41,20 +80,15 @@ class CA3DController {
         const $ = (id) => document.getElementById(id);
 
         const presetSelect = $('ca3dPreset');
-        if (presetSelect) {
-            presetSelect.replaceChildren(...PRESETS_3D.map((p, i) => new Option(p.name, String(i))));
-            const custom = new Option(t('ca3d.preset.custom'), '');
-            custom.dataset.i18n = 'ca3d.preset.custom';
-            presetSelect.append(custom);
-        }
         const sizeSelect = $('ca3dSize');
         if (sizeSelect) {
             sizeSelect.replaceChildren(...AppConfig.VOLUME.SIZES.map(s => new Option(`${s}³`, String(s))));
             sizeSelect.value = String(AppConfig.VOLUME.DEFAULT_SIZE);
         }
         this._syncRadiusMax();
-        const defaultIndex = PRESETS_3D.findIndex(p => p.name === AppConfig.VOLUME.DEFAULT_PRESET);
-        this._selectPreset(Math.max(0, defaultIndex));
+        const cellSelect = $('ca3dCell');
+        this._showCell(CELLS[cellSelect?.value] ? cellSelect.value : Cell3D.CUBE);
+        this._on(cellSelect, 'change', () => this._switchCell(cellSelect.value));
 
         this._on(presetSelect, 'change', () => {
             if (presetSelect.value === '') return;
@@ -67,7 +101,7 @@ class CA3DController {
         // "Aleatoria": como elegir un ejemplo, la regla nueva arranca sobre una siembra
         // nueva (con la caja y la densidad del panel)
         this._on($('randomCA3DRuleBtn'), 'click', () => {
-            ruleInput.value = randomRule3D();
+            ruleInput.value = CELLS[this._cell].random(this.readSeed().radius);
             if (presetSelect) presetSelect.value = '';
             this._presetSeed = null;
             this._applyRule({fromInput: true, reseed: true});
@@ -115,6 +149,11 @@ class CA3DController {
             this._text('ca3dOcclusionValue', `${occlusion.value}%`);
             this._applyView();
         });
+        const cut = $('ca3dCut');
+        this._on(cut, 'input', () => {
+            this._text('ca3dCutValue', `${cut.value}%`);
+            this._applyView();
+        });
         this._on($('ca3dBorders'), 'change', () => this._applyView());
         this._on($('ca3dAutoRotate'), 'change', () => this._applyView());
     }
@@ -124,11 +163,11 @@ class CA3DController {
     // =========================================
 
     /**
-     * @returns {import('../config/rules3d.js').Rule3D}
+     * @returns {import('../config/rules3d.js').Rule3D|import('../config/rules3d.js').PyramidRule}
      * @throws {Rule3DError}
      */
     readRule() {
-        return parseRule3D(document.getElementById('ca3dRule')?.value ?? '');
+        return CELLS[this._cell].parse(document.getElementById('ca3dRule')?.value ?? '');
     }
 
     /** @returns {{radius: number, density: number}} */
@@ -142,7 +181,7 @@ class CA3DController {
         return document.getElementById('ca3dWrap')?.checked !== false;
     }
 
-    /** G en el modo 3D: conmuta el borde de los cubos (opción del panel). */
+    /** G en el modo 3D: conmuta el borde de las celdas (opción del panel). */
     toggleBorders() {
         const box = document.getElementById('ca3dBorders');
         if (!box) return;
@@ -169,7 +208,7 @@ class CA3DController {
     /**
      * Arma el volumen con la regla dada, lo conecta al renderer y siembra.
      * Llamado por SpecialModeController después de cargar el motor.
-     * @param {import('../config/rules3d.js').Rule3D} rule
+     * @param {import('../config/rules3d.js').Rule3D|import('../config/rules3d.js').PyramidRule} rule
      */
     start(rule) {
         const engine = this.automaton.ca3dEngine;
@@ -196,9 +235,76 @@ class CA3DController {
             !!this.automaton.ca3dEngine?.isActive;
     }
 
+    /** Panel para un tipo de celda: ejemplos, notación y lo último elegido con él. */
+    _showCell(cell) {
+        this._cell = cell;
+        const {presets, defaultPreset, ruleKey, hintKey, placeholder} = CELLS[cell];
+        const select = document.getElementById('ca3dPreset');
+        const input = document.getElementById('ca3dRule');
+        if (!select || !input) return;
+
+        const option = (key, value) => {
+            const el = new Option(t(key), value);
+            el.dataset.i18n = key;
+            return el;
+        };
+        select.replaceChildren(
+            ...presets.map((p, i) => p.id
+                ? option(`ca3d.pyramid.${p.id}`, String(i))
+                : new Option(p.name, String(i))),
+            option('ca3d.preset.custom', ''));
+        for (const [id, key] of [['ca3dRuleLabel', ruleKey], ['ca3dRuleHint', hintKey]]) {
+            const el = document.getElementById(id);
+            if (!el) continue;
+            el.dataset.i18n = key;
+            el.textContent = t(key);
+        }
+        input.placeholder = placeholder;
+
+        const saved = this._panelByCell.get(cell);
+        if (!saved) {
+            const index = presets.findIndex(p => (p.id ?? p.name) === defaultPreset);
+            this._selectPreset(Math.max(0, index));
+            return;
+        }
+        select.value = saved.preset;
+        input.value = saved.rule;
+        this._presetSeed = saved.presetSeed;
+        // Un radio elegido a mano puede no entrar en el volumen actual: lo acota seedRadiusFor
+        this._setSeedFields(saved.presetSeed ?? saved.seed);
+    }
+
+    /** Cambia el tipo de celda; con el modo activo, arranca el motor nuevo sembrado. */
+    async _switchCell(cell) {
+        if (!CELLS[cell] || cell === this._cell) return;
+        this._panelByCell.set(this._cell, {
+            preset: document.getElementById('ca3dPreset')?.value ?? '',
+            rule: document.getElementById('ca3dRule')?.value ?? '',
+            presetSeed: this._presetSeed,
+            seed: this.readSeed()
+        });
+        this._showCell(cell);
+        if (!this._isActive()) return;
+
+        let rule;
+        try {
+            rule = this.readRule();
+        } catch {
+            // Quedó a medio escribir una regla inválida: arrancar con el ejemplo por defecto
+            this._panelByCell.delete(cell);
+            this._showCell(cell);
+            rule = this.readRule();
+        }
+        if (!await this.automaton._engineManager.replace3DEngine(cell)) return;
+        this.start(rule);
+        this.automaton.randomize();
+        this._onUpdateHeader();
+        this._onShowNotification(t('notif.ca3d.rule', {rule: rule.text}), 'info', 1500);
+    }
+
     /** Carga regla y siembra del ejemplo en el panel (sin tocar el motor). */
     _selectPreset(index) {
-        const preset = PRESETS_3D[index];
+        const preset = CELLS[this._cell].presets[index];
         if (!preset) return;
         const select = document.getElementById('ca3dPreset');
         if (select) select.value = String(index);
@@ -270,7 +376,7 @@ class CA3DController {
         const size = this.readSize();
         if (engine.sx === size) return;
         try {
-            engine.resize(size, size, size);
+            engine.resize(size);
             this.automaton.renderer.setEngine(engine);
         } catch (e) {
             // Volumen mayor que MAX_3D_TEXTURE_SIZE de esta GPU
@@ -282,12 +388,13 @@ class CA3DController {
         this._onUpdateHeader();
     }
 
-    /** Color, oclusión, bordes de los cubos y autorrotación del panel al renderer 3D. */
+    /** Color, oclusión, corte, bordes de las celdas y autorrotación del panel al renderer 3D. */
     _applyView() {
         if (!this._isActive()) return;
         const renderer = this.automaton.renderer;
         renderer.scheme = parseInt(document.getElementById('ca3dScheme')?.value, 10) || 0;
         renderer.occlusion = (parseInt(document.getElementById('ca3dOcclusion')?.value, 10) || 0) / 100;
+        renderer.cut = (parseInt(document.getElementById('ca3dCut')?.value, 10) || 100) / 100;
         renderer.showGrid = !!document.getElementById('ca3dBorders')?.checked;
         renderer.autoRotate = !!document.getElementById('ca3dAutoRotate')?.checked;
         renderer.requestRender();

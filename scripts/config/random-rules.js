@@ -103,6 +103,18 @@ export function randomRule3D(rand = Math.random) {
     return `${countsText(survival)}/${countsText(birth)}/${int(2, 20, rand)}/${vn ? 'VN' : 'M'}`;
 }
 
+/**
+ * Regla de pirámides (5 vecinas), nunca con B0. Con B1 crece desde cualquier semilla; sin
+ * B1 se queda en los cubos sembrados, así que solo se ofrece si la siembra es grande.
+ * @param {boolean} largeSeed
+ * @returns {string} p. ej. "B135/S02"
+ */
+export function randomPyramidRule(largeSeed, rand = Math.random) {
+    const grows = !largeSeed || rand() < 0.5;
+    const birth = grows ? [1, ...pick(int(0, 2, rand), 2, 5, rand)] : pick(int(2, 3, rand), 2, 5, rand);
+    return `B${birth.join('')}/S${pick(int(1, 4, rand), 0, 5, rand).join('')}`;
+}
+
 /** Regla de Langton de 2 a 8 letras con al menos una L y una R (si no, la hormiga no gira). */
 export function randomLangtonRule(rand = Math.random) {
     const letters = rand() < 0.2 ? 'LRNU' : 'LR';

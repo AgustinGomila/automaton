@@ -700,7 +700,7 @@ class SpecialModeController {
         return this._returnToStandard();
     }
 
-    /** G en el modo 3D: borde de los cubos. */
+    /** G en el modo 3D: borde de las celdas. */
     toggleCA3DBorders() {
         this._ca3d.toggleBorders();
     }

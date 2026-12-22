@@ -48,8 +48,11 @@ internationalization.
 - **3D Automata** — Cubic volume from 32³ to 256³ (128³ by default) with decay rules in `S/B/C/N` notation (26-neighbor
   Moore or 6-neighbor von Neumann), toroidal or closed edges, 19 examples from Softology and TanTanDev with their
   seeding, rule editable on the fly, and seeding by radius and density. Viewed with an orbit camera (rotate, pan, zoom,
-  auto-rotate), colored by state, distance to center or live neighbors, with adjustable occlusion and optional cube
-  edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity effect
+  auto-rotate), colored by state, distance to center or live neighbors, with adjustable occlusion, a cut to see
+  inside and optional cell edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity effect
+- **Pyramidal 3D** — Cell option of 3D mode: each cube is split into 6 pyramids with their apex at its center, and each
+  has 5 face neighbors. Rules as `B135/S02` or by number (0 to 4095), with 12 examples: crystals and flakes growing
+  from one cube (rules with B1) and oscillator blocks (without B1 nothing leaves the seeded cubes)
 - **Lenia** — Bert Chan's continuous automaton: states from 0 to 1, a radial kernel of radius R (up to thousands of
   neighbors) and a growth function with center and width. 51 species from [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (one per taxonomic group, plus Orbium, Gyrorbium and Life patterns) downloaded when the mode is activated, in the
@@ -103,7 +106,8 @@ internationalization.
   copies. The shader skips empty space using the maximum of each 8³ block
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
-  texture uploaded whole each generation, with the occlusion neighbors counted in the shader
+  texture uploaded whole each generation, with the occlusion neighbors counted in the shader. With pyramidal cells,
+  one byte per cube holds all 6 and the step is one lookup per cube in a 4096-entry table
 - **Set-free activity effect**: born/dying ages are tracked in `Uint32Array` lists + `Uint8Array` flags
 - **Stable blocks** (`stable-tiles.js`): on the main thread, the standard-mode Moore radius 1 step splits the grid
   into 8×8 blocks and skips those that, together with their neighbors, match the state two generations back (still
@@ -187,7 +191,7 @@ In 3D mode the pointer moves the camera and the volume is not edited cell by cel
 | Wheel / Pinch                    | Zoom in or out                 |
 | Double click                     | Back to the initial framing    |
 | A                                | Reseed                         |
-| G                                | Cube edges (3D panel option)   |
+| G                                | Cell edges (3D panel option)   |
 
 Lenia 3D uses the same camera controls; **A** seeds a soup and **C** clears the world.
 
@@ -394,6 +398,7 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 states
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
+    │       ├── pyramid3d-engine.js    # 3D pyramid engine: 6 per cube, table-driven step
     │       ├── lenia-engine.js         # Lenia: continuous float64 state, kernel and growth
     │       ├── lenia3d-engine.js       # Lenia 3D: main-thread engine, requests steps from the worker
     │       ├── lenia3d-simulation.js   # Lenia 3D: state, spherical kernel and step (in the worker)
@@ -412,6 +417,7 @@ automaton/
     │   ├── volume-renderer-base.js     # Base of the volume renderers: canvas, camera, area, GPU
     │   ├── lenia3d-renderer.js         # Lenia 3D: surface or fog via ray marching
     │   ├── volume-webgl2-renderer.js   # 3D mode: WebGL2 ray marching of the volume
+    │   ├── volume-shaders.js          # 3D mode: shaders per cell type (cube, pyramid)
     │   ├── orbit-camera.js             # Orbit camera of the 3D modes (rotate, pan, zoom)
     │   └── visible-viewport.js         # Visible canvas region: Hex and Triangle draw only what is visible
     │

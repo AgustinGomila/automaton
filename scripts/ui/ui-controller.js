@@ -494,7 +494,7 @@ class UIController {
         }
         if (mode === M.CA3D) {
             const k = e.key.toLowerCase();
-            // G: borde de los cubos (opción del panel 3D), no la grilla 2D
+            // G: borde de las celdas (opción del panel 3D), no la grilla 2D
             if (k === Keys.G && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 this._specialModeController?.toggleCA3DBorders();
                 return;
@@ -796,7 +796,7 @@ class UIController {
             : a.specialMode === M.HEXAGONAL ? a.hexEngine?.gridManager : null;
         const speed = document.getElementById('speedControl')?.value ?? '?';
         const volume = a.specialMode === M.CA3D
-            ? {size: a.ca3dEngine.sx, rule: a.ca3dEngine.rule?.text}
+            ? {size: a.ca3dEngine.sx, rule: `${a.ca3dEngine.cell} ${a.ca3dEngine.rule?.text}`}
             : a.specialMode === M.LENIA3D
                 ? {size: a.lenia3dEngine.n, rule: formatLeniaRule(a.lenia3dEngine.params)}
                 : null;

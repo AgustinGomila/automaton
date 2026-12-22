@@ -51,9 +51,12 @@ completa del grid e internacionalización ES/EN.
 - **Autómatas 3D** — Volumen cúbico de 32³ a 256³ (128³ por defecto) con reglas de decaimiento en notación `S/B/C/N`
   (Moore de 26 vecinos o von Neumann de 6), bordes toroidales o cerrados, 19 ejemplos de Softology y TanTanDev con su
   siembra, regla editable en caliente y siembra por radio y densidad. Se ve con una cámara orbital (rotar, desplazar,
-  acercar, autorrotación), color por estado, por distancia al centro o por vecinos vivos, oclusión ajustable y borde
-  de los cubos opcional (apagado por defecto). Respeta la cosmética del panel Efectos: paleta, colores y efecto de
+  acercar, autorrotación), color por estado, por distancia al centro o por vecinos vivos, oclusión ajustable, corte
+  para ver el interior y borde de las celdas opcional (apagado por defecto). Respeta la cosmética del panel Efectos: paleta, colores y efecto de
   actividad
+- **3D piramidal** — Opción Celda del modo 3D: cada cubo se divide en 6 pirámides con la punta en su centro, y cada una
+  tiene 5 vecinas por cara. Reglas `B135/S02` o por número (0 a 4095), con 12 ejemplos: cristales y copos que crecen
+  desde un cubo (reglas con B1) y bloques de osciladores (sin B1 nada sale de lo sembrado)
 - **Lenia** — Autómata continuo de Bert Chan: estados de 0 a 1, núcleo radial de radio R (hasta miles de vecinos) y
   función de crecimiento con centro y ancho. 51 especies de [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (una por grupo taxonómico, más Orbium, Gyrorbium y patrones de Life) que se descargan al activar el modo, en el
@@ -107,7 +110,8 @@ completa del grid e internacionalización ES/EN.
   El shader saltea el vacío con el máximo de cada bloque de 8³
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
-  una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader
+  una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader.
+  Con celdas piramidales, un byte por cubo guarda las 6 y el paso es una lectura por cubo en una tabla de 4096
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
 - **Bloques estables** (`stable-tiles.js`): en el hilo principal, el paso Moore radio 1 del modo estándar divide el
   grid en bloques de 8×8 y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u
@@ -193,7 +197,7 @@ En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda
 | Rueda / Pellizco                    | Acerca o aleja                  |
 | Doble clic                          | Vuelve al encuadre inicial      |
 | A                                   | Siembra de nuevo                |
-| G                                   | Bordes de los cubos (opción del panel 3D) |
+| G                                   | Bordes de las celdas (opción del panel 3D)|
 
 Lenia 3D usa los mismos controles de cámara; **A** siembra una sopa y **C** vacía el mundo.
 
@@ -400,6 +404,7 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 estados
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
     │       ├── automaton3d-engine.js   # Motor 3D S/B/C/N: paso incremental con salteo del vacío
+    │       ├── pyramid3d-engine.js    # Motor 3D de pirámides: 6 por cubo, paso por tabla
     │       ├── lenia-engine.js         # Lenia: estado continuo float64, núcleo y crecimiento
     │       ├── lenia3d-engine.js       # Lenia 3D: motor en el hilo principal, pide pasos al worker
     │       ├── lenia3d-simulation.js   # Lenia 3D: estado, núcleo esférico y paso (en el worker)
@@ -418,6 +423,7 @@ automaton/
     │   ├── volume-renderer-base.js     # Base de los renderers de volumen: lienzo, cámara, área, GPU
     │   ├── lenia3d-renderer.js         # Lenia 3D: superficie o niebla por ray marching
     │   ├── volume-webgl2-renderer.js   # Modo 3D: ray marching del volumen en WebGL2
+    │   ├── volume-shaders.js          # Modo 3D: shaders por tipo de celda (cubo, pirámide)
     │   ├── orbit-camera.js             # Cámara orbital de los modos 3D (rotar, desplazar, acercar)
     │   └── visible-viewport.js         # Región visible del canvas: Hex y Triangle dibujan solo lo visible
     │

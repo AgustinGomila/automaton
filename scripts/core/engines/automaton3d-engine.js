@@ -24,10 +24,11 @@
  * válido.
  */
 
-import {NEIGHBOR_COUNT_3D, Neighborhood3D} from '../../config/rules3d.js';
+import {Cell3D, NEIGHBOR_COUNT_3D, Neighborhood3D} from '../../config/rules3d.js';
 
 class Automaton3DEngine {
     constructor() {
+        this.cell = Cell3D.CUBE;
         this.isActive = false;
         this.rule = null;
         this.generation = 0;
@@ -43,6 +44,15 @@ class Automaton3DEngine {
         this.neighbors = null;
     }
 
+    /** Celdas del volumen (para la densidad). */
+    get cellCount() {
+        return this.n;
+    }
+
+    get maxNeighbors() {
+        return NEIGHBOR_COUNT_3D[this.rule?.neighborhood ?? Neighborhood3D.MOORE];
+    }
+
     /**
      * @param {Object} opts
      * @param {number} opts.size — lado del volumen (cubo)
@@ -52,7 +62,7 @@ class Automaton3DEngine {
     activate({size, rule, wrap = true}) {
         this.rule = rule;
         this.wrap = wrap;
-        this.resize(size, size, size);
+        this.resize(size);
         this.isActive = true;
     }
 
@@ -66,7 +76,7 @@ class Automaton3DEngine {
     }
 
     /** Volumen vacío de las dimensiones dadas. */
-    resize(sx, sy, sz) {
+    resize(sx, sy = sx, sz = sx) {
         this.sx = sx;
         this.sy = sy;
         this.sz = sz;
@@ -179,6 +189,7 @@ class Automaton3DEngine {
 
     getInfo() {
         return {
+            cell: this.cell,
             ruleString: this.rule?.text ?? '',
             states: this.rule?.states ?? 2,
             neighborhood: this.rule?.neighborhood ?? Neighborhood3D.MOORE,
@@ -259,7 +270,7 @@ class Automaton3DEngine {
         const {sx, sy} = this;
         const sxy = sx * sy;
         const dx = [], dy = [], dz = [], off = [];
-        const moore = NEIGHBOR_COUNT_3D[this.rule?.neighborhood ?? Neighborhood3D.MOORE] === 26;
+        const moore = this.maxNeighbors === 26;
         for (let z = -1; z <= 1; z++) {
             for (let y = -1; y <= 1; y++) {
                 for (let x = -1; x <= 1; x++) {

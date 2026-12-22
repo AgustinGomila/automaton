@@ -607,6 +607,15 @@
                                 <div class="ca3d-controls" id="ca3dControls"
                                      style="opacity: 0.5; pointer-events: none;">
                                     <div class="config-group">
+                                        <label for="ca3dCell">
+                                            <i class="fas fa-shapes"></i> <span data-i18n="ca3d.cell">Celda:</span>
+                                        </label>
+                                        <select class="limit-select" id="ca3dCell">
+                                            <option data-i18n="ca3d.cell.cube" value="cube">Cúbica</option>
+                                            <option data-i18n="ca3d.cell.pyramid" value="pyramid">Piramidal</option>
+                                        </select>
+                                    </div>
+                                    <div class="config-group">
                                         <label for="ca3dPreset">
                                             <i class="fas fa-flask"></i> <span data-i18n="ca3d.preset">Ejemplo:</span>
                                         </label>
@@ -615,12 +624,12 @@
                                     <div class="custom-rule-group">
                                         <div class="config-group">
                                             <label for="ca3dRule">
-                                                <i class="fas fa-code"></i> <span data-i18n="ca3d.rule">Regla S/B/C/N:</span>
+                                                <i class="fas fa-code"></i> <span data-i18n="ca3d.rule" id="ca3dRuleLabel">Regla S/B/C/N:</span>
                                             </label>
                                             <input id="ca3dRule" placeholder="4/4/5/M" spellcheck="false" type="text"
                                                    value="4/4/5/M">
                                         </div>
-                                        <p class="rule-format-hint" data-i18n="ca3d.rule.hint">
+                                        <p class="rule-format-hint" data-i18n="ca3d.rule.hint" id="ca3dRuleHint">
                                             Supervivencia / Nacimiento / Estados / Vecindad (M = 26 vecinos,
                                             VN = 6)
                                         </p>
@@ -681,10 +690,17 @@
                                         </label>
                                         <input id="ca3dOcclusion" max="100" min="0" step="5" type="range" value="55">
                                     </div>
+                                    <div class="config-group">
+                                        <label for="ca3dCut">
+                                            <i class="fas fa-cut"></i> <span data-i18n="ca3d.cut">Corte:</span>
+                                            <span class="value-display" id="ca3dCutValue">100%</span>
+                                        </label>
+                                        <input id="ca3dCut" max="100" min="1" step="1" type="range" value="100">
+                                    </div>
                                     <div class="toggle-switch" style="margin-bottom: 6px;">
                                         <input class="toggle-checkbox" id="ca3dBorders" type="checkbox">
                                         <label class="toggle-label" for="ca3dBorders">
-                                            <span data-i18n="ca3d.borders">Bordes de los cubos</span>
+                                            <span data-i18n="ca3d.borders">Bordes de las celdas</span>
                                             <span class="toggle-switch-slider"></span>
                                         </label>
                                     </div>
@@ -1370,7 +1386,7 @@
                                 data-i18n="instructions.ca3d.wheel">Acercar / alejar</span></li>
                         <li><strong data-i18n="instructions.ca3d.key.dblclick">Doble clic</strong> - <span
                                 data-i18n="instructions.ca3d.dblclick">Reencuadrar</span></li>
-                        <li><strong>G</strong> - <span data-i18n="instructions.ca3d.g">Bordes de los cubos</span></li>
+                        <li><strong>G</strong> - <span data-i18n="instructions.ca3d.g">Bordes de las celdas</span></li>
                         <li><strong>A</strong> - <span data-i18n="instructions.ca3d.a">Sembrar de nuevo</span></li>
                     </ul>
                 </div>

@@ -1050,6 +1050,32 @@ pasos (5 especies). En el navegador del usuario (Opera / Chrome 159, 1496 × 637
 saliens, velocidad 10): 159 gen/s a 60 fps, GPU 1,1 ms. En el overlay, *step* es el cómputo del frame entero (unos 2 pasos más
 la cuantización), no el de un paso.
 
+### 2026-12 (XVII) — 3D piramidal: paso por tabla y salteo de filas vacías
+
+Cada cubo guarda sus 6 pirámides en un byte (`pyramid3d-engine.js`). El estado siguiente de las
+6 depende de 12 bits, las propias y las que las miran desde los cubos contiguos, así que el paso
+es una lectura por cubo en una tabla de 4096 en lugar de contar 5 vecinas por pirámide.
+
+**Salteo de filas vacías:** sin B0, una fila de cubos vacía cuyas 4 filas contiguas también lo
+están sigue vacía. Una marca por fila (y, z) alcanza para no recorrerla.
+
+**Paridad:** 9000 pasos con 300 reglas al azar, lados 5, 12 y 16, bordes toroidales y cerrados y
+cambio de regla en caliente, con y sin salteo: 0 diferencias.
+
+| Node, ms por generación (sin → con salteo) | B135/S02  | B123/S12345 | B235/S015 (bloque) |
+|--------------------------------------------|-----------|-------------|--------------------|
+| 64³                                        | 1.39→0.18 | 1.39→0.19   | 1.34→0.40          |
+| 128³                                       | 11.3→1.16 | 11.2→1.19   | 10.7→2.93          |
+
+Promedio de las primeras n generaciones (n = lado). Cuando el cristal llena el volumen el
+salteo ya no aporta: 128³ vuelve a ~10 ms por paso (61 gen/s a 60 fps en headless, RTX 2060).
+En el navegador del usuario (Opera / Chrome 159, 1496 × 637), en esa transición: paso 9,8 ms,
+GPU 2,0 ms y 56 fps.
+
+**Shader:** dentro de un cubo con alguna pirámide viva, el rayo se parte en los 6 planos
+diagonales (7 tramos como mucho). Separar los shaders por tipo de celda (`volume-shaders.js`) dejó
+la imagen de los cubos idéntica píxel a píxel en las 4 vistas comparadas.
+
 ---
 
 ## Evaluadas y descartadas

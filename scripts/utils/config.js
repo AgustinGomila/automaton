@@ -226,6 +226,9 @@ export const AppConfig = Object.freeze({
         /** Regla de ejemplo al activar el modo (nombre en PRESETS_3D). */
         DEFAULT_PRESET: '445',
 
+        /** La misma, para las celdas piramidales (id en PRESETS_PYRAMID). */
+        DEFAULT_PYRAMID_PRESET: 'splittingFlake',
+
         /**
          * Oclusión por vecinos vivos (0 = sin oclusión): oscurece hasta esta
          * fracción las caras de las celdas rodeadas. Da la lectura de profundidad

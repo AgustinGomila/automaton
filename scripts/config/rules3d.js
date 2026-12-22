@@ -12,9 +12,18 @@
  * por generación sin importar sus vecinos y no puede renacer. Es la semántica de
  * core/engines/generations-engine.js llevada a 3D.
  *
+ * Las celdas piramidales (Cell3D.PYRAMID) usan otra notación, `B135/S02`: tienen solo 5
+ * vecinas y no llevan decaimiento.
+ *
  * Módulo liviano (sin motor): lo importa la UI al arrancar para listar los
  * ejemplos y validar la regla; el motor se carga recién al activar el modo.
  */
+
+/** Tipos de celda del modo 3D: el cubo entero, o el cubo dividido en 6 pirámides. */
+export const Cell3D = Object.freeze({
+    CUBE: 'cube',
+    PYRAMID: 'pyramid',
+});
 
 export const Neighborhood3D = Object.freeze({
     MOORE: 'M',
@@ -140,6 +149,74 @@ export const PRESETS_3D = Object.freeze([
     {name: 'Spiky Growth', rule: '7-26/4,12-13,15/10/M', seed: {radius: 7, density: 0.32}},
     {name: 'Swapping Structures', rule: '3,6,9/4,8,10/21/M', seed: {radius: 6, density: 0.55}},
     {name: '678 678', rule: '6-8/6-8/3/M', seed: {radius: 5, density: 0.3}},
+]);
+
+/**
+ * @typedef {Object} PyramidRule
+ * @property {Uint8Array} birth   — LUT por nº de vecinas vivas (0..5)
+ * @property {Uint8Array} survive — LUT por nº de vecinas vivas (0..5)
+ * @property {2} states
+ * @property {string} text        — notación normalizada
+ */
+
+/**
+ * Regla de pirámides: `B135/S02` (también con rangos y comas, `B1,3/S0-2`) o su número
+ * de 0 a 4095, donde el bit 6·viva + vecinas da el estado siguiente.
+ * @param {string} text
+ * @returns {PyramidRule}
+ * @throws {Rule3DError}
+ */
+export function parsePyramidRule(text) {
+    const src = String(text).trim();
+    const birth = new Uint8Array(6);
+    const survive = new Uint8Array(6);
+    if (/^\d+$/.test(src)) {
+        const number = Number(src);
+        if (number > 4095) throw new Rule3DError('pyramidFormat');
+        for (let v = 0; v < 6; v++) {
+            birth[v] = number >> v & 1;
+            survive[v] = number >> (6 + v) & 1;
+        }
+    } else {
+        const m = /^B([\d,\-\s]*)\/\s*S([\d,\-\s]*)$/i.exec(src);
+        if (!m) throw new Rule3DError('pyramidFormat');
+        parsePyramidCounts(m[1], birth, 'B');
+        parsePyramidCounts(m[2], survive, 'S');
+    }
+    const digits = (lut) => [0, 1, 2, 3, 4, 5].filter(v => lut[v]).join('');
+    return {birth, survive, states: 2, text: `B${digits(birth)}/S${digits(survive)}`};
+}
+
+/** Dígitos sueltos o rangos (`135`, `1,3`, `0-2`) a LUT. */
+function parsePyramidCounts(text, lut, field) {
+    const src = text.replace(/[\s,]/g, '');
+    if (!/^(\d(-\d)?)*$/.test(src)) throw new Rule3DError('pyramidFormat');
+    for (const [term, from, to = from] of src.matchAll(/(\d)(?:-(\d))?/g)) {
+        if (to < from) throw new Rule3DError('descending', {field, term});
+        if (to > 5) throw new Rule3DError('range', {field, value: Number(to), max: 5});
+        for (let v = Number(from); v <= Number(to); v++) lut[v] = 1;
+    }
+}
+
+/**
+ * Ejemplos de pirámides, elegidos de un barrido de las 2048 reglas sin B0. `id` es la
+ * clave i18n del nombre (`ca3d.pyramid.<id>`). Con B1 crecen desde cualquier semilla;
+ * sin B1 (los bloques) nada sale de los cubos sembrados, porque una pirámide de un cubo
+ * vacío toca una sola vecina de afuera.
+ */
+export const PRESETS_PYRAMID = Object.freeze([
+    {id: 'splittingFlake', rule: 'B135/S02', seed: {radius: 1, density: 1}},
+    {id: 'solidFlake', rule: 'B1/S1234', seed: {radius: 1, density: 1}},
+    {id: 'hollowFlake', rule: 'B1/S3', seed: {radius: 1, density: 1}},
+    {id: 'cavityFlake', rule: 'B15/S0345', seed: {radius: 1, density: 1}},
+    {id: 'facetedCrystal', rule: 'B12/S0', seed: {radius: 1, density: 1}},
+    {id: 'solidCrystal', rule: 'B123/S12345', seed: {radius: 1, density: 1}},
+    {id: 'roughCrystal', rule: 'B14/S4', seed: {radius: 1, density: 1}},
+    {id: 'dentedCrystal', rule: 'B1235/S05', seed: {radius: 1, density: 1}},
+    {id: 'flickerBlock', rule: 'B235/S015', seed: {fraction: 0.5, density: 0.3}},
+    {id: 'oscillatorBlock', rule: 'B23/S034', seed: {fraction: 0.5, density: 0.3}},
+    {id: 'reliefBlock', rule: 'B24/S0345', seed: {fraction: 0.5, density: 0.3}},
+    {id: 'sparseBlock', rule: 'B345/S014', seed: {fraction: 0.5, density: 0.35}},
 ]);
 
 /**
