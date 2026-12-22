@@ -107,9 +107,10 @@ internationalization.
   copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same
   evolution up to rounding. The
   state is quantized to 256 tones once per frame and painted through the WASM palette path
-- **Lenia 3D in a worker**: the real FFT convolution over three axes costs 5.7 ms per step at 64³ and 53 ms at 128³, so
-  it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state without
-  copies. The shader skips empty space using the maximum of each 8³ block
+- **Lenia 3D in a worker**: the real FFT convolution over three axes costs up to ~6.5 ms per step at 64³ and 55 ms at
+  128³, so it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state
+  without copies. The FFT skips empty rows and those the creature does not reach (1.5× and ~3× faster with a single
+  one). The shader skips empty space using the maximum of each 8³ block
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors in blocks; WebGL2 ray marching (DDA) over an `R8UI` 3D
   texture uploaded whole each generation, with the occlusion neighbors counted in the shader. With pyramidal cells,

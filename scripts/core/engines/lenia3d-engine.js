@@ -1,8 +1,9 @@
 /**
  * Lenia3DEngine — Lenia en un cubo toroidal, visto desde el hilo principal.
  *
- * El paso cuesta entre 6 ms (64³) y 53 ms (128³), más que el presupuesto de un frame
- * con el render: corre en un worker propio (lenia3d-worker.js → Lenia3DSimulation).
+ * El paso cuesta hasta ~6,5 ms (64³) o 55 ms (128³), según cuánto mundo ocupe la
+ * criatura: puede pasar el presupuesto de un frame con el render, así que corre en un
+ * worker propio (lenia3d-worker.js → Lenia3DSimulation).
  * Por eso no tiene step() como los demás motores: el bucle pide pasos con
  * requestSteps() y cada respuesta llega por onUpdate con el estado nuevo. Entre una y
  * otra la cámara y la UI siguen libres.

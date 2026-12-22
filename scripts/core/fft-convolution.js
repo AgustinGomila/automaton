@@ -74,30 +74,39 @@ export class RealConv2D {
         return Kr;
     }
 
-    /** out = K ∗ A (toroidal), con K dado por kernelSpectrum. */
-    convolve(A, Kr, out) {
-        this._forward(A);
+    /**
+     * out = K ∗ A (toroidal), con K dado por kernelSpectrum.
+     * @param {Uint8Array|null} [live] — por fila de A, 0 si es toda ceros: no se transforma
+     * @param {Uint8Array|null} [need] — por fila de out, 0 si no hace falta: queda sin escribir
+     */
+    convolve(A, Kr, out, live = null, need = null) {
+        this._forward(A, live);
         const Sr = this.Sr, Si = this.Si;
         for (let i = 0; i < Sr.length; i++) {
             const k = Kr[i];
             Sr[i] *= k;
             Si[i] *= k;
         }
-        this._inverse(out);
+        this._inverse(out, need);
     }
 
-    _forward(A) {
+    _forward(A, live = null) {
         const {n, rows, h, w, zr, zi, Sr, Si} = this;
         const rev = this._row.rev;
         const mask = n - 1;
         for (let y = 0; y < rows; y += 2) {
+            const sa = y * w, sb = sa + w;
+            if (live !== null && (live[y] | live[y + 1]) === 0) {
+                Sr.fill(0, sa, sb + w);
+                Si.fill(0, sa, sb + w);
+                continue;
+            }
             const oa = y * n, ob = oa + n;
             for (let x = 0; x < n; x++) {
                 zr[x] = A[oa + x];
                 zi[x] = A[ob + x];
             }
             this._rowForward(zr, zi);
-            const sa = y * w, sb = sa + w;
             for (let k = 0; k <= h; k++) {
                 const p = rev[k], j = rev[(n - k) & mask];
                 const Zr = zr[p], Zi = zi[p], Cr = zr[j], Ci = -zi[j];
@@ -108,14 +117,15 @@ export class RealConv2D {
                 Si[sb + k] = (Cr - Zr) * 0.5;
             }
         }
-        this._columnsForward();
+        this._columnsForward(live);
     }
 
-    _inverse(out) {
+    _inverse(out, need) {
         const {n, rows, h, w, zr, zi, Sr, Si} = this;
         const rev = this._row.rev;
-        this._columnsInverse();
+        this._columnsInverse(need);
         for (let y = 0; y < rows; y += 2) {
+            if (need !== null && (need[y] | need[y + 1]) === 0) continue;
             const sa = y * w, sb = sa + w;
             for (let k = 0; k <= h; k++) {
                 const aR = Sr[sa + k], aI = Si[sa + k];

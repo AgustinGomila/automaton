@@ -260,7 +260,9 @@ export const AppConfig = Object.freeze({
         /**
          * Lados del mundo (cubo toroidal, potencia de 2 por la FFT). Medido en el
          * navegador (RTX 2060, Granome ventilans): 64³ a 154 gen/s (5,7 ms por paso),
-         * 128³ a 15 gen/s (53 ms): por eso el segundo se ofrece como lento.
+         * 128³ a 15 gen/s (53 ms): por eso el segundo se ofrece como lento. Son de
+         * antes del salteo del vacío: hoy valen con el mundo lleno, y una criatura
+         * sola va 1,5× (64³) o ~3× (128³) más rápido de mediana.
          */
         SIZES: Object.freeze([64, 128]),
 

@@ -59,7 +59,7 @@ bit 31 puede marcar que la celda nació: leer x como `(p >>> 16) & 0x7FFF`). Los
   (`generation`, `population`, `changedCells`, `continued`…). Corren en el hilo principal en lotes con tope de tiempo
   (`WORKER.MAIN_THREAD_FRAME_MS`) y stats una vez por frame. Los de Hex y Triangle no tienen worker propio (se
   eliminó: el paso en el hilo principal medía menos que el costo de copiar el grid por resultado). La excepción es
-  *Lenia 3D* (paso de 6–53 ms): `getAsyncEngine()` la saca de `stepActive()`, el bucle pide pasos con
+  *Lenia 3D* (paso de 2–55 ms): `getAsyncEngine()` la saca de `stepActive()`, el bucle pide pasos con
   `requestSteps()` y el estado llega por `automaton.onEngineUpdate()`, que dibuja una vez por frame.
 
 **Motores especiales** (`core/engines/*`): `special-engine-manager.js` los carga con `import()` dinámico al

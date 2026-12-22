@@ -6,6 +6,9 @@
  * eje x (filas reales de a pares, separación hermítica) queda igual. Lo que cambia
  * es la etapa "entre filas": en lugar de una FFT de n² puntos, una de n sobre y
  * (dentro de cada plano z) y otra de n sobre z (entre planos enteros).
+ *
+ * Con las filas marcadas de convolve(), la FFT sobre y saltea también los planos vacíos
+ * a la ida y los que no hacen falta a la vuelta. La de z siempre va entera.
  */
 import {RealConv2D} from './fft-convolution.js';
 
@@ -16,16 +19,24 @@ class RealConv3D extends RealConv2D {
         this._axis = this._row;   // cubo: los tres ejes usan las mismas tablas
     }
 
-    _columnsForward() {
+    _columnsForward(live) {
         const {n, w} = this, plane = n * w;
-        for (let z = 0; z < n; z++) this._blocksForward(z * plane, w);
+        for (let z = 0; z < n; z++) if (this._planeHas(live, z)) this._blocksForward(z * plane, w);
         this._blocksForward(0, plane);
     }
 
-    _columnsInverse() {
+    _columnsInverse(need) {
         const {n, w} = this, plane = n * w;
         this._blocksInverse(0, plane);
-        for (let z = 0; z < n; z++) this._blocksInverse(z * plane, w);
+        for (let z = 0; z < n; z++) if (this._planeHas(need, z)) this._blocksInverse(z * plane, w);
+    }
+
+    /** El plano z tiene alguna fila marcada (o no hay marcas). */
+    _planeHas(rows, z) {
+        if (rows === null) return true;
+        const from = z * this.n;
+        for (let r = from; r < from + this.n; r++) if (rows[r] !== 0) return true;
+        return false;
     }
 
     /** FFT directa de n puntos entre n bloques contiguos de `len`, desde `org` (decimación en frecuencia). */

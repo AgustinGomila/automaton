@@ -113,9 +113,9 @@ completa del grid e internacionalización ES/EN.
   columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta
   el
   redondeo. El estado se cuantiza a 256 tonos una vez por frame y se pinta por el path de paleta en WASM
-- **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta 5,7 ms por paso a 64³ y 53 ms a 128³, así
-  que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin copias.
-  El shader saltea el vacío con el máximo de cada bloque de 8³
+- **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta hasta ~6,5 ms por paso a 64³ y 55 ms a 128³,
+  así que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin
+  copias. La FFT saltea las filas vacías y las que la criatura no alcanza (1,5× y ~3× más rápido con una sola). El shader saltea el vacío con el máximo de cada bloque de 8³
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea por bloques el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
   una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader.

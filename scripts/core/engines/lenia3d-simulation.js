@@ -4,6 +4,11 @@
  * maneja con Lenia3DEngine.
  *
  * Estado float64 (las especies son sensibles a la precisión), i = x + n·(y + n·z).
+ *
+ * Salteo del vacío: `_live` marca qué filas en x pueden tener masa. Si en el vacío el
+ * crecimiento es negativo, una fila sin masa a menos de R sigue en 0: el paso solo
+ * transforma las filas con masa y actualiza las que están a su alcance. El resultado es
+ * el mismo que recorriendo el mundo entero.
  */
 
 import {RealConv3D} from '../fft-convolution-3d.js';
@@ -23,6 +28,10 @@ class Lenia3DSimulation {
         this.generation = 0;
         this.params = null;
         this._U = new Float64Array(n ** 3);
+        /** Por fila (y + n·z): 1 si puede tener masa. Quien escriba en A la marca. */
+        this._live = new Uint8Array(n * n);
+        this._reach = new Uint8Array(n * n);
+        this._reachY = new Uint8Array(n * n);
         this._conv = new RealConv3D(n);
         this._kernel = null;
         this.setParams(params);
@@ -54,6 +63,7 @@ class Lenia3DSimulation {
 
     clear() {
         this.A.fill(0);
+        this._live.fill(0);
         this.generation = 0;
     }
 
@@ -64,13 +74,15 @@ class Lenia3DSimulation {
      * @param {number[]} [center] — por defecto, el del cubo
      */
     place({w, h, d, data}, center = [this.n >> 1, this.n >> 1, this.n >> 1]) {
-        const {n, A} = this;
+        const {n, A, _live: live} = this;
         const at = (v, size, axis) => (((center[axis] - (size >> 1) + v) % n) + n) % n;
         for (let z = 0; z < d; z++) {
             for (let y = 0; y < h; y++) {
+                const row = at(y, h, 1) + n * at(z, d, 2);
+                live[row] = 1;
                 for (let x = 0; x < w; x++) {
                     const v = data[x + w * (y + h * z)];
-                    if (v) A[at(x, w, 0) + n * (at(y, h, 1) + n * at(z, d, 2))] = v;
+                    if (v) A[at(x, w, 0) + n * row] = v;
                 }
             }
         }
@@ -86,28 +98,75 @@ class Lenia3DSimulation {
                 }
             }
         }
+        this._live.fill(1);
         this.generation = 0;
     }
 
     step() {
-        const {A, _U: U} = this, {T, m, s, gn} = this.params;
-        this._conv.convolve(A, this._kernel, U);
+        const {n, A, _U: U, _live: live} = this, {T, m, s, gn} = this.params;
+        const need = this._emptyDecays() ? this._reachRows() : null;
+        this._conv.convolve(A, this._kernel, U, need && live, need);
         const dt = 1 / T, k9 = 1 / (9 * s * s), k2 = 1 / (2 * s * s);
-        for (let i = 0; i < A.length; i++) {
-            const d = U[i] - m;
-            let g;
-            if (gn === 1) {
-                const q = 1 - d * d * k9;
-                g = q > 0 ? q * q * q * q * 2 - 1 : -1;
-            } else if (gn === 2) {
-                g = Math.exp(-d * d * k2) * 2 - 1;
-            } else {
-                g = Math.abs(d) <= s ? 1 : -1;
+        for (let r = 0; r < live.length; r++) {
+            if (need !== null && need[r] === 0) continue;
+            let any = 0;
+            for (let i = r * n, end = i + n; i < end; i++) {
+                const d = U[i] - m;
+                let g;
+                if (gn === 1) {
+                    const q = 1 - d * d * k9;
+                    g = q > 0 ? q * q * q * q * 2 - 1 : -1;
+                } else if (gn === 2) {
+                    g = Math.exp(-d * d * k2) * 2 - 1;
+                } else {
+                    g = Math.abs(d) <= s ? 1 : -1;
+                }
+                const v = A[i] + dt * g;
+                if (v > 0) {
+                    A[i] = v > 1 ? 1 : v;
+                    any = 1;
+                } else {
+                    A[i] = 0;
+                }
             }
-            const v = A[i] + dt * g;
-            A[i] = v < 0 ? 0 : (v > 1 ? 1 : v);
+            live[r] = any;
         }
         this.generation++;
+    }
+
+    /**
+     * El crecimiento con potencial 0 es negativo: el vacío lejos de la masa no cambia. El
+     * margen cubre el redondeo de la FFT, que da potenciales de ~1e-17 en lugar de 0.
+     */
+    _emptyDecays() {
+        const {m, s, gn} = this.params;
+        if (gn === 1) return m >= 3 * s || 2 * (1 - m * m / (9 * s * s)) ** 4 - 1 < -1e-6;
+        if (gn === 2) return 2 * Math.exp(-m * m / (2 * s * s)) - 1 < -1e-6;
+        return m - s > 1e-6;
+    }
+
+    /**
+     * Filas a las que llega el núcleo desde alguna con masa: a menos de R en y y en z (una
+     * caja, algo mayor que el círculo exacto), con wrap.
+     */
+    _reachRows() {
+        const {n, _live: live, _reachY: reachY, _reach: reach} = this;
+        const mask = n - 1, D = Math.min(this.params.R - 1, n >> 1);
+        // Ventana deslizante de 2D + 1 filas a lo largo de un eje de paso `stride`
+        const dilate = (from, to, stride, lane) => {
+            for (let l = 0; l < n; l++) {
+                const o = l * lane;
+                let count = 0;
+                for (let k = -D; k <= D; k++) count += from[o + (k & mask) * stride];
+                for (let i = 0; i < n; i++) {
+                    to[o + i * stride] = count > 0 ? 1 : 0;
+                    count += from[o + ((i + D + 1) & mask) * stride] - from[o + ((i - D) & mask) * stride];
+                }
+            }
+        };
+        dilate(live, reachY, 1, n);
+        dilate(reachY, reach, n, 1);
+        return reach;
     }
 
     /**
@@ -119,11 +178,16 @@ class Lenia3DSimulation {
      *   (media circular por eje)
      */
     snapshot(out, occ) {
-        const {n, A} = this;
+        const {n, A, _live: live} = this;
         const px = new Float64Array(n), py = new Float64Array(n), pz = new Float64Array(n);
-        for (let z = 0, i = 0; z < n; z++) {
+        for (let z = 0; z < n; z++) {
             for (let y = 0; y < n; y++) {
-                let row = 0;
+                const r = y + n * z;
+                let i = r * n, row = 0;
+                if (live[r] === 0) {
+                    out.fill(0, i, i + n);
+                    continue;
+                }
                 for (let x = 0; x < n; x++, i++) {
                     const v = A[i];
                     out[i] = (v * 255 + 0.5) | 0;
@@ -157,9 +221,13 @@ class Lenia3DSimulation {
         this._bx ??= new Uint8Array(m * n * n);
         this._by ??= new Uint8Array(m * m * n);
         // De n a m valores a lo largo de un eje de paso `stride`
-        const reduce = (from, to, stride, groups) => {
+        const reduce = (from, to, stride, groups, live = null) => {
             for (let g = 0; g < groups; g++) {
                 const fg = g * stride * n, tg = g * stride * m;
+                if (live !== null && live[g] === 0) {
+                    to.fill(0, tg, tg + stride * m);
+                    continue;
+                }
                 for (let b = 0; b < m; b++) {
                     for (let l = 0; l < stride; l++) {
                         let max = 0;
@@ -172,7 +240,7 @@ class Lenia3DSimulation {
                 }
             }
         };
-        reduce(src, this._bx, 1, n * n);
+        reduce(src, this._bx, 1, n * n, this._live);
         reduce(this._bx, this._by, m, n);
         reduce(this._by, occ, m * m, 1);
     }

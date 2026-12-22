@@ -1134,9 +1134,47 @@ marcha: 0 diferencias en estado, conteos y población.
 Chrome 159 headless. En Node, la mediana de los ejemplos mejora 7× a 64³ y 5–6× a 128³; donde
 menos, en cristales con muchas nacidas por paso (/1,2/2: 2,4–3,2×).
 
+### 2026-12 (XX) — Lenia 3D: FFT que saltea filas vacías
+
+**Problema:** una criatura ocupa una parte del cubo, pero la FFT de (XVI) transformaba las n²
+filas a la ida y a la vuelta, y el crecimiento y la cuantización recorrían las n³ celdas.
+
+**Cambio:** `Lenia3DSimulation` marca qué filas en x pueden tener masa. `convolve()` acepta dos
+marcas por fila, opcionales (Lenia 2D no las usa):
+
+- **Ida:** las filas sin masa no se transforman, y la FFT sobre y saltea los planos vacíos.
+- **Vuelta:** solo se calculan los planos y las filas a menos de R de alguna con masa, y el
+  crecimiento se aplica solo ahí. La FFT sobre z va siempre entera.
+- **Cuantización:** las filas vacías se llenan con 0, también en el mapa de ocupación.
+
+Vale solo si el crecimiento con potencial 0 es negativo (si no, el vacío se llena); con otras
+reglas se recorre todo, como antes.
+
+**Paridad:** contra la versión anterior, 0 diferencias bit a bit en estado, masa, centro,
+cuantización y ocupación: las 34 especies a 64³, 14 a 128³ y 20 a 32³, sumando otra
+criatura en marcha sobre el borde, con sopas, las tres funciones de crecimiento, el mundo vacío y
+reglas donde el salteo no vale.
+
+| Una criatura (mediana, Node) | Paso | Cuantizar | Peor especie | Mejor especie |
+|------------------------------|------|-----------|--------------|---------------|
+| 64³, 34 especies             | 1,5× | 2,5×      | 6,1 → 6,5 ms (vagus, llena el mundo) | 6,7 → 2,4 ms |
+| 128³, 14 especies            | 2,9× | 4,7×      | 54,6 → 31,7 ms | 65,8 → 17,0 ms |
+
+| `benchmark.html`, Diguttome saliens | Antes            | Después          |
+|-------------------------------------|------------------|------------------|
+| 64³                                 | 6,6 ms, 151 gen/s | 2,7 ms, 371 gen/s |
+| 128³                                | 63,5 ms, 16 gen/s | 19,5 ms, 51 gen/s |
+
+Chrome 159 headless; incluye la cuantización y la ida y vuelta al worker.
+
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Lenia 3D: eje z de la FFT por franjas
+
+Hacer directa, núcleo e inversa sobre z de a una franja por y (para que quede en caché) no mejora
+al recorrido entero, ni a 64³ ni a 128³, con salteo o sin él. Ver 2026-12 (XX).
 
 ### 2026-12 — Lenia: columnas de la FFT por franjas
 
