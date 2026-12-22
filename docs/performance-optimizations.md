@@ -1189,6 +1189,22 @@ Chrome 159 headless. En Node, mediana de las especies con una criatura: 2,0× a 
 especies) y 2,2× a 512 × 256 (7). Con todas las columnas ocupadas no cambia (0,80 → 0,79 ms a
 256 × 128; 3,41 → 3,41 ms a 512 × 256).
 
+### 2026-12 — XIX a XXI en el navegador del usuario
+
+`benchmark.html`, 200 pasos, render completo, semilla 1 (Opera / Chrome 159). Solo hay medición
+de después; las poblaciones de los casos 3D y de Orbium son las mismas que en headless.
+
+| Caso                      | Paso     | p95      | Render + GPU | gen/s |
+|---------------------------|----------|----------|--------------|-------|
+| Lenia Orbium, 512 × 512   | 2,12 ms  | 2,20 ms  | —            | 472   |
+| Lenia 3D Diguttome, 128³  | 17,95 ms | 18,70 ms | 4,67 ms      | 56    |
+| Cubos 4/4/5/M, 128³       | 0,87 ms  | 1,20 ms  | 2,93 ms      | 1100  |
+| Cubos Pyroclastic, 128³   | 3,60 ms  | 4,20 ms  | 2,70 ms      | 278   |
+| Pirámides B135/S02, 128³  | 4,31 ms  | 11,30 ms | 3,35 ms      | 232   |
+| Pirámides B235/S015, 128³ | 2,78 ms  | 2,90 ms  | 3,39 ms      | 360   |
+| Rómbico 2,3/3/5, 128³     | 2,69 ms  | 4,20 ms  | 2,07 ms      | 371   |
+| Rómbico 3,4/2/10, 128³    | 3,20 ms  | 3,30 ms  | 2,14 ms      | 313   |
+
 ---
 
 ## Evaluadas y descartadas
