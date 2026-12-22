@@ -208,6 +208,46 @@ export const AppConfig = Object.freeze({
     }),
 
     // =========================================================================
+    // AUTÓMATAS 3D (modo especial CA3D)
+    // =========================================================================
+    VOLUME: Object.freeze({
+        /**
+         * Lados de volumen (cubo) ofrecidos. Medido en el navegador (RTX 2060,
+         * reglas que llenan el volumen, velocidad máxima): 128³ a 120–350 gen/s,
+         * 192³ a ~60–90, 256³ a 15–56; desde 192³ manda el paso en CPU y la subida
+         * de la textura (~4 ms a 256³). Múltiplos de 4: el salteo del vacío lee
+         * de a 4 celdas.
+         */
+        SIZES: Object.freeze([32, 64, 96, 128, 160, 192, 256]),
+
+        /** Lado por defecto: holgado a 60 fps con cualquier regla de ejemplo. */
+        DEFAULT_SIZE: 128,
+
+        /** Regla de ejemplo al activar el modo (nombre en PRESETS_3D). */
+        DEFAULT_PRESET: '445',
+
+        /**
+         * Oclusión por vecinos vivos (0 = sin oclusión): oscurece hasta esta
+         * fracción las caras de las celdas rodeadas. Da la lectura de profundidad
+         * que no da una luz plana.
+         */
+        DEFAULT_OCCLUSION: 0.55,
+
+        /**
+         * Ancho del borde de cada cubo (fracción del lado) con la grilla (G)
+         * activa. Se apaga solo cuando el cubo mide pocos píxeles, para no
+         * producir moiré.
+         */
+        BORDER_WIDTH: 0.06,
+
+        /**
+         * Tope de devicePixelRatio del lienzo 3D: el costo del ray marching es por
+         * píxel, y por encima de 2 la mejora visual no compensa el costo.
+         */
+        MAX_DPR: 2,
+    }),
+
+    // =========================================================================
     // ESTADO / HISTORIAL
     // =========================================================================
     STATE: Object.freeze({

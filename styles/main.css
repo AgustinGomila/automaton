@@ -51,7 +51,7 @@ body {
    ============================================================ */
 header {
     display: grid;
-    grid-template-areas: "title lang" "rules rules";
+    grid-template-areas: "title lang" "rules rules" "modes modes";
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: 4px 10px;
@@ -233,6 +233,88 @@ h1 i {
     border-color: var(--primary);
     color: var(--primary);
     box-shadow: 0 0 10px rgba(16, 185, 129, 0.3);
+}
+
+/* Escritorio angosto: los botones de ejecución quedan solo con ícono (nombre en el
+   tooltip) para que entren los tres grupos de la barra inferior */
+@media (min-width: 769px) and (max-width: 1180px) {
+    .patterns-center-controls .controls .btn-control span {
+        display: none;
+    }
+
+    .patterns-center-controls .controls .btn-control {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+}
+
+/* ============================================================
+   FILA DE MODOS — tipo de autómata (Life-like | especiales | 3D)
+   ============================================================ */
+.mode-bar {
+    grid-area: modes;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.mode-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.mode-bar-group {
+    display: flex;
+    gap: 4px;
+}
+
+.mode-bar-sep {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    background: var(--border-color);
+}
+
+.mode-btn {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    background: var(--dark-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--gray-text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.mode-btn:hover {
+    border-color: var(--primary);
+    color: var(--light-text);
+}
+
+.mode-btn.active {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: var(--primary);
+    color: var(--primary);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+}
+
+/* Escritorio angosto: solo íconos (el nombre queda en el tooltip) */
+@media (min-width: 769px) and (max-width: 1180px) {
+    .mode-btn {
+        padding: 5px 9px;
+    }
+
+    .mode-btn span {
+        display: none;
+    }
 }
 
 /* ============================================================
@@ -563,6 +645,16 @@ select::-webkit-scrollbar-thumb:hover {
 /* ============================================================
    CANVAS
    ============================================================ */
+/* Contenedor sin scroll del área del canvas: referencia de posición del gráfico
+   de población, que así no se desplaza con el tablero */
+.canvas-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 .canvas-wrapper {
     text-align: center;
     overflow: auto;
@@ -599,14 +691,13 @@ canvas {
     z-index: 5;
 }
 
-/* Overlay de gráfico de población: flota centrado sobre el borde inferior del
-   frame del CA, ocupando el 50% del ancho del tablero (escala con el tablero
-   sin desbordar). */
+/* Overlay de gráfico de población: hijo de .canvas-stage (fuera del scroll).
+   PopulationChart fija left/top/width sobre la parte visible del tablero:
+   centrado, con la mitad de su ancho y sobre su borde inferior visible. */
 .population-chart-overlay {
     position: absolute;
-    left: 50%;
-    bottom: 10px;
-    transform: translateX(-50%);
+    left: 0;
+    top: 0;
     width: 50%;
     height: 90px;
     z-index: 8;
@@ -865,6 +956,25 @@ canvas {
     transform: translateY(-3px);
 }
 
+/* Botón de opción de un modo (Sembrar, etc.): el gris de los presets de los modos.
+   Es también el aspecto por defecto de todo .btn-control del panel izquierdo sin
+   variante propia, para que ninguno quede con el blanco del navegador. :where()
+   deja la especificidad en la de una clase: las variantes (.btn-random,
+   .btn-apply-rule), definidas más abajo, siguen ganando. */
+.btn-option,
+:where(.left-panel) .btn-control {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border-color);
+    color: var(--light-text);
+}
+
+.btn-option:hover,
+:where(.left-panel) .btn-control:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
 .btn-play {
     background: var(--primary);
     color: white;
@@ -894,6 +1004,7 @@ canvas {
 
 .btn-random {
     background: #8b5cf6;
+    border-color: transparent;
     color: white;
 }
 
@@ -1022,7 +1133,9 @@ canvas {
 
 .patterns-header {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    /* Centro centrado mientras entre; la derecha nunca más angosta que sus íconos
+       (si no, se desborda sobre el centro): lo que falta lo cede la izquierda, que recorta */
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
     align-items: center;
     gap: 0;
     margin-bottom: 4px;
@@ -1593,23 +1706,20 @@ canvas {
     margin-bottom: 0;
 }
 
-/* Sub-acordeón de motores especiales */
-.accordion-group--engine {
-    margin-bottom: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.02);
+/* Opciones del modo: solo con un modo especial; Reglas, solo en Life-like 2D */
+body[data-mode="standard"] .only-special,
+body:not([data-mode="standard"]) .only-lifelike {
+    display: none;
 }
 
-.accordion-group--engine .accordion-header {
-    padding: 9px 12px;
-    font-size: 0.88rem;
-    background: rgba(255, 255, 255, 0.04);
+#modeOptionsName {
+    color: var(--primary);
 }
 
-.accordion-group--engine .accordion-content {
-    padding: 10px 12px;
+/* Ícono del modo en la cabecera de opciones: mismo ancho fijo que el resto */
+#modeOptionsIcon {
+    color: var(--primary);
+    width: 20px;
 }
 
 /* ============================================================
@@ -1752,23 +1862,16 @@ canvas {
     line-height: 1.4;
 }
 
-#applyCustomRuleBtn {
+/* Botón "Aplicar Regla" de todo cuadro de regla (estándar 2D, Hex, 3D) */
+.btn-apply-rule {
     background: var(--warning);
+    border-color: transparent;
     color: white;
     width: 100%;
+    margin-top: 8px;
 }
 
-#applyCustomRuleBtn:hover {
-    background: #d97706;
-}
-
-#applyHexRuleBtn {
-    background: var(--warning);
-    color: white;
-    width: 100%;
-}
-
-#applyHexRuleBtn:hover {
+.btn-apply-rule:hover {
     background: #d97706;
 }
 
@@ -2189,7 +2292,8 @@ canvas {
     ---------------------------------------------------------- */
     header {
         grid-template-areas: "title menu-btn rules-mobile-toggle"
-                         "rules rules rules";
+                         "rules rules rules"
+                         "modes modes modes";
         grid-template-columns: 1fr auto auto;
         gap: 8px;
         padding-bottom: 4px;
@@ -2794,4 +2898,44 @@ canvas {
         max-height: none !important;
         z-index: auto !important;
     }
+}
+
+/* Modo 3D: oculta lo que solo opera sobre el grid 2D (tamaño, zoom, vecindad,
+   patrones, dibujo, deshacer). La clase la pone SpecialModeController. */
+body.mode-3d .only-2d {
+    display: none !important;
+}
+
+/* Laterales de la barra inferior (grilla 1fr auto 1fr): se ocultan sin dejar su
+   columna, así los controles siguen centrados respecto de la pantalla como en 2D */
+body.mode-3d .only-2d-slot {
+    visibility: hidden;
+}
+
+/* Selector de paleta sobre los swatches de "Colores por estado" */
+.palette-select {
+    margin-bottom: 10px;
+}
+
+/* Paleta propia de un modo especial: muestra de un color por estado */
+.mode-palette-preview {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+.mode-palette-chip {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 4px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-align: center;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 1px #000;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }

@@ -24,15 +24,9 @@
  *
  * Referencia: Dewdney (1990), Scientific American.
  */
-class WireWorldEngine {
+import {getModePalette, PaletteMode} from '../../config/mode-palettes.js';
 
-    // Colores canónicos de WireWorld
-    static COLORS = [
-        null,       // 0 Empty     — el renderer usa el fondo
-        '#60a5fa',  // 1 Head      — azul eléctrico
-        '#f97316',  // 2 Tail      — naranja
-        '#eab308',  // 3 Conductor — amarillo
-    ];
+class WireWorldEngine {
 
     static EMPTY = 0;
     static HEAD = 1;
@@ -49,6 +43,7 @@ class WireWorldEngine {
      */
     constructor(ctx) {
         this._ctx = ctx;
+        this.colors = WireWorldEngine.buildColors();
 
         this.isActive = false;
         this.generation = 0;
@@ -56,6 +51,16 @@ class WireWorldEngine {
         this.stateGrid = null;  // Uint8Array[gridWidth][gridHeight] — estado 0..3
         this._nextState = null;  // buffer de doble paso
         this._changedIndices = [];
+    }
+
+    /**
+     * Colores por estado con la paleta elegida para WireWorld
+     * (config/mode-palettes.js); el 0 (vacío) es null = fondo del renderer.
+     * @returns {(string|null)[]}
+     */
+    static buildColors() {
+        const p = getModePalette(PaletteMode.WIREWORLD);
+        return [null, p.head, p.tail, p.conductor];
     }
 
     // =========================================
@@ -84,13 +89,19 @@ class WireWorldEngine {
 
         this._ctx.renderer.setColorProvider(this._colorProvider.bind(this), {
             columns: () => this.stateGrid,
-            palette: () => WireWorldEngine.COLORS
+            palette: () => this.colors
         });
         this._ctx.renderer.markAllDirty();
 
         this.isActive = true;
         console.debug('⚡ WireWorld activado');
         return this;
+    }
+
+    /** Relee la paleta elegida (selector del panel); el renderer la toma en el próximo render. */
+    applyPalette() {
+        this.colors = WireWorldEngine.buildColors();
+        this._ctx.renderer?.markAllDirty();
     }
 
     deactivate() {
@@ -347,7 +358,7 @@ class WireWorldEngine {
         const gh = this._ctx.gridHeight;
         const x = (cellIndex / gh) | 0;
         const y = cellIndex % gh;
-        return WireWorldEngine.COLORS[this.stateGrid[x]?.[y]] ?? null;
+        return this.colors[this.stateGrid[x]?.[y]] ?? null;
     }
 }
 

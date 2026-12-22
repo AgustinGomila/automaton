@@ -8,7 +8,7 @@
     <link href="images/favicon.ico" rel="icon" type="image/x-icon">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css" rel="stylesheet">
 </head>
-<body>
+<body data-mode="standard">
 <div class="container">
     <header>
         <button class="mobile-menu-btn" data-i18n="mobile.menu" data-i18n-attr="title" id="mobileMenuBtn" title="Menú">
@@ -43,6 +43,56 @@
             </button>
         </div>
 
+        <!-- Fila de modos: el tipo de autómata, la elección principal de la app -->
+        <nav aria-label="Tipo de autómata" class="mode-bar" data-i18n="modebar.label" data-i18n-attr="aria-label"
+             id="modeBar">
+            <div class="mode-bar-group">
+                <button aria-pressed="true" class="mode-btn active" data-i18n="modebar.lifelike.tip"
+                        data-i18n-attr="title" data-mode="standard" title="Life-like 2D (reglas B/S y Generaciones)"
+                        type="button">
+                    <i class="fas fa-chess-board"></i><span data-i18n="modebar.lifelike">Life-like 2D</span>
+                </button>
+            </div>
+            <span aria-hidden="true" class="mode-bar-sep"></span>
+            <div class="mode-bar-group">
+                <button aria-pressed="false" class="mode-btn" data-i18n="wolfram.title" data-i18n-attr="title"
+                        data-mode="wolfram" title="Wolfram 1D" type="button">
+                    <i class="fas fa-dice"></i><span data-i18n="modebar.wolfram">Wolfram 1D</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="rd2d.title" data-i18n-attr="title"
+                        data-mode="rd2d" title="RD-2D" type="button">
+                    <i class="fas fa-border-style"></i><span data-i18n="modebar.rd2d">RD-2D</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="triangle.title" data-i18n-attr="title"
+                        data-mode="triangle" title="Triangular (ETA)" type="button">
+                    <i class="fa-solid fa-play"></i><span data-i18n="modebar.triangle">Triangular</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="hex.title" data-i18n-attr="title"
+                        data-mode="hexagonal" title="Hexagonal" type="button">
+                    <i class="fas fa-hexagon"></i><span data-i18n="modebar.hex">Hexagonal</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="uw.title" data-i18n-attr="title"
+                        data-mode="ulam-warburton" title="Ulam-Warburton" type="button">
+                    <i class="fas fa-snowflake"></i><span data-i18n="modebar.uw">Ulam-Warburton</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="langton.title" data-i18n-attr="title"
+                        data-mode="langton" title="Hormiga de Langton" type="button">
+                    <i class="fas fa-bug"></i><span data-i18n="modebar.langton">Langton</span>
+                </button>
+                <button aria-pressed="false" class="mode-btn" data-i18n="wireworld.title" data-i18n-attr="title"
+                        data-mode="wireworld" title="WireWorld" type="button">
+                    <i class="fas fa-bolt"></i><span data-i18n="modebar.wireworld">WireWorld</span>
+                </button>
+            </div>
+            <span aria-hidden="true" class="mode-bar-sep"></span>
+            <div class="mode-bar-group">
+                <button aria-pressed="false" class="mode-btn" data-i18n="ca3d.title" data-i18n-attr="title"
+                        data-mode="ca3d" title="Autómatas 3D" type="button">
+                    <i class="fas fa-cube"></i><span data-i18n="modebar.ca3d">3D</span>
+                </button>
+            </div>
+        </nav>
+
         <div class="rules-mobile-toggle" id="rulesToggle">
             <i class="fas fa-info-circle"></i>
         </div>
@@ -59,17 +109,17 @@
                     <i class="fas fa-crosshairs"></i> <span id="neighborhoodText">Vecindad: Moore (R1) ∞</span>
                 </div>
                 <div class="header-quick-controls">
-                    <span class="coords" id="mouseCoords">X: 0, Y: 0</span>
+                    <span class="coords only-2d" id="mouseCoords">X: 0, Y: 0</span>
                     <div class="patterns-controls-divider"></div>
-                    <button class="btn-toggle" data-i18n="tooltip.autosize" data-i18n-attr="title" id="autoSizeBtn"
+                    <button class="btn-toggle only-2d" data-i18n="tooltip.autosize" data-i18n-attr="title" id="autoSizeBtn"
                             title="Ajustar Grilla a Ventana (A)">
                         <i class="fas fa-expand-arrows-alt"></i>
                     </button>
-                    <button class="btn-toggle" data-i18n="tooltip.grid" data-i18n-attr="title" id="gridToggle"
+                    <button class="btn-toggle only-2d" data-i18n="tooltip.grid" data-i18n-attr="title" id="gridToggle"
                             title="Mostrar/Ocultar Grilla (G)">
                         <i class="fa-solid fa-table-cells"></i>
                     </button>
-                    <button class="btn-toggle" data-i18n="tooltip.grid.highlights" data-i18n-attr="title"
+                    <button class="btn-toggle only-2d" data-i18n="tooltip.grid.highlights" data-i18n-attr="title"
                             id="gridHighlightsToggle" title="Mostrar/Ocultar Líneas Resaltadas (H)">
                         <i class="fa-solid fa-border-all"></i>
                     </button>
@@ -94,21 +144,363 @@
                 <div class="config-section">
                     <h3><i class="fas fa-sliders-h"></i> <span data-i18n="config.title">Configuración</span></h3>
 
-                    <!-- Acordeón: Reglas -->
-                    <div class="accordion-group">
+                    <!-- Acordeón: Opciones del modo (paneles de los modos especiales; el modo se elige en la fila
+                         superior). Visible solo con un modo especial activo: muestra el panel de ese modo. -->
+                    <div class="accordion-group only-special">
+                        <button class="accordion-header active" data-accordion="mode-options">
+                            <i class="fas fa-sliders" id="modeOptionsIcon"></i>
+                            <span id="modeOptionsName"></span>
+                            <i class="fas fa-chevron-down accordion-icon"></i>
+                        </button>
+                        <div class="accordion-content">
+                            <div class="mode-panel" data-mode-panel="wolfram" hidden>
+                                <div class="wolfram-controls" id="wolframControls"
+                                     style="opacity: 0.5; pointer-events: none;">
+                                    <div class="config-group">
+                                        <label><span data-i18n="wolfram.rule">Regla (0-255):</span> <span
+                                                class="value-display" id="wolframRuleDisplay">30</span></label>
+                                        <input id="wolframRule" max="255" min="0" type="range" value="30">
+                                        <div class="range-ticks">
+                                            <span>0</span><span>64</span><span>128</span><span>192</span><span>255</span>
+                                        </div>
+                                    </div>
+                                    <div class="config-group">
+                                        <label data-i18n="wolfram.direction">Dirección de evolución</label>
+                                        <select id="wolframDirection">
+                                            <option data-i18n="wolfram.vertical" value="vertical">↓ Vertical
+                                                (top-down)
+                                            </option>
+                                            <option data-i18n="wolfram.horizontal" value="horizontal">→ Horizontal
+                                                (left-right)
+                                            </option>
+                                        </select>
+                                    </div>
+                                    <div class="wolfram-presets">
+                                        <button class="btn-preset" data-i18n="wolfram.preset.30"
+                                                data-i18n-attr="title"
+                                                data-rule="30" title="30 (Caos)">30
+                                        </button>
+                                        <button class="btn-preset" data-i18n="wolfram.preset.90"
+                                                data-i18n-attr="title"
+                                                data-rule="90" title="90 (Sierpiński)">90
+                                        </button>
+                                        <button class="btn-preset" data-i18n="wolfram.preset.110"
+                                                data-i18n-attr="title"
+                                                data-rule="110" title="110 (Universal)">110
+                                        </button>
+                                        <button class="btn-preset" data-i18n="wolfram.preset.184"
+                                                data-i18n-attr="title"
+                                                data-rule="184" title="184 (Tráfico)">184
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="rd2d" hidden>
+                                <!-- Paleta propia (color por cantidad de fronteras abiertas): la llena SpecialModeController -->
+                                <div class="config-group mode-palette">
+                                    <label for="rd2dPalette">
+                                        <i class="fas fa-palette"></i> <span data-i18n="config.palette">Paleta</span>
+                                    </label>
+                                    <select class="limit-select" id="rd2dPalette"></select>
+                                    <div aria-hidden="true" class="mode-palette-preview" id="rd2dPalettePreview"></div>
+                                </div>
+                                <div class="rd2d-info"
+                                     style="font-size: 0.8rem; color: var(--gray-text);">
+                                    <p data-i18n="rd2d.states">16 estados: [N,S,E,W]</p>
+                                    <p data-i18n="rd2d.rule">Regla: XOR de vecinos</p>
+                                </div>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="triangle" hidden>
+                                <div class="triangle-controls" id="triangleControls"
+                                     style="opacity: 0.5; pointer-events: none;">
+                                    <div class="config-group">
+                                        <label><span data-i18n="triangle.rule">Regla (0-255):</span> <span
+                                                class="value-display" id="triangleRuleDisplay">50</span></label>
+                                        <input id="triangleRule" max="255" min="0" type="range" value="50">
+                                        <div class="range-ticks">
+                                            <span>0</span><span>64</span><span>128</span><span>192</span><span>255</span>
+                                        </div>
+                                    </div>
+                                    <div class="triangle-presets">
+                                        <button class="btn-preset" data-i18n="triangle.preset.50"
+                                                data-triangle-rule="50" title="50">50
+                                        </button>
+                                        <button class="btn-preset" data-i18n="triangle.preset.98"
+                                                data-triangle-rule="98" title="98">98
+                                        </button>
+                                        <button class="btn-preset" data-i18n="triangle.preset.106"
+                                                data-triangle-rule="106" title="106">106
+                                        </button>
+                                        <button class="btn-preset" data-i18n="triangle.preset.122"
+                                                data-triangle-rule="122" title="122">122
+                                        </button>
+                                        <button class="btn-preset" data-i18n="triangle.preset.210"
+                                                data-triangle-rule="210" title="210">210
+                                        </button>
+                                        <button class="btn-preset" data-i18n="triangle.preset.214"
+                                                data-triangle-rule="214" title="214">214
+                                        </button>
+                                    </div>
+                                    <div class="config-group" style="margin-top: 10px;">
+                                        <div class="toggle-switch">
+                                            <input class="toggle-checkbox" id="destroboscopeToggle" type="checkbox">
+                                            <label class="toggle-label" for="destroboscopeToggle">
+                                                <span data-i18n="triangle.destroboscope">Destroboscopía</span>
+                                                <span class="toggle-switch-slider"></span>
+                                            </label>
+                                        </div>
+                                        <p id="twinRuleInfo"
+                                           style="font-size: 0.75rem; color: var(--gray-text); margin-top: 4px;"></p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="hexagonal" hidden>
+                                <div class="hex-controls" id="hexControls"
+                                     style="opacity: 0.5; pointer-events: none;">
+
+                                    <!-- Inputs B/S — mismo estilo que el grupo de regla personalizada estándar -->
+                                    <div class="hex-rule-group">
+                                        <div class="config-group">
+                                            <label for="hexBirth">
+                                                <i class="fas fa-seedling"></i>
+                                                B (<span data-i18n="hex.birth">Nacimiento</span>):
+                                            </label>
+                                            <input id="hexBirth" maxlength="7" placeholder="0–6"
+                                                   type="text" value="2">
+                                        </div>
+                                        <div class="config-group">
+                                            <label for="hexSurvival">
+                                                <i class="fas fa-heart"></i>
+                                                S (<span data-i18n="hex.survival">Supervivencia</span>):
+                                            </label>
+                                            <input id="hexSurvival" maxlength="7" placeholder="0–6"
+                                                   type="text" value="1234">
+                                        </div>
+                                        <p class="hex-rule-hint" data-i18n="hex.hint">
+                                            6 vecinos. Dibuja 2+ células adyacentes.
+                                        </p>
+                                        <button class="btn-control btn-apply-rule" id="applyHexRuleBtn">
+                                            <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
+                                        </button>
+                                    </div>
+
+                                    <!-- Presets de reglas conocidas -->
+                                    <div class="triangle-presets">
+                                        <button class="btn-preset"
+                                                data-hex-birth="2" data-hex-survival="1234"
+                                                title="Crece desde 2+ células adyacentes">B2/S1234
+                                        </button>
+                                        <button class="btn-preset"
+                                                data-hex-birth="2" data-hex-survival="34"
+                                                title="Hex Life — análogo a Conway">B2/S34
+                                        </button>
+                                        <button class="btn-preset"
+                                                data-hex-birth="2" data-hex-survival="2345"
+                                                title="Crece lento, muy estable">B2/S2345
+                                        </button>
+                                        <button class="btn-preset"
+                                                data-hex-birth="3" data-hex-survival="12345"
+                                                title="Estructuras persistentes">B3/S12345
+                                        </button>
+                                        <button class="btn-preset"
+                                                data-hex-birth="24" data-hex-survival="3456"
+                                                title="Expansión controlada">B24/S3456
+                                        </button>
+                                    </div>
+
+                                </div>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="ulam-warburton" hidden>
+                                <p data-i18n="uw.description"
+                                   style="font-size: 0.8rem; color: var(--gray-text); margin: 0;">Nace con
+                                    exactamente 1 vecino ortogonal</p>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="langton" hidden>
+                                <div class="accordion-group--engine-controls" id="langtonControls"
+                                     style="opacity:0.5; pointer-events:none;">
+                                    <div class="config-group">
+                                        <label for="langtonRule">
+                                            <i class="fas fa-code"></i>
+                                            <span data-i18n="langton.rule">Regla (L/R/N/U):</span>
+                                        </label>
+                                        <input id="langtonRule" maxlength="16"
+                                               style="width:100%; padding:4px 8px; background:var(--bg-secondary); border:1px solid var(--border); color:var(--text); border-radius:4px; font-family:monospace; text-transform:uppercase; letter-spacing:2px;"
+                                               type="text"
+                                               value="RL">
+                                    </div>
+
+                                    <div class="config-group">
+                                        <label data-i18n="langton.presets">Presets:</label>
+                                        <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
+                                            <button class="btn-preset btn-langton-preset" data-rule="RL"
+                                                    title="Clásica">RL
+                                            </button>
+                                            <button class="btn-preset btn-langton-preset" data-rule="RLR"
+                                                    title="Expansión caótica">RLR
+                                            </button>
+                                            <button class="btn-preset btn-langton-preset" data-rule="LLRR"
+                                                    title="Autopista">LLRR
+                                            </button>
+                                            <button class="btn-preset btn-langton-preset" data-rule="RLLR"
+                                                    title="Simétrica">RLLR
+                                            </button>
+                                            <button class="btn-preset btn-langton-preset" data-rule="LRRL"
+                                                    title="Variante">LRRL
+                                            </button>
+                                            <button class="btn-preset btn-langton-preset" data-rule="LLRRLLRR"
+                                                    title="8 colores">LLRRLLRR
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="config-group">
+                                        <label for="langtonAntCount">
+                                            <i class="fas fa-users"></i>
+                                            <span data-i18n="langton.antCount">Hormigas:</span>
+                                            <span class="value-display" id="langtonAntCountDisplay">0</span>
+                                        </label>
+                                        <input id="langtonAntCount" max="8" min="0"
+                                               oninput="document.getElementById('langtonAntCountDisplay').textContent=this.value"
+                                               step="1" type="range"
+                                               value="0">
+                                        <div class="range-ticks"><span>0</span><span>8</span></div>
+                                    </div>
+                                </div>
+
+                                <!-- Paleta propia (un color por estado de la regla): la llena SpecialModeController -->
+                                <div class="config-group mode-palette">
+                                    <label for="langtonPalette">
+                                        <i class="fas fa-palette"></i> <span data-i18n="config.palette">Paleta</span>
+                                    </label>
+                                    <select class="limit-select" id="langtonPalette"></select>
+                                    <div aria-hidden="true" class="mode-palette-preview" id="langtonPalettePreview"></div>
+                                </div>
+                                <p data-i18n="langton.description"
+                                   style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Agente con
+                                    reglas de giro por color de celda</p>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="wireworld" hidden>
+                                <div class="accordion-group--engine-controls" id="wireworldControls"
+                                     style="opacity:0.5; pointer-events:none;">
+                                </div>
+
+                                <!-- Paleta propia (cabeza, cola y conductor): la llena SpecialModeController -->
+                                <div class="config-group mode-palette">
+                                    <label for="wireworldPalette">
+                                        <i class="fas fa-palette"></i> <span data-i18n="config.palette">Paleta</span>
+                                    </label>
+                                    <select class="limit-select" id="wireworldPalette"></select>
+                                    <div aria-hidden="true" class="mode-palette-preview" id="wireworldPalettePreview"></div>
+                                </div>
+                                <p data-i18n="wireworld.description"
+                                   style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">4 estados:
+                                    vacío, conductor, cabeza y cola de
+                                    electrón</p>
+                            </div>
+                            <div class="mode-panel" data-mode-panel="ca3d" hidden>
+                                <div class="ca3d-controls" id="ca3dControls"
+                                     style="opacity: 0.5; pointer-events: none;">
+                                    <div class="config-group">
+                                        <label for="ca3dPreset">
+                                            <i class="fas fa-flask"></i> <span data-i18n="ca3d.preset">Ejemplo:</span>
+                                        </label>
+                                        <select class="limit-select" id="ca3dPreset"></select>
+                                    </div>
+                                    <div class="custom-rule-group">
+                                        <div class="config-group">
+                                            <label for="ca3dRule">
+                                                <i class="fas fa-code"></i> <span data-i18n="ca3d.rule">Regla S/B/C/N:</span>
+                                            </label>
+                                            <input id="ca3dRule" placeholder="4/4/5/M" spellcheck="false" type="text"
+                                                   value="4/4/5/M">
+                                        </div>
+                                        <p class="rule-format-hint" data-i18n="ca3d.rule.hint">
+                                            Supervivencia / Nacimiento / Estados / Vecindad (M = 26 vecinos,
+                                            VN = 6)
+                                        </p>
+                                        <button class="btn-control btn-apply-rule" id="applyCA3DRuleBtn">
+                                            <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
+                                        </button>
+                                    </div>
+                                    <div class="config-group">
+                                        <label for="ca3dSize">
+                                            <i class="fas fa-cube"></i> <span data-i18n="ca3d.size">Volumen:</span>
+                                        </label>
+                                        <select class="limit-select" id="ca3dSize"></select>
+                                    </div>
+                                    <div class="toggle-switch" style="margin-bottom: 10px;">
+                                        <input checked class="toggle-checkbox" id="ca3dWrap" type="checkbox">
+                                        <label class="toggle-label" for="ca3dWrap">
+                                            <span data-i18n="ca3d.wrap">Bordes toroidales</span>
+                                            <span class="toggle-switch-slider"></span>
+                                        </label>
+                                    </div>
+                                    <div class="config-group">
+                                        <label for="ca3dRadius">
+                                            <i class="fas fa-bullseye"></i> <span data-i18n="ca3d.radius">Radio de siembra:</span>
+                                            <span class="value-display" id="ca3dRadiusValue">15</span>
+                                        </label>
+                                        <input id="ca3dRadius" max="128" min="1" step="1" type="range" value="15">
+                                    </div>
+                                    <div class="config-group">
+                                        <label for="ca3dDensity">
+                                            <i class="fas fa-percent"></i> <span data-i18n="ca3d.density">Densidad de siembra:</span>
+                                            <span class="value-display" id="ca3dDensityValue">10%</span>
+                                        </label>
+                                        <input id="ca3dDensity" max="100" min="1" step="1" type="range" value="10">
+                                    </div>
+                                    <button class="btn-control btn-option" id="ca3dSeedBtn">
+                                        <i class="fas fa-seedling"></i> <span data-i18n="ca3d.seed">Sembrar</span>
+                                    </button>
+                                    <div class="config-group" style="margin-top: 10px;">
+                                        <label for="ca3dScheme">
+                                            <i class="fas fa-palette"></i> <span data-i18n="ca3d.scheme">Color:</span>
+                                        </label>
+                                        <select class="limit-select" id="ca3dScheme">
+                                            <option data-i18n="ca3d.scheme.state" value="0">Por estado</option>
+                                            <option data-i18n="ca3d.scheme.distance" value="1">Distancia al centro</option>
+                                            <option data-i18n="ca3d.scheme.neighbors" value="2">Vecinos vivos</option>
+                                        </select>
+                                    </div>
+                                    <div class="config-group">
+                                        <label for="ca3dOcclusion">
+                                            <i class="fas fa-adjust"></i> <span data-i18n="ca3d.occlusion">Oclusión:</span>
+                                            <span class="value-display" id="ca3dOcclusionValue">55%</span>
+                                        </label>
+                                        <input id="ca3dOcclusion" max="100" min="0" step="5" type="range" value="55">
+                                    </div>
+                                    <div class="toggle-switch" style="margin-bottom: 6px;">
+                                        <input class="toggle-checkbox" id="ca3dBorders" type="checkbox">
+                                        <label class="toggle-label" for="ca3dBorders">
+                                            <span data-i18n="ca3d.borders">Bordes de los cubos</span>
+                                            <span class="toggle-switch-slider"></span>
+                                        </label>
+                                    </div>
+                                    <div class="toggle-switch" style="margin-bottom: 6px;">
+                                        <input class="toggle-checkbox" id="ca3dAutoRotate" type="checkbox">
+                                        <label class="toggle-label" for="ca3dAutoRotate">
+                                            <span data-i18n="ca3d.autorotate">Autorrotar</span>
+                                            <span class="toggle-switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <p data-i18n="ca3d.description"
+                                   style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Arrastrar:
+                                    rotar · Clic derecho o Shift: desplazar · Rueda: acercar · Doble clic:
+                                    reencuadrar</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Acordeón: Reglas (opciones de Life-like 2D: se oculta en los modos especiales) -->
+                    <div class="accordion-group only-lifelike">
                         <button class="accordion-header active" data-accordion="rules">
                             <i class="fas fa-chess-board"></i>
                             <span data-i18n="config.rules.title">Reglas</span>
                             <i class="fas fa-chevron-down accordion-icon"></i>
                         </button>
                         <div class="accordion-content">
-                            <div class="toggle-switch" style="margin-bottom: 10px;">
-                                <input checked class="toggle-checkbox" id="standardToggle" type="checkbox">
-                                <label class="toggle-label" for="standardToggle">
-                                    <span data-i18n="standard.enable">Modo 2D Estándar</span>
-                                    <span class="toggle-switch-slider"></span>
-                                </label>
-                            </div>
                             <div class="config-group">
                                 <label for="ruleSelector">
                                     <i class="fas fa-chess-board"></i> <span data-i18n="config.rule">Regla:</span>
@@ -160,8 +552,7 @@
                                                 <span>2</span><span data-i18n="generations.states.hint">Generaciones activas si C>2</span><span>16</span>
                                             </div>
                                         </div>
-                                        <button class="btn-control" id="applyCustomRuleBtn"
-                                                style="margin-top: 8px; width: 100%;">
+                                        <button class="btn-control btn-apply-rule" id="applyCustomRuleBtn">
                                             <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                         </button>
                                     </div>
@@ -171,7 +562,7 @@
                     </div>
 
                     <!-- Acordeón: Vecindad -->
-                    <div class="accordion-group">
+                    <div class="accordion-group only-2d">
                         <button class="accordion-header" data-accordion="neighborhood">
                             <i class="fas fa-project-diagram"></i>
                             <span data-i18n="config.neighborhood.title">Vecindad</span>
@@ -244,7 +635,7 @@
                         </button>
                         <div class="accordion-content">
                             <!-- ── Cabecera del bloque de tamaño ─────────────────────────────────────── -->
-                            <div class="config-group">
+                            <div class="config-group only-2d">
                                 <div class="grid-size-header">
                                     <label>
                                         <i class="fa-solid fa-table-cells"></i>
@@ -324,7 +715,7 @@
                                 </div>
                             </div>
 
-                            <div class="config-group">
+                            <div class="config-group only-2d">
                                 <label for="cellSize">
                                     <i class="fas fa-expand-alt"></i> <span data-i18n="config.zoom">Zoom:</span>
                                     <span class="value-display" id="cellSizeValue">1px</span>
@@ -347,7 +738,7 @@
                                 </div>
                             </div>
 
-                            <div class="config-group">
+                            <div class="config-group only-2d">
                                 <div class="toggle-switch">
                                     <input class="toggle-checkbox" id="workerToggle" type="checkbox">
                                     <label class="toggle-label" for="workerToggle">
@@ -367,7 +758,7 @@
                             <i class="fas fa-chevron-down accordion-icon"></i>
                         </button>
                         <div class="accordion-content">
-                            <div class="config-group">
+                            <div class="config-group only-2d">
                                 <div class="toggle-switch">
                                     <input checked class="toggle-checkbox" id="influenceToggle" type="checkbox">
                                     <label class="toggle-label" for="influenceToggle">
@@ -393,6 +784,9 @@
                                     <i class="fas fa-swatchbook"></i>
                                     <span data-i18n="config.activity.colors">Colores por estado</span>
                                 </label>
+                                <!-- Paletas predefinidas (config/palettes.js): las llena EffectsController -->
+                                <select aria-label="Paleta" class="limit-select palette-select" data-i18n="config.palette"
+                                        data-i18n-attr="aria-label" id="paletteSelect"></select>
                                 <div class="activity-color-swatches">
                                     <div class="activity-swatch-item">
                                         <div class="activity-swatch" data-state="dead" id="swatchDead"
@@ -465,7 +859,7 @@
                                     <i class="fas fa-dice"></i> <span data-i18n="controls.random">Aleatorio</span>
                                 </button>
 
-                                <div class="random-percentage-control">
+                                <div class="random-percentage-control only-2d">
                                     <div class="slider-header">
                                         <label data-i18n="config.density" for="randomPercentage">Densidad</label>
                                         <span class="value-display" id="randomPercentageDisplay">35%</span>
@@ -477,353 +871,6 @@
                                     </div>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Acordeón: Modos Especiales -->
-                    <div class="accordion-group">
-                        <button class="accordion-header" data-accordion="special">
-                            <i class="fas fa-star"></i>
-                            <span data-i18n="config.special.title">Modos Especiales</span>
-                            <i class="fas fa-chevron-down accordion-icon"></i>
-                        </button>
-                        <div class="accordion-content">
-
-                            <!-- Sub-acordeón: Wolfram -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="wolfram">
-                                    <i class="fas fa-dice"></i>
-                                    <span data-i18n="wolfram.title">Wolfram 1D</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="wolframToggle" type="checkbox">
-                                        <label class="toggle-label" for="wolframToggle">
-                                            <span data-i18n="wolfram.enable">Activar Modo 1D</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-                                    <div class="wolfram-controls" id="wolframControls"
-                                         style="opacity: 0.5; pointer-events: none;">
-                                        <div class="config-group">
-                                            <label><span data-i18n="wolfram.rule">Regla (0-255):</span> <span
-                                                    class="value-display" id="wolframRuleDisplay">30</span></label>
-                                            <input id="wolframRule" max="255" min="0" type="range" value="30">
-                                            <div class="range-ticks">
-                                                <span>0</span><span>64</span><span>128</span><span>192</span><span>255</span>
-                                            </div>
-                                        </div>
-                                        <div class="config-group">
-                                            <label data-i18n="wolfram.direction">Dirección de evolución</label>
-                                            <select id="wolframDirection">
-                                                <option data-i18n="wolfram.vertical" value="vertical">↓ Vertical
-                                                    (top-down)
-                                                </option>
-                                                <option data-i18n="wolfram.horizontal" value="horizontal">→ Horizontal
-                                                    (left-right)
-                                                </option>
-                                            </select>
-                                        </div>
-                                        <div class="wolfram-presets">
-                                            <button class="btn-preset" data-i18n="wolfram.preset.30"
-                                                    data-i18n-attr="title"
-                                                    data-rule="30" title="30 (Caos)">30
-                                            </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.90"
-                                                    data-i18n-attr="title"
-                                                    data-rule="90" title="90 (Sierpiński)">90
-                                            </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.110"
-                                                    data-i18n-attr="title"
-                                                    data-rule="110" title="110 (Universal)">110
-                                            </button>
-                                            <button class="btn-preset" data-i18n="wolfram.preset.184"
-                                                    data-i18n-attr="title"
-                                                    data-rule="184" title="184 (Tráfico)">184
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: RD-2D -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="rd2d">
-                                    <i class="fas fa-border-style"></i>
-                                    <span data-i18n="rd2d.title">RD-2D</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="rd2dToggle" type="checkbox">
-                                        <label class="toggle-label" for="rd2dToggle">
-                                            <span data-i18n="rd2d.enable">Distinción Recursiva 2D</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-                                    <div class="rd2d-info"
-                                         style="font-size: 0.8rem; color: var(--gray-text);">
-                                        <p data-i18n="rd2d.states">16 estados: [N,S,E,W]</p>
-                                        <p data-i18n="rd2d.rule">Regla: XOR de vecinos</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: Triangular -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="triangle">
-                                    <i class="fa-solid fa-play"></i>
-                                    <span data-i18n="triangle.title">Triangular (ETA)</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="triangleToggle" type="checkbox">
-                                        <label class="toggle-label" for="triangleToggle">
-                                            <span data-i18n="triangle.enable">Autómata Triangular</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-                                    <div class="triangle-controls" id="triangleControls"
-                                         style="opacity: 0.5; pointer-events: none;">
-                                        <div class="config-group">
-                                            <label><span data-i18n="triangle.rule">Regla (0-255):</span> <span
-                                                    class="value-display" id="triangleRuleDisplay">50</span></label>
-                                            <input id="triangleRule" max="255" min="0" type="range" value="50">
-                                            <div class="range-ticks">
-                                                <span>0</span><span>64</span><span>128</span><span>192</span><span>255</span>
-                                            </div>
-                                        </div>
-                                        <div class="triangle-presets">
-                                            <button class="btn-preset" data-i18n="triangle.preset.50"
-                                                    data-triangle-rule="50" title="50">50
-                                            </button>
-                                            <button class="btn-preset" data-i18n="triangle.preset.98"
-                                                    data-triangle-rule="98" title="98">98
-                                            </button>
-                                            <button class="btn-preset" data-i18n="triangle.preset.106"
-                                                    data-triangle-rule="106" title="106">106
-                                            </button>
-                                            <button class="btn-preset" data-i18n="triangle.preset.122"
-                                                    data-triangle-rule="122" title="122">122
-                                            </button>
-                                            <button class="btn-preset" data-i18n="triangle.preset.210"
-                                                    data-triangle-rule="210" title="210">210
-                                            </button>
-                                            <button class="btn-preset" data-i18n="triangle.preset.214"
-                                                    data-triangle-rule="214" title="214">214
-                                            </button>
-                                        </div>
-                                        <div class="config-group" style="margin-top: 10px;">
-                                            <div class="toggle-switch">
-                                                <input class="toggle-checkbox" id="destroboscopeToggle" type="checkbox">
-                                                <label class="toggle-label" for="destroboscopeToggle">
-                                                    <span data-i18n="triangle.destroboscope">Destroboscopía</span>
-                                                    <span class="toggle-switch-slider"></span>
-                                                </label>
-                                            </div>
-                                            <p id="twinRuleInfo"
-                                               style="font-size: 0.75rem; color: var(--gray-text); margin-top: 4px;"></p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: Hexagonal -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="hexagonal">
-                                    <i class="fas fa-hexagon"></i>
-                                    <span data-i18n="hex.title">Hexagonal</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="hexToggle" type="checkbox">
-                                        <label class="toggle-label" for="hexToggle">
-                                            <span data-i18n="hex.enable">Autómata Hexagonal</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-                                    <div class="hex-controls" id="hexControls"
-                                         style="opacity: 0.5; pointer-events: none;">
-
-                                        <!-- Inputs B/S — mismo estilo que el grupo de regla personalizada estándar -->
-                                        <div class="hex-rule-group">
-                                            <div class="config-group">
-                                                <label for="hexBirth">
-                                                    <i class="fas fa-seedling"></i>
-                                                    B (<span data-i18n="hex.birth">Nacimiento</span>):
-                                                </label>
-                                                <input id="hexBirth" maxlength="7" placeholder="0–6"
-                                                       type="text" value="2">
-                                            </div>
-                                            <div class="config-group">
-                                                <label for="hexSurvival">
-                                                    <i class="fas fa-heart"></i>
-                                                    S (<span data-i18n="hex.survival">Supervivencia</span>):
-                                                </label>
-                                                <input id="hexSurvival" maxlength="7" placeholder="0–6"
-                                                       type="text" value="1234">
-                                            </div>
-                                            <p class="hex-rule-hint" data-i18n="hex.hint">
-                                                6 vecinos. Dibuja 2+ células adyacentes.
-                                            </p>
-                                            <button class="btn-control" id="applyHexRuleBtn"
-                                                    style="margin-top: 8px; width: 100%;">
-                                                <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
-                                            </button>
-                                        </div>
-
-                                        <!-- Presets de reglas conocidas -->
-                                        <div class="triangle-presets">
-                                            <button class="btn-preset"
-                                                    data-hex-birth="2" data-hex-survival="1234"
-                                                    title="Crece desde 2+ células adyacentes">B2/S1234
-                                            </button>
-                                            <button class="btn-preset"
-                                                    data-hex-birth="2" data-hex-survival="34"
-                                                    title="Hex Life — análogo a Conway">B2/S34
-                                            </button>
-                                            <button class="btn-preset"
-                                                    data-hex-birth="2" data-hex-survival="2345"
-                                                    title="Crece lento, muy estable">B2/S2345
-                                            </button>
-                                            <button class="btn-preset"
-                                                    data-hex-birth="3" data-hex-survival="12345"
-                                                    title="Estructuras persistentes">B3/S12345
-                                            </button>
-                                            <button class="btn-preset"
-                                                    data-hex-birth="24" data-hex-survival="3456"
-                                                    title="Expansión controlada">B24/S3456
-                                            </button>
-                                        </div>
-
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: Ulam-Warburton -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="ulam-warburton">
-                                    <i class="fas fa-snowflake"></i>
-                                    <span data-i18n="uw.title">Ulam-Warburton</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 6px;">
-                                        <input class="toggle-checkbox" id="uwToggle" type="checkbox">
-                                        <label class="toggle-label" for="uwToggle">
-                                            <span data-i18n="uw.enable">Autómata Ulam-Warburton</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-                                    <p data-i18n="uw.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 0;">Nace con
-                                        exactamente 1 vecino ortogonal</p>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: Langton -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="langton">
-                                    <i class="fas fa-bug"></i>
-                                    <span data-i18n="langton.title">Hormiga de Langton</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="langtonToggle" type="checkbox">
-                                        <label class="toggle-label" for="langtonToggle">
-                                            <span data-i18n="langton.enable">Activar Hormiga de Langton</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-
-                                    <div class="accordion-group--engine-controls" id="langtonControls"
-                                         style="opacity:0.5; pointer-events:none;">
-                                        <div class="config-group">
-                                            <label for="langtonRule">
-                                                <i class="fas fa-code"></i>
-                                                <span data-i18n="langton.rule">Regla (L/R/N/U):</span>
-                                            </label>
-                                            <input id="langtonRule" maxlength="16"
-                                                   style="width:100%; padding:4px 8px; background:var(--bg-secondary); border:1px solid var(--border); color:var(--text); border-radius:4px; font-family:monospace; text-transform:uppercase; letter-spacing:2px;"
-                                                   type="text"
-                                                   value="RL">
-                                        </div>
-
-                                        <div class="config-group">
-                                            <label data-i18n="langton.presets">Presets:</label>
-                                            <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
-                                                <button class="btn-preset btn-langton-preset" data-rule="RL"
-                                                        title="Clásica">RL
-                                                </button>
-                                                <button class="btn-preset btn-langton-preset" data-rule="RLR"
-                                                        title="Expansión caótica">RLR
-                                                </button>
-                                                <button class="btn-preset btn-langton-preset" data-rule="LLRR"
-                                                        title="Autopista">LLRR
-                                                </button>
-                                                <button class="btn-preset btn-langton-preset" data-rule="RLLR"
-                                                        title="Simétrica">RLLR
-                                                </button>
-                                                <button class="btn-preset btn-langton-preset" data-rule="LRRL"
-                                                        title="Variante">LRRL
-                                                </button>
-                                                <button class="btn-preset btn-langton-preset" data-rule="LLRRLLRR"
-                                                        title="8 colores">LLRRLLRR
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div class="config-group">
-                                            <label for="langtonAntCount">
-                                                <i class="fas fa-users"></i>
-                                                <span data-i18n="langton.antCount">Hormigas:</span>
-                                                <span class="value-display" id="langtonAntCountDisplay">0</span>
-                                            </label>
-                                            <input id="langtonAntCount" max="8" min="0"
-                                                   oninput="document.getElementById('langtonAntCountDisplay').textContent=this.value"
-                                                   step="1" type="range"
-                                                   value="0">
-                                            <div class="range-ticks"><span>0</span><span>8</span></div>
-                                        </div>
-                                    </div>
-
-                                    <p data-i18n="langton.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Agente con
-                                        reglas de giro por color de celda</p>
-                                </div>
-                            </div>
-
-                            <!-- Sub-acordeón: WireWorld -->
-                            <div class="accordion-group accordion-group--engine">
-                                <button class="accordion-header" data-accordion="wireworld">
-                                    <i class="fas fa-bolt"></i>
-                                    <span data-i18n="wireworld.title">WireWorld</span>
-                                    <i class="fas fa-chevron-down accordion-icon"></i>
-                                </button>
-                                <div class="accordion-content">
-                                    <div class="toggle-switch" style="margin-bottom: 10px;">
-                                        <input class="toggle-checkbox" id="wireworldToggle" type="checkbox">
-                                        <label class="toggle-label" for="wireworldToggle">
-                                            <span data-i18n="wireworld.enable">Activar WireWorld</span>
-                                            <span class="toggle-switch-slider"></span>
-                                        </label>
-                                    </div>
-
-                                    <div class="accordion-group--engine-controls" id="wireworldControls"
-                                         style="opacity:0.5; pointer-events:none;">
-                                    </div>
-
-                                    <p data-i18n="wireworld.description"
-                                       style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">4 estados:
-                                        vacío, conductor, cabeza y cola de
-                                        electrón</p>
-                                </div>
-                            </div>
-
                         </div>
                     </div>
 
@@ -869,14 +916,17 @@
                     </div>
                 </div>
 
-                <!-- Área del Canvas -->
-                <div class="canvas-wrapper">
-                    <div id="canvas-container">
-                        <div class="canvas-overlay" id="patternPreview"></div>
-                        <div class="canvas-overlay" id="influenceArea"></div>
-                        <canvas id="canvas"></canvas>
-                        <canvas class="population-chart-overlay" id="populationChart" style="display:none;"></canvas>
+                <!-- Área del Canvas. El escenario no se desplaza: el gráfico de población
+                     queda fuera del área con scroll y se ubica sobre la parte visible del tablero -->
+                <div class="canvas-stage">
+                    <div class="canvas-wrapper">
+                        <div id="canvas-container">
+                            <div class="canvas-overlay" id="patternPreview"></div>
+                            <div class="canvas-overlay" id="influenceArea"></div>
+                            <canvas id="canvas"></canvas>
+                        </div>
                     </div>
+                    <canvas class="population-chart-overlay" id="populationChart" style="display:none;"></canvas>
                 </div>
             </div>
         </div>
@@ -885,7 +935,7 @@
     <!-- Patrones -->
     <div class="patterns-horizontal-container">
         <div class="patterns-header">
-            <div class="patterns-header-left">
+            <div class="patterns-header-left only-2d-slot">
                 <h3 data-i18n="patterns.title">Patrones</h3>
                 <div class="pattern-info-expanded" id="patternInfoExpanded">
                     <div class="pattern-info-main" data-i18n="patterns.select" id="patternNameMini">Selecciona un
@@ -907,12 +957,12 @@
                         <span data-i18n="controls.play">Ejecutar</span>
                     </button>
 
-                    <button class="btn-control btn-step" id="stepBtn">
+                    <button class="btn-control btn-step" data-i18n="controls.step" data-i18n-attr="title" id="stepBtn">
                         <i class="fas fa-step-forward"></i>
                         <span data-i18n="controls.step">Paso</span>
                     </button>
 
-                    <button class="btn-control btn-step-back" id="stepBackBtn">
+                    <button class="btn-control btn-step-back only-2d" data-i18n="controls.undo" data-i18n-attr="title" id="stepBackBtn">
                         <i class="fas fa-step-backward"></i>
                         <span data-i18n="controls.undo">Atrás</span>
                     </button>
@@ -929,24 +979,24 @@
                         </button>
                     </div>
 
-                    <button class="btn-control btn-clear" id="clearBtn">
+                    <button class="btn-control btn-clear" data-i18n="controls.clear" data-i18n-attr="title" id="clearBtn">
                         <i class="fas fa-broom"></i>
                         <span data-i18n="controls.clear">Limpiar</span>
                     </button>
 
-                    <button class="btn-control btn-cancel" id="cancelPatternBtn">
+                    <button class="btn-control btn-cancel only-2d" data-i18n="controls.cancel" data-i18n-attr="title" id="cancelPatternBtn">
                         <i class="fas fa-times"></i>
                         <span data-i18n="controls.cancel">Cancelar</span>
                     </button>
 
-                    <button class="btn-control" id="instructionsBtn">
+                    <button class="btn-control" data-i18n="controls.help" data-i18n-attr="title" id="instructionsBtn">
                         <i class="fas fa-question-circle"></i>
                         <span data-i18n="controls.help">Ayuda</span>
                     </button>
                 </div>
             </div>
 
-            <div class="patterns-controls">
+            <div class="patterns-controls only-2d-slot">
                 <button class="btn-toggle" data-i18n="tooltip.bucket" data-i18n-attr="title"
                         id="bucketToolBtn" title="Bote de pintura (Ctrl: limpiar)">
                     <i class="fas fa-fill-drip"></i>
@@ -984,7 +1034,7 @@
             </div>
         </div>
 
-        <div class="patterns-scroll-wrapper">
+        <div class="patterns-scroll-wrapper only-2d">
             <div class="patterns-grid-container two-rows" id="patternsContainer">
                 <!-- Patrones se cargarán aquí -->
             </div>
@@ -1089,6 +1139,21 @@
                         <li><strong>Ctrl+Z</strong> - <span data-i18n="instructions.shortcut.undo">Deshacer</span></li>
                         <li><strong>Ctrl+Shift+Z</strong> - <span data-i18n="instructions.shortcut.redo">Rehacer</span>
                         </li>
+                    </ul>
+                </div>
+                <div class="keyboard-shortcuts">
+                    <h4><i class="fas fa-cube"></i> <span data-i18n="instructions.ca3d.title">Modo 3D</span></h4>
+                    <ul>
+                        <li><strong data-i18n="instructions.ca3d.key.drag">Arrastrar</strong> - <span
+                                data-i18n="instructions.ca3d.drag">Rotar la cámara</span></li>
+                        <li><strong data-i18n="instructions.ca3d.key.pan">Clic derecho o Shift + arrastrar</strong> -
+                            <span data-i18n="instructions.ca3d.pan">Desplazar</span></li>
+                        <li><strong data-i18n="instructions.ca3d.key.wheel">Rueda o pellizco</strong> - <span
+                                data-i18n="instructions.ca3d.wheel">Acercar / alejar</span></li>
+                        <li><strong data-i18n="instructions.ca3d.key.dblclick">Doble clic</strong> - <span
+                                data-i18n="instructions.ca3d.dblclick">Reencuadrar</span></li>
+                        <li><strong>G</strong> - <span data-i18n="instructions.ca3d.g">Bordes de los cubos</span></li>
+                        <li><strong>A</strong> - <span data-i18n="instructions.ca3d.a">Sembrar de nuevo</span></li>
                     </ul>
                 </div>
             </div>

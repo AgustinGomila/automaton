@@ -3,8 +3,10 @@ import {eventBus, Events} from '../infrastructure/event-bus.js';
 /**
  * PopulationChart — Overlay de gráfico de líneas con la evolución poblacional.
  *
- * Anclado en la parte inferior del frame del CA, dibuja en vivo el número de
- * células por generación a lo largo de toda la corrida.
+ * Flota sobre el borde inferior visible del frame del CA y dibuja en vivo el
+ * número de células por generación a lo largo de toda la corrida. Vive fuera
+ * del área con scroll (.canvas-stage) y se reubica con el scroll, el tamaño de
+ * la ventana y el del tablero: siempre visible, como el overlay de rendimiento.
  *
  * Diseño:
  *   - Acumula SIEMPRE (suscrito a STATS_UPDATED desde su construcción), aunque
@@ -44,6 +46,50 @@ class PopulationChart {
         this._labelColor = (styles.getPropertyValue('--gray-text') || '#9ca3af').trim();
 
         this._removeListener = eventBus.on(Events.STATS_UPDATED, (stats) => this._onStats(stats));
+
+        // Reubicación sobre la parte visible del tablero (solo con el overlay visible)
+        this._stage = this._canvas?.parentElement ?? null;
+        this._wrapper = this._stage?.querySelector('.canvas-wrapper') ?? null;
+        this._board = document.getElementById('canvas-container');
+        this._onLayout = () => {
+            if (this._visible) this._draw();
+        };
+        this._wrapper?.addEventListener('scroll', this._onLayout, {passive: true});
+        window.addEventListener('resize', this._onLayout);
+        if (typeof ResizeObserver !== 'undefined') {
+            this._resizeObserver = new ResizeObserver(this._onLayout);
+            if (this._wrapper) this._resizeObserver.observe(this._wrapper);
+            if (this._board) this._resizeObserver.observe(this._board);
+        }
+    }
+
+    /**
+     * Ubica el overlay sobre la intersección del tablero con el área visible del
+     * wrapper (sin sus barras de scroll): centrado, con la mitad de ese ancho y
+     * a 10 px de su borde inferior. Con el tablero entero a la vista queda donde
+     * siempre: sobre el borde inferior del canvas.
+     */
+    _place() {
+        const cv = this._canvas, stage = this._stage, wrapper = this._wrapper, board = this._board;
+        if (!cv || !stage || !wrapper || !board) return;
+        const s = stage.getBoundingClientRect();
+        const w = wrapper.getBoundingClientRect();
+        const b = board.getBoundingClientRect();
+        const viewLeft = w.left + wrapper.clientLeft, viewTop = w.top + wrapper.clientTop;
+        const left = Math.max(b.left, viewLeft);
+        const right = Math.min(b.right, viewLeft + wrapper.clientWidth);
+        const bottom = Math.min(b.bottom, viewTop + wrapper.clientHeight);
+        const width = Math.round(Math.max(0, right - left) / 2);
+        const x = Math.round(left - s.left + width / 2);
+        const y = Math.round(bottom - s.top - cv.offsetHeight - 10);
+        // Escribir solo si cambió: _draw corre una vez por frame durante la corrida
+        // y una escritura de estilo forzaría recalcular el layout al leer clientWidth
+        const key = `${width}|${x}|${y}`;
+        if (key === this._placement) return;
+        this._placement = key;
+        cv.style.width = `${width}px`;
+        cv.style.left = `${x}px`;
+        cv.style.top = `${y}px`;
     }
 
     _onStats({generation, population}) {
@@ -90,6 +136,7 @@ class PopulationChart {
     _draw() {
         const cv = this._canvas, ctx = this._ctx;
         if (!cv || !ctx) return;
+        this._place();
 
         const cssW = cv.clientWidth, cssH = cv.clientHeight;
         if (cssW === 0 || cssH === 0) return; // oculto / sin layout
@@ -163,6 +210,10 @@ class PopulationChart {
     destroy() {
         this._removeListener?.();
         this._removeListener = null;
+        this._wrapper?.removeEventListener('scroll', this._onLayout);
+        window.removeEventListener('resize', this._onLayout);
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
         this._canvas = null;
         this._ctx = null;
         this._values = null;

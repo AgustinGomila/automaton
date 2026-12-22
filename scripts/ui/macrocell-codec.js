@@ -121,9 +121,15 @@ class MacrocellCodec {
             cells.push(null);
             kids.push(ch);
             if (x0 === Infinity) {
-                bx0.push(-1); by0.push(-1); bx1.push(-1); by1.push(-1);
+                bx0.push(-1);
+                by0.push(-1);
+                bx1.push(-1);
+                by1.push(-1);
             } else {
-                bx0.push(x0); by0.push(y0); bx1.push(x1); by1.push(y1);
+                bx0.push(x0);
+                by0.push(y0);
+                bx1.push(x1);
+                by1.push(y1);
             }
         }
 
@@ -182,9 +188,15 @@ class MacrocellCodec {
         cells.push(leaf);
         kids.push(null);
         if (x1 < 0) {
-            bx0.push(-1); by0.push(-1); bx1.push(-1); by1.push(-1);
+            bx0.push(-1);
+            by0.push(-1);
+            bx1.push(-1);
+            by1.push(-1);
         } else {
-            bx0.push(x0); by0.push(y0); bx1.push(x1); by1.push(y1);
+            bx0.push(x0);
+            by0.push(y0);
+            bx1.push(x1);
+            by1.push(y1);
         }
     }
 }

@@ -362,6 +362,10 @@ class CellularAutomaton {
         this._engineManager.hexEngine = v;
     }
 
+    get ca3dEngine() {
+        return this._engineManager.ca3dEngine;
+    }
+
     get worker() {
         return this._workerManager._worker;
     }
@@ -722,6 +726,12 @@ class CellularAutomaton {
             this._perf.frameMaxMs = this._perf._frameMaxAccum;
             this._perf._frameMaxAccum = 0;
         }
+
+        // Tiempos propios del renderer (modo 3D: subida del volumen y GPU); el
+        // resto de los renderers no los define y el overlay los omite
+        const extras = this.renderer?.getPerfExtras?.();
+        this._perf.uploadMs = extras?.uploadMs;
+        this._perf.gpuMs = extras?.gpuMs;
 
         if (this._perfVisible) eventBus.emit(Events.PERF_UPDATE, this._perf);
 

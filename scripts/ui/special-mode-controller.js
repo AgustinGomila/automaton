@@ -5,6 +5,9 @@ import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {SpecialModeUI} from './special-mode-ui.js';
 import {RuleController} from './rule-neighborhood-controller.js';
 import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
+import {CA3DController} from './ca3d-controller.js';
+import {getModePalette, langtonColors, MODE_PALETTES, PaletteMode, setModePalette} from '../config/mode-palettes.js';
+import {getActivePalette} from '../config/palettes.js';
 
 /**
  * SpecialModeController — Coordinador de los modos especiales del autómata.
@@ -51,77 +54,20 @@ class SpecialModeController {
         // Capa de presentación pura — operaciones DOM sin conocimiento de engines
         this._ui = new SpecialModeUI(automaton);
 
+        // Panel del modo 3D (regla, volumen, siembra, vista)
+        this._ca3d = new CA3DController({automaton, onUpdateHeader, onShowNotification});
+
         this._cleanups = [];
     }
 
     bindEvents() {
-        // Toggle Modo Estándar — desactiva todos los modos especiales
-        const standardToggle = document.getElementById('standardToggle');
-        if (standardToggle) {
-            this._addEventListener(standardToggle, 'change', () => {
-                if (standardToggle.checked) {
-                    this._returnToStandard();
-                } else {
-                    // Desmarcar sin acción: el usuario debe activar un modo especial
-                    standardToggle.checked = true;
-                }
-            });
-        }
+        // Fila de modos: cada botón activa su modo (Life-like 2D vuelve al estándar)
+        document.querySelectorAll('#modeBar .mode-btn[data-mode]').forEach(btn => {
+            this._addEventListener(btn, 'click', () => this.selectMode(btn.dataset.mode));
+        });
 
-        // Toggle RD-2D
-        const rd2dToggle = document.getElementById('rd2dToggle');
-        if (rd2dToggle) {
-            this._addEventListener(rd2dToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (rd2dToggle.checked) {
-                    this.activateRD2DMode();
-                } else {
-                    this.deactivateRD2DMode();
-                }
-            });
-        }
-
-        // Toggle Wolfram
-        const wolframToggle = document.getElementById('wolframToggle');
-        if (wolframToggle) {
-            this._addEventListener(wolframToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (wolframToggle.checked) {
-                    const rule = parseInt(document.getElementById('wolframRule')?.value) || 30;
-                    const direction = document.getElementById('wolframDirection')?.value || WolframDirection.VERTICAL;
-                    this.activateWolframMode(rule, direction);
-                } else {
-                    this.deactivateWolframMode();
-                }
-            });
-        }
-
-        // Toggle Triangular
-        const triangleToggle = document.getElementById('triangleToggle');
-        if (triangleToggle) {
-            this._addEventListener(triangleToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (triangleToggle.checked) {
-                    const rule = parseInt(document.getElementById('triangleRule')?.value) || 50;
-                    this.activateTriangleMode(rule);
-                } else {
-                    this.deactivateTriangleMode();
-                }
-            });
-        }
-
-        // Toggle Hexagonal
-        const hexToggle = document.getElementById('hexToggle');
-        if (hexToggle) {
-            this._addEventListener(hexToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (hexToggle.checked) {
-                    this.activateHexMode();
-                } else {
-                    this.deactivateHexMode();
-                }
-            });
-        }
+        this._ca3d.bindEvents();
+        this._bindModePalettes();
 
         // Presets Hexagonal
         document.querySelectorAll('.btn-preset[data-hex-birth][data-hex-survival]').forEach(btn => {
@@ -154,34 +100,6 @@ class SpecialModeController {
                 this._onUpdateHeader();
             }
         );
-
-        // Toggle Langton
-        const langtonToggle = document.getElementById('langtonToggle');
-        if (langtonToggle) {
-            this._addEventListener(langtonToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (langtonToggle.checked) {
-                    const rule = document.getElementById('langtonRule')?.value || 'RL';
-                    const antCount = parseInt(document.getElementById('langtonAntCount')?.value) || 0;
-                    this.activateLangtonMode(rule, antCount);
-                } else {
-                    this.deactivateLangtonMode();
-                }
-            });
-        }
-
-        // Toggle WireWorld
-        const wireworldToggle = document.getElementById('wireworldToggle');
-        if (wireworldToggle) {
-            this._addEventListener(wireworldToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (wireworldToggle.checked) {
-                    this.activateWireworldMode();
-                } else {
-                    this.deactivateWireworldMode();
-                }
-            });
-        }
 
         // Slider de estados: C=2 → modo estándar, C>2 → Generations automático
         const generationsStates = document.getElementById('generationsStates');
@@ -232,19 +150,6 @@ class SpecialModeController {
                     const rule = document.getElementById('langtonRule')?.value || 'RL';
                     const antCount = parseInt(langtonAntCount.value) || 0;
                     this._reactivateLangton(rule, antCount);
-                }
-            });
-        }
-
-        // Toggle Ulam-Warburton
-        const uwToggle = document.getElementById('uwToggle');
-        if (uwToggle) {
-            this._addEventListener(uwToggle, 'change', () => {
-                if (this._suppressToggleEvents) return;
-                if (uwToggle.checked) {
-                    this.activateUWMode();
-                } else {
-                    this.deactivateUWMode();
                 }
             });
         }
@@ -338,8 +243,137 @@ class SpecialModeController {
     }
 
     // =========================================
+    // PALETAS PROPIAS (WireWorld, RD-2D, Langton)
+    // =========================================
+
+    /** Selectores de paleta de los paneles de WireWorld, RD-2D y Langton. */
+    _bindModePalettes() {
+        for (const mode of Object.values(PaletteMode)) {
+            const select = document.getElementById(`${mode}Palette`);
+            if (!select) continue;
+            select.replaceChildren(...MODE_PALETTES[mode].map(p => {
+                const o = new Option(t(`palette.${p.id}`), p.id);
+                o.dataset.i18n = `palette.${p.id}`;
+                return o;
+            }));
+            select.value = getModePalette(mode).id;
+            this._addEventListener(select, 'change', () => {
+                setModePalette(mode, select.value);
+                const engine = {
+                    [PaletteMode.WIREWORLD]: this.automaton.wireworldEngine,
+                    [PaletteMode.RD2D]: this.automaton.rd2dEngine,
+                    [PaletteMode.LANGTON]: this.automaton.langtonEngine,
+                }[mode];
+                if (engine?.isActive) {
+                    engine.applyPalette();
+                    this.automaton.render();
+                    // La leyenda de WireWorld en la cabecera lleva los colores
+                    if (mode === PaletteMode.WIREWORLD) this._onUpdateHeader();
+                }
+                this._renderPalettePreview(mode);
+            });
+            this._renderPalettePreview(mode);
+        }
+        // La muestra de Langton sigue a la regla escrita, aunque el modo no esté activo
+        this._addEventListener(document.getElementById('langtonRule'), 'input',
+            () => this._renderPalettePreview(PaletteMode.LANGTON));
+    }
+
+    /**
+     * Muestra de la paleta del modo: un recuadro por estado con su color.
+     * WireWorld: cabeza, cola, conductor; RD-2D: 1–4 fronteras; Langton: un
+     * estado por letra de la regla (el 0 es el fondo y no se muestra).
+     */
+    _renderPalettePreview(mode) {
+        const box = document.getElementById(`${mode}PalettePreview`);
+        if (!box) return;
+        const chip = (color, text, i18nKey = null) => {
+            const el = document.createElement('span');
+            el.className = 'mode-palette-chip';
+            el.style.background = color;
+            el.textContent = i18nKey ? t(i18nKey) : text;
+            if (i18nKey) el.dataset.i18n = i18nKey;   // se retraduce con el idioma
+            return el;
+        };
+        const p = getModePalette(mode);
+        let chips;
+        if (mode === PaletteMode.WIREWORLD) {
+            chips = [chip(p.head, '', 'wireworld.head'), chip(p.tail, '', 'wireworld.tail'),
+                chip(p.conductor, '', 'wireworld.conductor')];
+        } else if (mode === PaletteMode.RD2D) {
+            chips = p.borders.map((c, i) => chip(c, String(i + 1)));
+        } else {
+            const input = document.getElementById('langtonRule');
+            const rule = (input?.value.toUpperCase().replace(/[^LRNU]/g, '') || 'RL');
+            // Con el arcoíris y 2 colores el estado 1 es el color Vivo de la paleta general
+            const colors = langtonColors(rule.length - 1).map(c => c ?? getActivePalette().alive);
+            chips = colors.map((c, i) => chip(c, rule[i + 1]));
+        }
+        box.replaceChildren(...chips);
+    }
+
+    // =========================================
     // ACTIVACIÓN / DESACTIVACIÓN
     // =========================================
+
+    /**
+     * Activa un modo desde la fila de modos, con la configuración de su panel.
+     * 'standard' vuelve a Life-like 2D (estándar o Generations según C); elegir
+     * el modo que ya está activo no hace nada. Ignora clics mientras un modo
+     * se está cargando (import() dinámico).
+     * @param {string} mode — SpecialEngineManager.MODES.X
+     */
+    async selectMode(mode) {
+        const M = SpecialEngineManager.MODES;
+        const current = this.automaton.specialMode ?? M.STANDARD;
+        const currentIsLifeLike = current === M.STANDARD || current === M.GENERATIONS;
+        if (this._switching || mode === current || (mode === M.STANDARD && currentIsLifeLike)) return;
+
+        this._switching = true;
+        try {
+            switch (mode) {
+                case M.STANDARD:
+                    return this._leaveCurrentMode(current);
+                case M.WOLFRAM: {
+                    const rule = parseInt(document.getElementById('wolframRule')?.value) || 30;
+                    const direction = document.getElementById('wolframDirection')?.value || WolframDirection.VERTICAL;
+                    return await this.activateWolframMode(rule, direction);
+                }
+                case M.RD2D:
+                    return await this.activateRD2DMode();
+                case M.TRIANGLE:
+                    return await this.activateTriangleMode(parseInt(document.getElementById('triangleRule')?.value) || 50);
+                case M.HEXAGONAL:
+                    return await this.activateHexMode();
+                case M.ULAM_WARBURTON:
+                    return await this.activateUWMode();
+                case M.LANGTON: {
+                    const rule = document.getElementById('langtonRule')?.value || 'RL';
+                    const antCount = parseInt(document.getElementById('langtonAntCount')?.value) || 0;
+                    return await this.activateLangtonMode(rule, antCount);
+                }
+                case M.WIREWORLD:
+                    return await this.activateWireworldMode();
+                case M.CA3D:
+                    return await this.activateCA3DMode();
+            }
+        } finally {
+            this._switching = false;
+        }
+    }
+
+    /**
+     * Vuelve a Life-like 2D con la desactivación propia del modo saliente:
+     * Triangle y Hex dejan el grid rectangular vacío (su contenido no tiene
+     * equivalente) y el 3D reinicia la generación.
+     */
+    _leaveCurrentMode(current) {
+        const M = SpecialEngineManager.MODES;
+        if (current === M.TRIANGLE) this.deactivateTriangleMode();
+        else if (current === M.HEXAGONAL) this.deactivateHexMode();
+        else if (current === M.CA3D) this.deactivateCA3DMode();
+        else this._returnToStandard();
+    }
 
     async activateWolframMode(rule = 30, direction = WolframDirection.VERTICAL) {
         if (!this.automaton?.grid) {
@@ -469,6 +503,44 @@ class SpecialModeController {
         }
 
         this.automaton._markAllDirty();
+        this._returnToStandard();
+    }
+
+    /**
+     * Activa el modo 3D: volumen propio con su regla S/B/C/N, dibujado por
+     * VolumeWebGL2Renderer en lugar del grid 2D (que queda intacto debajo).
+     */
+    async activateCA3DMode() {
+        let rule;
+        try {
+            rule = this._ca3d.readRule();
+        } catch (e) {
+            this._onShowNotification(t('notif.rule.error', {message: this._ca3d.ruleErrorMessage(e)}), 'warning', 3000);
+            return;
+        }
+        try {
+            await this._prepareEngine(SpecialEngineManager.MODES.CA3D);
+
+            this._ui.toggleCA3DControls(true);
+            this._ui.setModeSelectors(true);
+            document.body.classList.add('mode-3d');
+
+            this._ca3d.start(rule);
+            this._finalizeActivation(SpecialEngineManager.MODES.CA3D, t('notif.ca3d.enabled', {rule: rule.text}), true);
+        } catch (error) {
+            console.error('Error cargando el modo 3D:', error);
+            this._onShowNotification(t('notif.ca3d.error'), 'warning', 3000);
+            this.deactivateCA3DMode();
+        }
+    }
+
+    /** G en el modo 3D: borde de los cubos. */
+    toggleCA3DBorders() {
+        this._ca3d.toggleBorders();
+    }
+
+    deactivateCA3DMode() {
+        this.automaton.generation = 0;
         this._returnToStandard();
     }
 
@@ -613,6 +685,7 @@ class SpecialModeController {
             this.automaton._reGrid();
         }
         this.automaton.render();
+        this._refreshStatsIfNeeded();
         this._onUpdateHeader();
         this._ui.updateModeIndicator(mode);
         this._onShowNotification(successMsg, 'info', 2000);
@@ -671,11 +744,19 @@ class SpecialModeController {
             this._onShowNotification(t('notif.standard.enabled'), 'info', 2000);
         }
 
+        this._refreshStatsIfNeeded();
         this._onUpdateHeader();
         this._onSyncPlayButton();
         this._onModeChanged();
         eventBus.emit(Events.AUTOMATON_MODE_CHANGED,
             {mode: this.automaton.specialMode ?? SpecialEngineManager.MODES.STANDARD});
+    }
+
+    /** Recuenta la población al dejar un modo cuyo conteo no es el del grid (3D). */
+    _refreshStatsIfNeeded() {
+        if (!this._refreshStatsAfterSwitch) return;
+        this._refreshStatsAfterSwitch = false;
+        this.automaton.updateStats();
     }
 
     /**
@@ -684,7 +765,6 @@ class SpecialModeController {
      * Cuando exceptMode === 'standard' desactiva absolutamente todos.
      *
      * Responsabilidades:
-     *  - Desmarcar toggle de cada modo
      *  - Ocultar su panel de controles
      *  - Deactivate del engine
      *  - Restaurar ruleSelector y neighborhoodType al estado neutro
@@ -693,64 +773,65 @@ class SpecialModeController {
         const modes = [
             {
                 name: SpecialEngineManager.MODES.WOLFRAM,
-                toggleId: 'wolframToggle',
                 hideControls: () => this._ui.toggleWolframControls(false),
                 deactivate: () => this.automaton.wolframEngine?.deactivate()
             },
             {
                 name: SpecialEngineManager.MODES.RD2D,
-                toggleId: 'rd2dToggle',
                 hideControls: () => this._ui.toggleRD2DControls(false),
                 deactivate: () => this.automaton.rd2dEngine?.deactivate()
             },
             {
                 name: SpecialEngineManager.MODES.TRIANGLE,
-                toggleId: 'triangleToggle',
                 hideControls: () => this._ui.toggleTriangleControls(false),
                 deactivate: () => this._deactivateTriangleEngine()
             },
             {
                 name: SpecialEngineManager.MODES.HEXAGONAL,
-                toggleId: 'hexToggle',
                 hideControls: () => this._ui.toggleHexControls(false),
                 deactivate: () => this._deactivateHexEngine()
             },
             {
                 name: SpecialEngineManager.MODES.ULAM_WARBURTON,
-                toggleId: 'uwToggle',
                 hideControls: () => {
                 },  // sin panel propio
                 deactivate: () => this.automaton.uwEngine?.deactivate()
             },
             {
                 name: SpecialEngineManager.MODES.LANGTON,
-                toggleId: 'langtonToggle',
                 hideControls: () => this._ui.toggleLangtonControls(false),
                 deactivate: () => this.automaton.langtonEngine?.deactivate()
             },
             {
                 name: SpecialEngineManager.MODES.WIREWORLD,
-                toggleId: 'wireworldToggle',
                 hideControls: () => this._ui.toggleWireworldControls(false),
                 deactivate: () => this.automaton.wireworldEngine?.deactivate()
             },
             {
+                name: SpecialEngineManager.MODES.CA3D,
+                hideControls: () => {
+                    this._ui.toggleCA3DControls(false);
+                    document.body.classList.remove('mode-3d');
+                },
+                deactivate: () => {
+                    // La población a la vista es la del volumen: el modo entrante la recuenta
+                    if (this.automaton.ca3dEngine) this._refreshStatsAfterSwitch = true;
+                    this.automaton._engineManager.deactivateCA3D();
+                }
+            },
+            {
                 name: SpecialEngineManager.MODES.GENERATIONS,
-                toggleId: null,   // sin toggle en el DOM
                 hideControls: () => {
                 },
                 deactivate: () => this.automaton.generationsEngine?.deactivate()
             }
         ];
 
-        // Suprimir eventos change durante el desmarcado programático para evitar
-        // que los listeners de toggle disparen deactivateXMode() en cascada.
-        this._suppressToggleEvents = true;
         for (const mode of modes) {
             if (mode.name === exceptMode) continue;
 
-            // NO desactivar el toggle de Standard si vamos a Generations
-            // (ambos son "Standard-like" y comparten el mismo toggle visual)
+            // Estándar y Generations son ambos Life-like 2D: pasar de uno al otro
+            // no desactiva nada acá (lo resuelven activateGenerationsMode y compañía)
             const isStandardLike = exceptMode === SpecialEngineManager.MODES.GENERATIONS ||
                 exceptMode === SpecialEngineManager.MODES.STANDARD;
             const isCurrentStandardLike = mode.name === SpecialEngineManager.MODES.GENERATIONS ||
@@ -758,12 +839,9 @@ class SpecialModeController {
 
             if (isStandardLike && isCurrentStandardLike) continue;
 
-            const toggle = document.getElementById(mode.toggleId);
-            if (toggle) toggle.checked = false;
             mode.hideControls();
             mode.deactivate();
         }
-        this._suppressToggleEvents = false;
 
         // Restaurar selectores compartidos al estado neutro.
         // El modo entrante los reconfigurará según sus necesidades.
@@ -885,6 +963,7 @@ class SpecialModeController {
         this._stopIfRunning();
         const count = antCount || parseInt(document.getElementById('langtonAntCount')?.value) || 0;
         this.automaton.langtonEngine.activate({rule, antCount: count});
+        this._renderPalettePreview(PaletteMode.LANGTON);
         this._ui.updateModeIndicator(SpecialEngineManager.MODES.LANGTON);
         this._onUpdateHeader();
         this._onSyncPlayButton();
@@ -948,6 +1027,8 @@ class SpecialModeController {
             }
         });
         this._cleanups = [];
+        this._ca3d?.destroy();
+        this._ca3d = null;
         this.automaton = null;
     }
 }

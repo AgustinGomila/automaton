@@ -45,6 +45,12 @@ completa del grid e internacionalización ES/EN.
   importación de circuitos en MCL, RLE y macrocell de Golly (`.mc`) con sus 4 estados, y exportación en MCL
 - **Hexagonal** — Autómata Life-like sobre malla hexagonal (6 vecinos, coordenadas offset odd-r); reglas B/S con
   dígitos 0–6, presets incluidos y dibujo libre sobre la geometría hex
+- **Autómatas 3D** — Volumen cúbico de 32³ a 256³ (128³ por defecto) con reglas de decaimiento en notación `S/B/C/N`
+  (Moore de 26 vecinos o von Neumann de 6), bordes toroidales o cerrados, 19 ejemplos de Softology y TanTanDev con su
+  siembra, regla editable en caliente y siembra por radio y densidad. Se ve con una cámara orbital (rotar, desplazar,
+  acercar, autorrotación), color por estado, por distancia al centro o por vecinos vivos, oclusión ajustable y borde
+  de los cubos opcional (apagado por defecto). Respeta la cosmética del panel Efectos: paleta, colores y efecto de
+  actividad
 
 ### Edición e Interacción
 
@@ -75,6 +81,9 @@ completa del grid e internacionalización ES/EN.
   usa WASM; el dirty, a partir del 5% de celdas sucias (por debajo JS es más rápido)
 - **Hexagonal por píxeles**: con hexágonos chicos, mapa píxel→celda precalculado y 1× putImageData en lugar de un
   path vectorial por celda
+- **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
+  nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
+  una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
 - **Bloques estables** (`stable-tiles.js`): en el hilo principal, el paso Moore radio 1 del modo estándar divide el
   grid en bloques de 8×8 y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u
@@ -110,7 +119,18 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 - Diseño responsivo: funciona en móvil y escritorio
 - Internacionalización ES/EN con cambio en caliente
 - Notificaciones temporales no bloqueantes
+- Fila de modos bajo la cabecera para elegir el tipo de autómata (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
+  Ulam-Warburton, Langton, WireWorld | 3D); en pantallas angostas quedan solo los íconos. El panel izquierdo abre con
+  las opciones del modo elegido: Reglas en Life-like 2D, o el panel propio de cada modo especial
 - Indicador de modo activo con detalles de regla
+- Paletas de colores predefinidas (Clásica, Océano, Fuego, Bosque, Neón, Viridis, Monocromo) en el panel Efectos: fijan
+  los colores de muerta, nacida, viva y muriendo, y la rampa de decaimiento de Generations y del modo 3D. Editar un
+  color la deja como Personalizada; los modos que se activan después la respetan, y la elección se guarda en el
+  navegador (`localStorage`)
+- Paletas propias para los modos cuyos colores tienen significado, en el panel de cada uno, con una muestra por estado:
+  WireWorld (cabeza, cola y conductor: Clásica, Cobre, Circuito, Neón, Monocromo), RD-2D (de 1 a 4 fronteras abiertas)
+  y Langton (un color por estado de la regla: Arcoíris o rampas Fuego, Océano, Viridis, Monocromo). Cada elección se
+  guarda por separado
 - Overlay de rendimiento (tecla I): gen/s, pasos por frame, fps, jitter, step ms, render ms; botón para copiar la
   lectura con su contexto (modo, grid, zoom, velocidad, navegador)
 - Overlay de gráfico de población (tecla P): evolución de células por generación, con downsampling de toda la corrida
@@ -136,6 +156,17 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 | Escape                                | Cancela selección, patrón activo o bote de pintura |
 | Delete                                | Borra el contenido de la selección                 |
 | R                                     | Rota el patrón seleccionado                        |
+
+En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda (se siembra):
+
+| Acción                              | Resultado                       |
+|-------------------------------------|---------------------------------|
+| Arrastrar                           | Rota la cámara                  |
+| Clic derecho o Shift + Arrastrar    | Desplaza la cámara              |
+| Rueda / Pellizco                    | Acerca o aleja                  |
+| Doble clic                          | Vuelve al encuadre inicial      |
+| A                                   | Siembra de nuevo                |
+| G                                   | Bordes de los cubos (opción del panel 3D) |
 
 ### Atajos Globales
 
@@ -231,7 +262,9 @@ calientes recorren por columna.
 Los motores multiestado del grid rectangular (RD-2D, Langton, WireWorld, Generations) mantienen un `stateGrid` propio
 sincronizado con el grid binario y colorean vía `renderer.setColorProvider(fn, {columns, palette})`. Triangle y
 Hexagonal tienen geometría propia: traen su grid manager y su renderer, que reemplaza al del autómata mientras el modo
-está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager.
+está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager. El modo 3D también reemplaza el
+renderer: un canvas WebGL2 cubre el área del canvas y recibe el mouse para la cámara, el volumen vive en su propio
+motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`).
 
 ### Bus de Eventos
 
@@ -264,7 +297,7 @@ la constante `Events` del mismo módulo.
 El navegador cachea el módulo — activaciones posteriores del mismo modo no producen ninguna
 petición de red adicional.
 
-Los modos Triangle y Hexagonal usan `Promise.all([...])` para cargar en paralelo todos sus
+Los modos Triangle, Hexagonal y 3D usan `Promise.all([...])` para cargar en paralelo todos sus
 módulos (engine, grid manager y renderer).
 
 ---
@@ -315,6 +348,7 @@ automaton/
     │       ├── langton-engine.js       # Langton multi-agente multi-color
     │       ├── wireworld-engine.js     # WireWorld 4 estados
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
+    │       ├── automaton3d-engine.js   # Motor 3D S/B/C/N: paso incremental con salteo del vacío
     │       ├── triangle-engine.js      # Motor ETA, paso por columna
     │       ├── triangle-step-wasm.js   # Paso de Triangle en WASM SIMD (grids sobre su memoria)
     │       ├── triangle-step.wat       # Fuente WAT del paso de Triangle (embebido en base64)
@@ -327,6 +361,8 @@ automaton/
     │   ├── hex-renderer.js             # Hexagonal: por píxeles (radio chico) o path vectorial
     │   ├── triangle-renderer.js        # Canvas 2D para grid triangular (fallback)
     │   ├── triangle-webgl2-renderer.js # WebGL2 instanced para grid triangular
+    │   ├── volume-webgl2-renderer.js   # Modo 3D: ray marching del volumen en WebGL2
+    │   ├── orbit-camera.js             # Cámara orbital del modo 3D (rotar, desplazar, acercar)
     │   └── visible-viewport.js         # Región visible del canvas: Hex y Triangle dibujan solo lo visible
     │
     ├── app/
@@ -339,6 +375,9 @@ automaton/
     ├── config/
     │   ├── rules.js                    # Utilidades de parseo B/S (parseRuleString, etc.)
     │   ├── rules-loader.js             # Singleton rulesLoader, emite rules:loaded
+    │   ├── rules3d.js                  # Reglas 3D S/B/C/N: parseo y ejemplos con su siembra
+    │   ├── palettes.js                 # Paletas por estado compartidas (2D y 3D) y rampa de decaimiento
+    │   ├── mode-palettes.js            # Paletas propias de WireWorld, RD-2D y Langton
     │   ├── patterns.js                 # PatternManager, rotateMatrix, getPatternWithRotation
     │   └── pattern-loader.js           # Singleton patternLoader, emite patterns:loaded
     │
@@ -352,6 +391,7 @@ automaton/
         ├── display-controller.js       # Header: regla, vecindad, modo activo
         ├── special-mode-controller.js  # Activación/desactivación de modos especiales
         ├── special-mode-ui.js          # Paneles, toggles, indicadores de modo
+        ├── ca3d-controller.js          # Panel del modo 3D: regla, volumen, siembra y vista
         ├── grid-controller.js          # Dimensiones del grid, zoom, autofit
         ├── grid-fit.js                 # Tamaño de grid que entra en pantalla por geometría (rect, triángulo, hex)
         ├── import-export-controller.js # Importación RLE, MC y MCL; exportación RLE y MCL
@@ -419,4 +459,7 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
 - Autómatas de Wolfram: [Wikipedia](https://en.wikipedia.org/wiki/Elementary_cellular_automaton)
 - Autómata triangular: [triangular-automata.net](https://triangular-automata.net)
 - Louis Kauffman: [Mathematics Genealogy](https://www.mathgenealogy.org/id.php?id=4492)
+- Autómatas 3D: [Softology](https://softologyblog.wordpress.com/2019/12/28/3d-cellular-automata-3/),
+  [TanTanDev/3d_celluar_automata](https://github.com/TanTanDev/3d_celluar_automata),
+  [williamyang98/3D-Cellular-Automata](https://github.com/williamyang98/3D-Cellular-Automata)
 - Ruliología: [Wolframcloud](https://www.wolframcloud.com/obj/international-essays/Published/WhatIsRuliology_ES.nb)

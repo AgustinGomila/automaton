@@ -3,6 +3,7 @@ import {rulesLoader} from '../config/rules-loader.js';
 import {formatNeighborCounts} from '../config/rules.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
+import {getModePalette, PaletteMode} from '../config/mode-palettes.js';
 
 /**
  * DisplayController — Gestiona todas las actualizaciones del DOM informativo.
@@ -87,16 +88,19 @@ class DisplayController {
                 break;
             }
 
-            case M.WIREWORLD:
+            case M.WIREWORLD: {
+                // Leyenda con los colores de la paleta elegida para WireWorld
+                const ww = getModePalette(PaletteMode.WIREWORLD);
                 this._setTitle(t('app.title.wireworld'));
                 this._setH1('fas fa-bolt', t('header.title', {ruleName: 'WireWorld'}));
                 this._setRulesSpecific(`
-                    <p><span style="color:#eab308"><i class="fas fa-minus"></i> ${t('wireworld.conductor')}</span> → ${t('wireworld.head_if')}</p>
-                    <p><span style="color:#60a5fa"><i class="fas fa-circle"></i> ${t('wireworld.head')}</span> → ${t('wireworld.tail')}</p>
-                    <p><span style="color:#f97316"><i class="fas fa-circle"></i> ${t('wireworld.tail')}</span> → ${t('wireworld.conductor')}</p>
+                    <p><span style="color:${ww.conductor}"><i class="fas fa-minus"></i> ${t('wireworld.conductor')}</span> → ${t('wireworld.head_if')}</p>
+                    <p><span style="color:${ww.head}"><i class="fas fa-circle"></i> ${t('wireworld.head')}</span> → ${t('wireworld.tail')}</p>
+                    <p><span style="color:${ww.tail}"><i class="fas fa-circle"></i> ${t('wireworld.tail')}</span> → ${t('wireworld.conductor')}</p>
                 `);
                 this._setNeighborhoodText(t('wireworld.neighborhood', {wrap}));
                 break;
+            }
 
             case M.ULAM_WARBURTON:
                 this._setTitle(t('app.title.uw'));
@@ -135,6 +139,22 @@ class DisplayController {
                     <p class="notation">${t('header.rules.notation')} <span class="highlight">${hi?.ruleString ?? ''}</span></p>
                 `);
                 this._setNeighborhoodText(t('hex.neighborhood', {wrap}));
+                break;
+            }
+
+            case M.CA3D: {
+                const ci = info ?? {ruleString: '', states: 2, neighborhood: 'M', size: 0};
+                const [survive = '', birth = ''] = ci.ruleString.split('/');
+                const list = (v) => v ? v.replaceAll(',', ', ') : '—';
+                this._setTitle(t('app.title.ca3d', {rule: ci.ruleString}));
+                this._setH1('fas fa-cube', t('header.title', {ruleName: `3D ${ci.ruleString}`}));
+                this._setRulesSpecific(`
+                    <p><span class="survival"><i class="fas fa-heart"></i> ${t('header.rules.survival')}</span> ${list(survive)} ${t('header.rules.neighbors')}</p>
+                    <p><span class="birth"><i class="fas fa-seedling"></i> ${t('header.rules.birth')}</span> ${list(birth)} ${t('header.rules.neighbors')}</p>
+                    <p><span class="ca3d-states"><i class="fas fa-layer-group"></i> ${t('ca3d.states')}</span> ${ci.states}</p>
+                    <p class="notation">${t('header.rules.notation')} <span class="highlight">${ci.ruleString}</span></p>
+                `);
+                this._setNeighborhoodText(this._ca3dNeighborhoodText(ci));
                 break;
             }
 
@@ -188,7 +208,10 @@ class DisplayController {
         };
 
         const mode = this.automaton.specialMode;
-        if (templates[mode]) {
+        if (mode === M.CA3D) {
+            const ci = this.automaton.ca3dEngine?.getInfo();
+            el.innerHTML = `<i class="fas fa-cube"></i> ${ci ? this._ca3dNeighborhoodText(ci) : ''}`;
+        } else if (templates[mode]) {
             el.innerHTML = templates[mode];
         } else if (this.automaton.neighborhoodType === NeighborhoodType.CUSTOM) {
             const n = this.automaton.core?.neighborhood?.getInfo()?.neighborCount ?? 0;
@@ -261,6 +284,14 @@ class DisplayController {
     _setNeighborhoodText(text) {
         const el = document.getElementById('neighborhoodText');
         if (el) el.textContent = text;
+    }
+
+    /** Vecindad, volumen y bordes (∞ toroidal, □ cerrado) del modo 3D. */
+    _ca3dNeighborhoodText(info) {
+        return t(info.neighborhood === 'VN' ? 'ca3d.neighborhood.vn' : 'ca3d.neighborhood.moore', {
+            size: info.size,
+            wrap: info.wrap === false ? '□' : '∞'
+        });
     }
 
     _wrapSymbol() {

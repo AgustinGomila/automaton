@@ -201,6 +201,8 @@ class GridController {
      *   se pudo medir o ya tenía ese tamaño
      */
     _fitToScreen() {
+        // 3D: el volumen tiene su propio tamaño y su lienzo sigue al área solo
+        if (this.automaton.specialMode === SpecialEngineManager.MODES.CA3D) return null;
         const area = measureCanvasArea();
         if (!area) return null;
 

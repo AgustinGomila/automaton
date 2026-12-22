@@ -68,39 +68,6 @@ class RuleController {
         return s.length > 0 && s.length <= 2000 && /[a-z/]/i.test(s);
     }
 
-    /**
-     * Pegado de una regla completa: en los campos B y S, o en cualquier lugar que no
-     * sea editable con "Personalizada" seleccionada. Lo demás sigue su curso (pegar
-     * conteos en un campo, texto en otros inputs).
-     * @param {ClipboardEvent} e
-     */
-    _onPaste(e) {
-        const text = e.clipboardData?.getData('text/plain') ?? '';
-        if (!RuleController._looksLikeFullRule(text)) return;
-
-        const target = e.target;
-        const inRuleField = RuleController._ruleFields().includes(target);
-        if (!inRuleField) {
-            const editable = target instanceof HTMLElement
-                && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-            if (editable || document.getElementById('ruleSelector')?.value !== 'custom') return;
-        }
-
-        e.preventDefault();
-        this._applyPastedRule(text.trim());
-    }
-
-    async _applyPastedRule(text) {
-        const rule = text.replace(/\s+/g, '');
-        const {status, notation} = await this._onApplyRuleText(rule);
-        if (status === 'applied') {
-            this._onShowNotification?.(t('notif.rule.pasted', {rule: notation}), 'info', 2500);
-        } else {
-            const key = status === 'locked' ? 'notif.rule.pasteNotApplied' : 'notif.rule.pasteUnsupported';
-            this._onShowNotification?.(t(key, {rule}), 'warning', 4000);
-        }
-    }
-
     /** @returns {HTMLInputElement[]} campos B y S de la regla custom */
     static _ruleFields() {
         return ['birthInput', 'survivalInput'].map(id => document.getElementById(id)).filter(Boolean);
@@ -167,6 +134,39 @@ class RuleController {
             input.value = formatNeighborCounts(parseNeighborCounts(input.value, limit), limit);
         } catch {
             // inválido: el error se muestra al aplicar
+        }
+    }
+
+    /**
+     * Pegado de una regla completa: en los campos B y S, o en cualquier lugar que no
+     * sea editable con "Personalizada" seleccionada. Lo demás sigue su curso (pegar
+     * conteos en un campo, texto en otros inputs).
+     * @param {ClipboardEvent} e
+     */
+    _onPaste(e) {
+        const text = e.clipboardData?.getData('text/plain') ?? '';
+        if (!RuleController._looksLikeFullRule(text)) return;
+
+        const target = e.target;
+        const inRuleField = RuleController._ruleFields().includes(target);
+        if (!inRuleField) {
+            const editable = target instanceof HTMLElement
+                && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+            if (editable || document.getElementById('ruleSelector')?.value !== 'custom') return;
+        }
+
+        e.preventDefault();
+        this._applyPastedRule(text.trim());
+    }
+
+    async _applyPastedRule(text) {
+        const rule = text.replace(/\s+/g, '');
+        const {status, notation} = await this._onApplyRuleText(rule);
+        if (status === 'applied') {
+            this._onShowNotification?.(t('notif.rule.pasted', {rule: notation}), 'info', 2500);
+        } else {
+            const key = status === 'locked' ? 'notif.rule.pasteNotApplied' : 'notif.rule.pasteUnsupported';
+            this._onShowNotification?.(t(key, {rule}), 'warning', 4000);
         }
     }
 

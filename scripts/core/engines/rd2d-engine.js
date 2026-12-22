@@ -21,31 +21,15 @@
  * Column-major:  index = x * gridHeight + y
  * Consistente con GridRenderer y GridManager.
  */
+import {getModePalette, PaletteMode} from '../../config/mode-palettes.js';
+
 
 class RD2DEngine {
-
-    /**
-     * Paleta de colores por número de fronteras abiertas (0-4 bits activos).
-     */
-    static COLORS = [
-        null,       // 0 fronteras — vacío
-        '#ef4444',  // 1 frontera  — rojo
-        '#f97316',  // 2 fronteras — naranja
-        '#eab308',  // 3 fronteras — amarillo
-        '#22c55e',  // 4 fronteras — verde
-    ];
-
-    /**
-     * COLORS indexada por estado (0-15) en lugar de por nº de fronteras: la
-     * paleta por estado que consume el path pixel del renderer. Equivale a
-     * _colorProvider (estado 0 → null = fondo).
-     */
-    static STATE_PALETTE = Array.from({length: 16}, (_, s) =>
-        s ? (this.COLORS[this.countBorders(s)] ?? '#94a3b8') : null);
 
     constructor(automaton) {
         this.automaton = automaton;
         this.isActive = false;
+        this._buildColors();
 
         this.gridWidth = 0;
         this.gridHeight = 0;
@@ -87,7 +71,7 @@ class RD2DEngine {
 
         this.automaton.renderer.setColorProvider(
             (idx) => this._colorProvider(idx),
-            {columns: () => this.stateGrid, palette: () => RD2DEngine.STATE_PALETTE}
+            {columns: () => this.stateGrid, palette: () => this.statePalette}
         );
         console.debug(`🔵 RD-2D activado, ${this.gridWidth}×${this.gridHeight}`);
         return this;
@@ -355,9 +339,25 @@ class RD2DEngine {
         const y = cellIndex % gh;
         const state = this.stateGrid[x]?.[y];
         if (!state) return null;
-        let count = 0;
-        for (let i = 0; i < 4; i++) count += (state >> i) & 1;
-        return RD2DEngine.COLORS[count] ?? '#94a3b8';
+        return this.statePalette[state];
+    }
+
+    /**
+     * Colores con la paleta elegida para RD-2D (config/mode-palettes.js):
+     * borderColors por nº de fronteras abiertas (0 → null = fondo) y
+     * statePalette indexada por estado 0-15, la que consume el path pixel del
+     * renderer y _colorProvider.
+     */
+    _buildColors() {
+        const {borders} = getModePalette(PaletteMode.RD2D);
+        this.borderColors = [null, ...borders];
+        this.statePalette = Array.from({length: 16}, (_, s) => this.borderColors[RD2DEngine.countBorders(s)]);
+    }
+
+    /** Relee la paleta elegida (selector del panel); el renderer la toma en el próximo render. */
+    applyPalette() {
+        this._buildColors();
+        this.automaton.renderer?.markAllDirty?.();
     }
 
     /**

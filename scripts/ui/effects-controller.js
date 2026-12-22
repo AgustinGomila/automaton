@@ -1,11 +1,32 @@
+import {t} from './i18n.js';
+import {
+    CUSTOM_PALETTE_ID,
+    getActivePalette,
+    markActivePaletteCustom,
+    PALETTES,
+    setActiveColor,
+    setActivePalette
+} from '../config/palettes.js';
+
+/** Swatches binarios: id del input, id del swatch, clave en la paleta y propiedad del renderer. */
+const BINARY_SWATCHES = Object.freeze([
+    {id: 'colorDead', swatchId: 'swatchDead', key: 'dead', prop: 'colorDead'},
+    {id: 'colorBorn', swatchId: 'swatchBorn', key: 'born', prop: 'colorBorn'},
+    {id: 'colorAlive', swatchId: 'swatchAlive', key: 'alive', prop: 'colorAlive'},
+    {id: 'colorDying', swatchId: 'swatchDying', key: 'dying', prop: 'colorDying'},
+]);
+
 /**
  * EffectsController — Gestión del efecto de actividad y el área de influencia.
  *
  * Responsabilidades:
  *   - Toggle del efecto de actividad (colores dead/born/alive/dying)
  *   - Toggle del área de influencia de patrones
+ *   - Paletas predefinidas (config/palettes.js): el selector fija los 4 colores
+ *     y la rampa de decaimiento de Generations y del modo 3D
  *   - Sincronización del bloque de color swatches (binario ↔ Generations)
- *   - Color pickers de los 4 estados binarios y de Generations
+ *   - Color pickers de los 4 estados binarios y de Generations (editar uno
+ *     deja la paleta como "Personalizada")
  *
  * Dependencias externas (inyectadas):
  *   - automaton              — instancia de CellularAutomaton
@@ -86,6 +107,73 @@ class EffectsController {
             () => this.toggleActivityEffect()
         );
         this._bindActivityColorPickers();
+
+        const paletteSelect = document.getElementById('paletteSelect');
+        if (paletteSelect) {
+            this._fillPaletteSelect();
+            this._addEventListener(paletteSelect, 'change', () => {
+                if (paletteSelect.value !== CUSTOM_PALETTE_ID) this.applyPalette(paletteSelect.value);
+            });
+        }
+        // Paleta guardada de una sesión anterior: el renderer arrancó con la Clásica
+        this._applyActivePalette();
+    }
+
+    // =========================================
+    // PALETAS
+    // =========================================
+
+    /**
+     * Aplica una paleta predefinida a todos los modos: los 4 colores del renderer
+     * activo, los swatches, y la rampa de Generations si está activo. El modo 3D
+     * y los que se activen después leen la paleta activa.
+     * @param {string} id — id de PALETTES
+     */
+    applyPalette(id) {
+        setActivePalette(id);
+        this._applyActivePalette();
+    }
+
+    /** Lleva la paleta activa al renderer, los swatches, Generations y el selector. */
+    _applyActivePalette() {
+        const palette = getActivePalette();
+        const renderer = this.automaton.renderer;
+        for (const {id: inputId, swatchId, key, prop} of BINARY_SWATCHES) {
+            if (renderer) renderer[prop] = palette[key];
+            const input = document.getElementById(inputId);
+            const swatch = document.getElementById(swatchId);
+            if (input) input.value = palette[key];
+            swatch?.style.setProperty('--swatch-color', palette[key]);
+        }
+        const generations = this.automaton.generationsEngine;
+        if (generations?.isActive) {
+            generations.rebuildPalette();
+            this.syncActivityColorsBlock(true);
+        }
+        this._syncPaletteSelect();
+        this.automaton._markAllDirty();
+        this.automaton.render();
+    }
+
+    /** Opciones del selector: las predefinidas y "Personalizada" (solo indicativa). */
+    _fillPaletteSelect() {
+        const select = document.getElementById('paletteSelect');
+        if (!select) return;
+        const options = PALETTES.map(p => {
+            const o = new Option(t(`palette.${p.id}`), p.id);
+            o.dataset.i18n = `palette.${p.id}`;
+            return o;
+        });
+        const custom = new Option(t('palette.custom'), CUSTOM_PALETTE_ID);
+        custom.dataset.i18n = 'palette.custom';
+        custom.hidden = true;   // no se elige: aparece al editar un swatch
+        select.replaceChildren(...options, custom);
+        this._syncPaletteSelect();
+    }
+
+    _syncPaletteSelect() {
+        const select = document.getElementById('paletteSelect');
+        if (select) select.value = getActivePalette().id;
     }
 
     /** Libera los listeners de swatches gestionados localmente. */
@@ -164,30 +252,31 @@ class EffectsController {
         if (!swatchesContainer) return;
 
         if (!generationsActive) {
-            // Restaurar swatches binarios originales
+            // Restaurar swatches binarios con los colores de la paleta activa
+            const p = getActivePalette();
             swatchesContainer.innerHTML = `
                 <div class="activity-swatch-item">
-                    <div class="activity-swatch" id="swatchDead" data-state="dead" style="--swatch-color:#0f172a" title="Muerto (0→0)">
+                    <div class="activity-swatch" id="swatchDead" data-state="dead" style="--swatch-color:${p.dead}" title="Muerto (0→0)">
                         <span class="activity-swatch-label">0</span>
-                        <input type="color" value="#0f172a" id="colorDead">
+                        <input type="color" value="${p.dead}" id="colorDead">
                     </div>
                 </div>
                 <div class="activity-swatch-item">
-                    <div class="activity-swatch" id="swatchBorn" data-state="born" style="--swatch-color:#b9b610" title="Naciendo (0→1)">
+                    <div class="activity-swatch" id="swatchBorn" data-state="born" style="--swatch-color:${p.born}" title="Naciendo (0→1)">
                         <span class="activity-swatch-label">+1</span>
-                        <input type="color" value="#b9b610" id="colorBorn">
+                        <input type="color" value="${p.born}" id="colorBorn">
                     </div>
                 </div>
                 <div class="activity-swatch-item">
-                    <div class="activity-swatch" id="swatchAlive" data-state="alive" style="--swatch-color:#059669" title="Vivo (1→1)">
+                    <div class="activity-swatch" id="swatchAlive" data-state="alive" style="--swatch-color:${p.alive}" title="Vivo (1→1)">
                         <span class="activity-swatch-label">1</span>
-                        <input type="color" value="#059669" id="colorAlive">
+                        <input type="color" value="${p.alive}" id="colorAlive">
                     </div>
                 </div>
                 <div class="activity-swatch-item">
-                    <div class="activity-swatch" id="swatchDying" data-state="dying" style="--swatch-color:#ef4444" title="Muriendo (1→0)">
+                    <div class="activity-swatch" id="swatchDying" data-state="dying" style="--swatch-color:${p.dying}" title="Muriendo (1→0)">
                         <span class="activity-swatch-label">−1</span>
-                        <input type="color" value="#ef4444" id="colorDying">
+                        <input type="color" value="${p.dying}" id="colorDying">
                     </div>
                 </div>`;
             this._bindActivityColorPickers();
@@ -221,6 +310,8 @@ class EffectsController {
                 const color = input.value;
                 swatch.style.setProperty('--swatch-color', color);
                 engine._palette[i] = i === 0 ? null : color;
+                markActivePaletteCustom();
+                this._syncPaletteSelect();
                 this.automaton._markAllDirty();
                 this.automaton.render();
             });
@@ -236,15 +327,8 @@ class EffectsController {
      * Se llama al init y al restaurar el bloque binario desde syncActivityColorsBlock.
      */
     _bindActivityColorPickers() {
-        const map = [
-            {id: 'colorDead', swatchId: 'swatchDead', prop: 'colorDead'},
-            {id: 'colorBorn', swatchId: 'swatchBorn', prop: 'colorBorn'},
-            {id: 'colorAlive', swatchId: 'swatchAlive', prop: 'colorAlive'},
-            {id: 'colorDying', swatchId: 'swatchDying', prop: 'colorDying'},
-        ];
-
         this._clearSwatchListeners();
-        for (const {id, swatchId, prop} of map) {
+        for (const {id, swatchId, key, prop} of BINARY_SWATCHES) {
             const input = document.getElementById(id);
             const swatch = document.getElementById(swatchId);
             if (!input || !swatch) continue;
@@ -253,6 +337,9 @@ class EffectsController {
                 const color = input.value;
                 swatch.style.setProperty('--swatch-color', color);
                 this.automaton.renderer[prop] = color;
+                // La paleta activa sigue al swatch: los modos que se activen después lo respetan
+                setActiveColor(key, color);
+                this._syncPaletteSelect();
                 this.automaton._markAllDirty();
                 this.automaton.render();
             });

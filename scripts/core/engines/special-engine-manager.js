@@ -16,6 +16,7 @@
  */
 
 import {AppConfig} from '../../utils/config.js';
+import {getActivePalette} from '../../config/palettes.js';
 
 /**
  * Eje de evolución del motor Wolfram (autómata 1D que se dibuja fila a fila).
@@ -40,7 +41,8 @@ class SpecialEngineManager {
         ULAM_WARBURTON: 'ulam-warburton',
         LANGTON: 'langton',
         WIREWORLD: 'wireworld',
-        GENERATIONS: 'generations'
+        GENERATIONS: 'generations',
+        CA3D: 'ca3d'
     });
 
     constructor({
@@ -55,6 +57,8 @@ class SpecialEngineManager {
         this._getGridHeight = getGridHeight || (() => AppConfig.GRID.DEFAULT_HEIGHT);
         this._getCellSize = getCellSize;
         this._getAutomaton = getAutomaton;
+        this._measureArea = () => null;
+        this._readSeed3D = () => ({radius: 8, density: 0.3});
 
         this.specialMode = null;
         this._specialEngineLoaded = false;
@@ -67,6 +71,7 @@ class SpecialEngineManager {
         this.langtonEngine = null;
         this.wireworldEngine = null;
         this.generationsEngine = null;
+        this.ca3dEngine = null;
 
         this._originalRenderer = null;
         this._originalCore = null;
@@ -102,6 +107,8 @@ class SpecialEngineManager {
                 return this._describeTriangleStep();
             case SpecialEngineManager.MODES.HEXAGONAL:
                 return this._describeHexStep();
+            case SpecialEngineManager.MODES.CA3D:
+                return this._describeCA3DStep();
             default:
                 return null;
         }
@@ -158,6 +165,25 @@ class SpecialEngineManager {
         };
     }
 
+    _describeCA3DStep() {
+        const engine = this.ca3dEngine;
+        if (!engine?.isActive) return null;
+        engine.step();
+        const population = engine.getPopulation();
+        return {
+            // Volumen vacío: nada puede nacer (B0 aparte), se detiene como Wolfram
+            continued: population > 0 || engine.rule.birth[0] === 1,
+            label: '3D',
+            stopMessage: '3D: sin células',
+            generation: engine.generation,
+            changedCells: [],
+            population,
+            // El renderer sube el volumen entero y compara con la subida anterior
+            markDirtyFromCells: false,
+            skipActivity: true
+        };
+    }
+
     // =========================================
     // INFO DEL MOTOR ACTIVO
     // =========================================
@@ -180,6 +206,10 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
             return this.triangleEngine.gridManager.countPopulation();
         }
+        // 3D: contador incremental del motor, O(1)
+        if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
+            return this.ca3dEngine.getPopulation();
+        }
         return null;
     }
 
@@ -192,6 +222,9 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
             const {width, height} = this.triangleEngine.gridManager;
             return width * height;
+        }
+        if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
+            return this.ca3dEngine.n;
         }
         return null;
     }
@@ -223,9 +256,24 @@ class SpecialEngineManager {
                 return {mode, info: this.langtonEngine?.getInfo() ?? null};
             case SpecialEngineManager.MODES.GENERATIONS:
                 return {mode, info: this.generationsEngine?.getInfo() ?? null};
+            case SpecialEngineManager.MODES.CA3D:
+                return {mode, info: this.ca3dEngine?.getInfo() ?? null};
             default:
                 return {mode, info: null};
         }
+    }
+
+    /**
+     * Proveedores de la UI para el modo 3D (el núcleo no importa de ui/).
+     * @param {Object} providers
+     * @param {() => ({w: number, h: number}|null)} providers.measureArea — área
+     *   disponible para el canvas: el volumen se dibuja en ella, no en el grid 2D
+     * @param {() => {radius: number, density: number}} providers.readSeed — siembra
+     *   del panel 3D (Aleatorio en el modo 3D)
+     */
+    configure3D({measureArea, readSeed}) {
+        if (measureArea) this._measureArea = measureArea;
+        if (readSeed) this._readSeed3D = readSeed;
     }
 
     // =========================================
@@ -244,6 +292,7 @@ class SpecialEngineManager {
         this.langtonEngine?.deactivate?.();
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
+        this.ca3dEngine?.deactivate?.();
         this._restoreOriginals();
 
         if (engineName === SpecialEngineManager.MODES.RD2D) {
@@ -311,9 +360,8 @@ class SpecialEngineManager {
 
             const prevRenderer = this._getRenderer();
             const showActivityEffect = prevRenderer?.getConfig('showActivityEffect') ?? true;
-            const colorAlive = document.getElementById('colorAlive')?.value ?? AppConfig.RENDER.COLOR_ALIVE;
-            const colorBorn = document.getElementById('colorBorn')?.value ?? AppConfig.RENDER.COLOR_BORN;
-            const colorDying = document.getElementById('colorDying')?.value ?? AppConfig.RENDER.COLOR_DYING;
+            // Colores de la paleta activa (panel "Efectos"), compartida por todos los modos
+            const {alive: colorAlive, born: colorBorn, dying: colorDying, dead: colorDead} = getActivePalette();
 
             const rendererOptions = {
                 canvas, container,
@@ -321,7 +369,7 @@ class SpecialEngineManager {
                 showGrid: prevRenderer?.getConfig('showGrid') ?? false,
                 showActivityEffect,
                 colorAlive,
-                colorDead: '#0f172a',
+                colorDead,
                 colorGrid: 'rgba(255,255,255,0.1)',
                 colorBorn,
                 colorDying
@@ -372,9 +420,8 @@ class SpecialEngineManager {
 
             const prevRenderer = this._getRenderer();
             const showActivityEffect = prevRenderer?.getConfig('showActivityEffect') ?? true;
-            const colorAlive = document.getElementById('colorAlive')?.value ?? AppConfig.RENDER.COLOR_ALIVE;
-            const colorBorn = document.getElementById('colorBorn')?.value ?? AppConfig.RENDER.COLOR_BORN;
-            const colorDying = document.getElementById('colorDying')?.value ?? AppConfig.RENDER.COLOR_DYING;
+            // Colores de la paleta activa (panel "Efectos"), compartida por todos los modos
+            const {alive: colorAlive, born: colorBorn, dying: colorDying, dead: colorDead} = getActivePalette();
 
             const hexRenderer = new HexRenderer({
                 canvas, container,
@@ -382,7 +429,7 @@ class SpecialEngineManager {
                 showGrid: prevRenderer?.getConfig('showGrid') ?? false,
                 showActivityEffect,
                 colorAlive,
-                colorDead: '#0f172a',
+                colorDead,
                 colorGrid: 'rgba(255,255,255,0.1)',
                 colorBorn,
                 colorDying
@@ -400,6 +447,46 @@ class SpecialEngineManager {
                 const cellSizeDisplay2 = document.getElementById('cellSizeValue');
                 if (cellSizeDisplay2) cellSizeDisplay2.textContent = `${cs}px`;
             }
+
+        } else if (engineName === SpecialEngineManager.MODES.CA3D) {
+            const [
+                {Automaton3DEngine},
+                {VolumeWebGL2Renderer}
+            ] = await Promise.all([
+                import('./automaton3d-engine.js'),
+                import('../../rendering/volume-webgl2-renderer.js')
+            ]);
+            if (!VolumeWebGL2Renderer.isSupported()) throw new Error('WebGL2 no disponible');
+
+            const currentRenderer = this._getRenderer();
+            currentRenderer?._destroyGridOverlay?.();
+            this._originalRenderer = currentRenderer;
+            this._originalCore = this._getCore();
+
+            const canvas = document.getElementById('canvas');
+            const ctx2d = canvas.getContext('2d');
+            if (ctx2d) ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+
+            // La cosmética del panel "Efectos" (paleta activa) sigue valiendo en 3D
+            const palette = getActivePalette();
+            const renderer = new VolumeWebGL2Renderer({
+                canvas,
+                container: document.getElementById('canvas-container'),
+                measureArea: this._measureArea,
+                // Borde de los cubos: opción propia del modo 3D (apagada por defecto), no
+                // la grilla 2D; CA3DController la aplica desde su panel
+                showGrid: false,
+                showActivityEffect: currentRenderer?.getConfig?.('showActivityEffect') ?? true,
+                colorDead: palette.dead,
+                colorAlive: palette.alive,
+                colorBorn: palette.born,
+                colorDying: palette.dying
+            });
+            this._setRenderer(renderer);
+            // Al volver (o pasar a otro modo) hay que liberar su contexto WebGL y su capa
+            this._destroyRendererOnRestore = true;
+            this.ca3dEngine = new Automaton3DEngine();
+            this.specialMode = SpecialEngineManager.MODES.CA3D;
         }
 
         this._specialEngineLoaded = true;
@@ -433,6 +520,10 @@ class SpecialEngineManager {
             this.triangleEngine.resize(w, h);
             handledRenderer = true;
 
+        } else if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
+            // El volumen no depende del grid 2D; el renderer sigue al área disponible
+            handledRenderer = true;
+
         } else if (this.specialMode === M.HEXAGONAL && this.hexEngine?.isActive) {
             this.hexEngine.gridManager?.resize(w, h);
             this.hexEngine._newGrid = Array.from(
@@ -463,7 +554,8 @@ class SpecialEngineManager {
      */
     usesOwnWorker() {
         return this.specialMode === SpecialEngineManager.MODES.TRIANGLE ||
-            this.specialMode === SpecialEngineManager.MODES.HEXAGONAL;
+            this.specialMode === SpecialEngineManager.MODES.HEXAGONAL ||
+            this.specialMode === SpecialEngineManager.MODES.CA3D;
     }
 
     /**
@@ -479,6 +571,10 @@ class SpecialEngineManager {
     onCellSizeChange(gridWidth, gridHeight, newSize) {
         if (this.specialMode === SpecialEngineManager.MODES.TRIANGLE && this.triangleEngine?.isActive) {
             this._getRenderer().resize(gridWidth, newSize);
+            return {handled: true};
+        }
+        // 3D: el zoom es de la cámara (rueda), el de celdas no aplica
+        if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
             return {handled: true};
         }
         return {handled: false};
@@ -525,6 +621,10 @@ class SpecialEngineManager {
             const changed = this.hexEngine.gridManager.setCell(coords.col, coords.row, state);
             return {handled: true, changed: !!changed, dirtyX: coords.col, dirtyY: coords.row};
         }
+        // 3D: sin dibujo celda a celda (se siembra)
+        if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
+            return {handled: true, changed: false, dirtyX: 0, dirtyY: 0};
+        }
         return {handled: false, changed: false, dirtyX: 0, dirtyY: 0};
     }
 
@@ -540,6 +640,9 @@ class SpecialEngineManager {
         }
         if (this.specialMode === M.HEXAGONAL && this.hexEngine?.isActive) {
             return this.hexEngine.gridManager.countPopulation();
+        }
+        if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
+            return this.ca3dEngine.getPopulation();
         }
         return null;
     }
@@ -582,6 +685,7 @@ class SpecialEngineManager {
         this.langtonEngine?.deactivate?.();
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
+        this.ca3dEngine?.deactivate?.();
 
         this.wolframEngine = null;
         this.rd2dEngine = null;
@@ -591,6 +695,7 @@ class SpecialEngineManager {
         this.langtonEngine = null;
         this.wireworldEngine = null;
         this.generationsEngine = null;
+        this.ca3dEngine = null;
         this._originalRenderer = null;
         this._originalCore = null;
         this._getRenderer = null;
@@ -631,6 +736,9 @@ class SpecialEngineManager {
                 return true;
             case SpecialEngineManager.MODES.GENERATIONS:
                 this.generationsEngine?.reset();
+                return true;
+            case SpecialEngineManager.MODES.CA3D:
+                this.ca3dEngine?.clear();
                 return true;
             default:
                 return false;
@@ -680,6 +788,12 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.GENERATIONS && this.generationsEngine?.isActive) {
             this.generationsEngine.randomize(density);
             return {handled: true, population: null, resetLimit: false};
+        }
+        // 3D: la siembra de la regla (caja central con radio y densidad del panel 3D);
+        // la densidad global apunta a llenar el plano, no a una semilla en el volumen
+        if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
+            this.ca3dEngine.reseed(this._readSeed3D());
+            return {handled: true, population: this.ca3dEngine.getPopulation(), resetLimit: true};
         }
         return {handled: false};
     }
@@ -833,6 +947,18 @@ class SpecialEngineManager {
     }
 
     /**
+     * Desactiva el modo 3D y restaura renderer/core originales.
+     */
+    deactivateCA3D() {
+        // Se llama al cambiar a cualquier modo: sin motor 3D no hay nada que restaurar
+        if (!this.ca3dEngine) return;
+        this.ca3dEngine.deactivate();
+        this.ca3dEngine = null;
+        this._restoreOriginals();
+        this._getAutomaton()._resizeRenderer();
+    }
+
+    /**
      * Desactiva el modo hexagonal y restaura renderer/core originales.
      */
     deactivateHex() {
@@ -859,9 +985,12 @@ class SpecialEngineManager {
 
     _restoreOriginals() {
         if (this._originalRenderer) {
+            const replaced = this._getRenderer();
             this._setRenderer(this._originalRenderer);
             this._originalRenderer = null;
+            if (this._destroyRendererOnRestore && replaced !== this._getRenderer()) replaced?.destroy?.();
         }
+        this._destroyRendererOnRestore = false;
         if (this._originalCore) {
             this._setCore(this._originalCore);
             this._originalCore = null;

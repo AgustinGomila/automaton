@@ -42,6 +42,11 @@ internationalization.
   import of circuits in MCL, RLE and Golly macrocell (`.mc`) with their 4 states, and export in MCL
 - **Hexagonal** — Life-like automaton on a hexagonal grid (6 neighbors, odd-r offset coordinates); B/S rules with
   digits 0–6, built-in presets, and free drawing on the hex geometry
+- **3D Automata** — Cubic volume from 32³ to 256³ (128³ by default) with decay rules in `S/B/C/N` notation (26-neighbor
+  Moore or 6-neighbor von Neumann), toroidal or closed edges, 19 examples from Softology and TanTanDev with their
+  seeding, rule editable on the fly, and seeding by radius and density. Viewed with an orbit camera (rotate, pan, zoom,
+  auto-rotate), colored by state, distance to center or live neighbors, with adjustable occlusion and optional cube
+  edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity effect
 
 ### Editing and Interaction
 
@@ -72,6 +77,9 @@ internationalization.
   renders use it from 5% dirty cells upward (below that, JS is faster)
 - **Pixel-based hexagonal rendering**: with small hexagons, a precomputed pixel→cell map and 1× putImageData instead
   of one vector path per cell
+- **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
+  that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
+  texture uploaded whole each generation, with the occlusion neighbors counted in the shader
 - **Set-free activity effect**: born/dying ages are tracked in `Uint32Array` lists + `Uint8Array` flags
 - **Stable blocks** (`stable-tiles.js`): on the main thread, the standard-mode Moore radius 1 step splits the grid
   into 8×8 blocks and skips those that, together with their neighbors, match the state two generations back (still
@@ -106,7 +114,16 @@ Details of each optimization, with measurements and the discarded ones, are in
 - Responsive design: works on mobile and desktop
 - ES/EN internationalization with live switching
 - Non-blocking temporary notifications
+- Mode row below the header to pick the automaton type (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
+  Ulam-Warburton, Langton, WireWorld | 3D); narrow screens show icons only. The left panel opens with the chosen mode's
+  options: Rules in Life-like 2D, or each special mode's own panel
 - Active mode indicator with rule details
+- Predefined color palettes (Classic, Ocean, Fire, Forest, Neon, Viridis, Monochrome) in the Effects panel: they set
+  the dead, born, alive and dying colors, and the decay ramp of Generations and 3D mode. Editing a color makes it
+  Custom; modes activated afterwards follow it, and the choice is saved in the browser (`localStorage`)
+- Own palettes for the modes whose colors carry meaning, in each mode's panel, with a swatch per state: WireWorld
+  (head, tail and conductor: Classic, Copper, Circuit, Neon, Monochrome), RD-2D (1 to 4 open borders) and Langton (one
+  color per rule state: Rainbow or Fire, Ocean, Viridis, Monochrome ramps). Each choice is saved separately
 - Performance overlay (I key): gen/s, steps per frame, fps, jitter, step ms, render ms; button to copy the reading
   with its context (mode, grid, zoom, speed, browser)
 - Population chart overlay (P key): cells per generation evolution, with full-run downsampling
@@ -132,6 +149,17 @@ Details of each optimization, with measurements and the discarded ones, are in
 | Escape                            | Cancel selection, active pattern or paint bucket |
 | Delete                            | Clear the selection content                      |
 | R                                 | Rotate selected pattern                          |
+
+In 3D mode the pointer moves the camera and the volume is not edited cell by cell (it is seeded):
+
+| Action                           | Result                         |
+|----------------------------------|--------------------------------|
+| Drag                             | Rotate the camera              |
+| Right click or Shift + Drag      | Pan the camera                 |
+| Wheel / Pinch                    | Zoom in or out                 |
+| Double click                     | Back to the initial framing    |
+| A                                | Reseed                         |
+| G                                | Cube edges (3D panel option)   |
 
 ### Global Shortcuts
 
@@ -227,7 +255,9 @@ every frame with 1, 2, 4, 8 and 16 steps per frame.
 Multi-state engines on the rectangular grid (RD-2D, Langton, WireWorld, Generations) keep their own `stateGrid`
 synced with the binary grid and color through `renderer.setColorProvider(fn, {columns, palette})`. Triangle and
 Hexagonal have their own geometry: they bring their own grid manager and renderer, which replaces the automaton's
-while the mode is active; resize, zoom, mouse coordinates and drawing are delegated to the grid manager.
+while the mode is active; resize, zoom, mouse coordinates and drawing are delegated to the grid manager. 3D mode also
+replaces the renderer: a WebGL2 canvas covers the canvas area and takes the mouse for the camera, the volume lives in
+its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`).
 
 ### Event Bus
 
@@ -260,7 +290,7 @@ constant of the same module.
 The browser caches the module — subsequent activations of the same mode produce no additional
 network requests.
 
-Triangle and Hexagonal modes use `Promise.all([...])` to load all their modules in parallel
+Triangle, Hexagonal and 3D modes use `Promise.all([...])` to load all their modules in parallel
 (engine, grid manager and renderer).
 
 ---
@@ -311,6 +341,7 @@ automaton/
     │       ├── langton-engine.js       # Multi-agent multi-color Langton's Ant
     │       ├── wireworld-engine.js     # WireWorld 4 states
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
+    │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
     │       ├── triangle-engine.js      # ETA engine, column-major step
     │       ├── triangle-step-wasm.js   # Triangle step in WASM SIMD (grids in its memory)
     │       ├── triangle-step.wat       # WAT source of the Triangle step (embedded as base64)
@@ -323,6 +354,8 @@ automaton/
     │   ├── hex-renderer.js             # Hexagonal: pixel-based (small radius) or vector path
     │   ├── triangle-renderer.js        # Canvas 2D for triangular grid (fallback)
     │   ├── triangle-webgl2-renderer.js # WebGL2 instanced for triangular grid
+    │   ├── volume-webgl2-renderer.js   # 3D mode: WebGL2 ray marching of the volume
+    │   ├── orbit-camera.js             # 3D mode orbit camera (rotate, pan, zoom)
     │   └── visible-viewport.js         # Visible canvas region: Hex and Triangle draw only what is visible
     │
     ├── app/
@@ -335,6 +368,9 @@ automaton/
     ├── config/
     │   ├── rules.js                    # B/S parse utilities (parseRuleString, etc.)
     │   ├── rules-loader.js             # rulesLoader singleton, emits rules:loaded
+    │   ├── rules3d.js                  # 3D S/B/C/N rules: parsing and examples with their seeding
+    │   ├── palettes.js                 # Shared per-state palettes (2D and 3D) and decay ramp
+    │   ├── mode-palettes.js            # Own palettes for WireWorld, RD-2D and Langton
     │   ├── patterns.js                 # PatternManager, rotateMatrix, getPatternWithRotation
     │   └── pattern-loader.js           # patternLoader singleton, emits patterns:loaded
     │
@@ -348,6 +384,7 @@ automaton/
         ├── display-controller.js       # Header: rule, neighborhood, active mode
         ├── special-mode-controller.js  # Special mode activation/deactivation
         ├── special-mode-ui.js          # Panels, toggles, mode indicators
+        ├── ca3d-controller.js          # 3D mode panel: rule, volume, seeding and view
         ├── grid-controller.js          # Grid dimensions, zoom, autofit
         ├── grid-fit.js                 # Grid size that fits on screen per geometry (rect, triangle, hex)
         ├── import-export-controller.js # RLE, MC and MCL import; RLE and MCL export
@@ -415,4 +452,7 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (class
 - Wolfram Automata: [Wikipedia](https://en.wikipedia.org/wiki/Elementary_cellular_automaton)
 - Triangular automata: [triangular-automata.net](https://triangular-automata.net)
 - Louis Kauffman: [Mathematics Genealogy](https://www.mathgenealogy.org/id.php?id=4492)
+- 3D automata: [Softology](https://softologyblog.wordpress.com/2019/12/28/3d-cellular-automata-3/),
+  [TanTanDev/3d_celluar_automata](https://github.com/TanTanDev/3d_celluar_automata),
+  [williamyang98/3D-Cellular-Automata](https://github.com/williamyang98/3D-Cellular-Automata)
 - Ruliology: [Wolfram Writings](https://writings.stephenwolfram.com/2026/01/what-is-ruliology/)

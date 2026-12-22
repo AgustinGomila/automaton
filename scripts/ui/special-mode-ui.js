@@ -1,5 +1,6 @@
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
+import {t} from './i18n.js';
 
 /**
  * SpecialModeUI — Capa de presentación para los modos especiales del autómata.
@@ -60,6 +61,10 @@ class SpecialModeUI {
         this.toggleControls('hexControls', show);
     }
 
+    toggleCA3DControls(show) {
+        this.toggleControls('ca3dControls', show);
+    }
+
     toggleRD2DControls(show) {
         this.toggleControls('.rd2d-info', show, {cssQuery: true, toggleClass: false});
     }
@@ -87,8 +92,8 @@ class SpecialModeUI {
     // =========================================
 
     /**
-     * Actualiza el indicador visual de modo activo, el toggle de Standard,
-     * los acordeones y emite el evento automaton:filterChanged.
+     * Actualiza el indicador visual de modo activo (fila de modos, panel
+     * "Opciones del modo" y `body[data-mode]`) y emite automaton:filterChanged.
      * @param {string} mode — SpecialEngineManager.MODES.X
      */
     updateModeIndicator(mode) {
@@ -107,22 +112,34 @@ class SpecialModeUI {
             eventBus.emit(Events.AUTOMATON_FILTER_CHANGED, {mode, rule: null});
         }
 
-        // Acordeón "rules": visible en Standard/Generations, oculto en modos especiales
-        const rulesHeader = document.querySelector('.accordion-header[data-accordion="rules"]');
-        if (rulesHeader) rulesHeader.classList.toggle('active', isStandardLike);
+        // Generations es parte de Life-like 2D: comparte botón y panel (Reglas)
+        const barMode = isStandardLike ? SpecialEngineManager.MODES.STANDARD : mode;
 
-        // Toggle Standard
-        const standardToggle = document.getElementById('standardToggle');
-        if (standardToggle) standardToggle.checked = isStandardLike;
+        // El CSS muestra Reglas en Life-like y, en los especiales, solo el panel del modo
+        document.body.dataset.mode = barMode;
+        document.querySelectorAll('.mode-panel[data-mode-panel]').forEach(panel => {
+            panel.hidden = panel.dataset.modePanel !== barMode;
+        });
 
-        // Acordeones de engines especiales
-        for (const engineMode of Object.values(SpecialEngineManager.MODES)) {
-            if (engineMode === SpecialEngineManager.MODES.STANDARD) continue;
-            if (engineMode === SpecialEngineManager.MODES.GENERATIONS) continue;
+        let activeBtn = null;
+        document.querySelectorAll('#modeBar .mode-btn[data-mode]').forEach(btn => {
+            const active = btn.dataset.mode === barMode;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+            if (active) activeBtn = btn;
+        });
 
-            const header = document.querySelector(`.accordion-header[data-accordion="${engineMode}"]`);
-            if (header) header.classList.toggle('active', engineMode === mode);
+        // Cabecera de "Opciones del modo": ícono y nombre del botón activo
+        // (el nombre lleva su data-i18n para retraducirse con el idioma)
+        const key = activeBtn?.querySelector('[data-i18n]')?.dataset.i18n;
+        const name = document.getElementById('modeOptionsName');
+        if (name && key) {
+            name.dataset.i18n = key;
+            name.textContent = t(key);
         }
+        const icon = document.getElementById('modeOptionsIcon');
+        const btnIcon = activeBtn?.querySelector('i');
+        if (icon && btnIcon) icon.className = btnIcon.className;
     }
 
     /**

@@ -894,9 +894,62 @@ Como control se rompió el wrap vertical empaquetado: dio 10 276 diferencias.
 En la app la ganancia es menor que en el paso: el resto del costo está en el hilo principal,
 que aplica los cambios y renderiza. Con el paso en ~1 ms, el worker hace ~25 pasos por frame.
 
+### 2026-12 (XIII) — Modo 3D: paso incremental con salteo del vacío y vecinos en el shader
+
+El modo 3D (`automaton3d-engine.js`, `volume-webgl2-renderer.js`) nació de un prototipo
+aislado; estas son las decisiones de rendimiento que se midieron ahí antes de integrarlo.
+
+**Paso incremental** (idea de leddoo en TanTanDev/3d_celluar_automata): `neighbors[i]` guarda
+los vecinos en estado 1 de cada celda entre generaciones. El paso recorre el volumen aplicando
+la regla con esos conteos y después suma o resta 1 alrededor de las celdas que entraron o
+salieron del estado 1. Contar 26 vecinos por celda y generación era el costo dominante; así
+queda un recorrido O(celdas) barato más O(cambios · vecindad).
+
+**Salteo del vacío**: sin B0, cuatro celdas muertas y sin vecinos vivos no cambian. El
+recorrido lee `state` y `neighbors` de a una palabra de 32 bits y saltea las que dan 0 en
+ambas. La cola (n no múltiplo de 4) se recorre sin salteo.
+
+**Paridad:** contra un paso de referencia con recuento completo, 19 reglas × 3 tamaños
+(16³, 13×10×7 y 20×12×9: lados no múltiplos de 4) × 25 generaciones, más un cambio de regla en
+caliente de Moore a von Neumann con menos estados. Resultado: **0 diferencias**.
+
+| Node, ms por generación (sin → con salteo) | 445       | Amoeba 1  | Clouds 1 (denso) | Builder 1 | Large Lines |
+|--------------------------------------------|-----------|-----------|------------------|-----------|-------------|
+| 128³                                       | 4.98→1.32 | 4.60→1.07 | 5.25→4.27        | 4.70→1.18 | 5.38→1.48   |
+| 192³                                       | 16.4→3.7  | 15.3→3.3  | 18.2→14.1        | 14.6→3.3  | 15.0→3.6    |
+
+Las reglas que llenan el volumen (Clouds) ganan poco: casi no hay palabras vacías.
+
+**Vecinos contados en el shader**: la oclusión y el color por vecinos necesitan los vecinos
+vivos de la celda impactada. La versión A subía `neighbors` como segunda textura 3D; la B los
+cuenta en el shader con 26 `texelFetch` solo en el punto de impacto (uno por píxel). Medido
+en headless (RTX 2060, velocidad máxima, A y B intercaladas, 2 repeticiones):
+
+| Headless, por frame | A: dos texturas  | B: vecinos en shader |
+|---------------------|------------------|----------------------|
+| Subida, 256³        | 7.0–7.8 ms       | **3.7–4.0 ms**       |
+| Subida, 192³        | 1.2–1.4 ms       | **0.66–0.70 ms**     |
+| GPU                 | dentro del ruido | dentro del ruido     |
+| Amoeba 1, 256³      | 48 gen/s         | **52–56 gen/s**      |
+
+En el navegador del usuario (Opera, regla 445, 1868×914): 192³ con paso 7.4 ms, subida
+0.48 ms y GPU 2.8 ms a 60 fps; 128³ con paso 2.4 ms y GPU 3.4 ms. Integrado en la app
+(headless, 128³, 445, velocidad 10): 254–262 gen/s a 61 fps, subida 0.16 ms, GPU 2.4–3.4 ms.
+
+El efecto de actividad del modo no agrega subidas: el renderer alterna dos texturas de estado
+y sube cada generación a la más vieja, así la otra conserva la generación anterior para
+comparar en el shader.
+
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Modo 3D: vecinos como segunda textura 3D
+
+La versión A del renderer del prototipo subía `neighbors` junto con `state` para que el
+shader leyera el conteo de la celda impactada en una sola lectura. Duplica la subida por
+generación (7–8 ms a 256³) sin ganancia medible de GPU: contar los 26 vecinos solo en el
+punto de impacto cuesta menos que mover otro volumen entero. Ver 2026-12 (XIII).
 
 ### 2026-12 — Triangle: subir el estado a la textura directo desde la memoria WASM
 

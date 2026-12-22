@@ -28,6 +28,8 @@
  *
  * Referencia: Dewdney (1988), Bays (1987), MCell documentation.
  */
+import {decayColors, getActivePalette} from '../../config/palettes.js';
+
 class GenerationsEngine {
 
     /**
@@ -351,13 +353,18 @@ class GenerationsEngine {
     }
 
     /**
-     * Construye la paleta de colores para C estados.
+     * Construye la paleta de colores para C estados desde la paleta activa
+     * (config/palettes.js), compartida con el modo 3D.
      * Estado 0   → null (fondo del renderer)
-     * Estado 1   → verde vivo (#059669)
-     * Estados 2..C-1 → rampa continua verde→amarillo→naranja→rojo con
-     *   luminosidad decreciente: el más reciente es el más cálido,
-     *   el más antiguo se acerca al negro.
+     * Estado 1   → color vivo de la paleta
+     * Estados 2..C-1 → rampa de decaimiento de la paleta: el más reciente
+     *   primero, el más antiguo al final.
+     * Público para que la UI la reconstruya al elegir otra paleta.
      */
+    rebuildPalette() {
+        this._buildPalette();
+    }
+
     _buildPalette() {
         this._palette = new Array(this.numStates);
         this._palette[0] = null;  // muerto — renderer usa fondo
@@ -367,15 +374,10 @@ class GenerationsEngine {
             return;
         }
 
-        this._palette[1] = '#059669';  // verde vivo estándar
-
-        const dying = this.numStates - 2;
-        for (let i = 0; i < dying; i++) {
-            const t = dying === 1 ? 0 : i / (dying - 1);  // 0=recién muerto, 1=casi negro
-            const hue = Math.round(60 * (1 - t));             // 60°→0° (amarillo→rojo)
-            const lit = Math.round(50 * (1 - t * 0.8));       // 50%→10%
-            this._palette[2 + i] = `hsl(${hue}, 90%, ${lit}%)`;
-        }
+        const palette = getActivePalette();
+        this._palette[1] = palette.alive;
+        const decay = decayColors(this.numStates - 2, palette);
+        for (let i = 0; i < decay.length; i++) this._palette[2 + i] = decay[i];
     }
 
     /**

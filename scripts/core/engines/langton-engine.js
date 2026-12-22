@@ -26,6 +26,8 @@
  *
  * Referencia: Langton (1986), Gale et al. (2002).
  */
+import {langtonColors} from '../../config/mode-palettes.js';
+
 
 /**
  * Tipos de giro de la tabla de reglas (un char por estado en el ruleString).
@@ -421,24 +423,19 @@ class LangtonEngine {
     }
 
     /**
-     * Paleta HSL para N estados.
-     * Estado 0 = celda muerta (el renderer usa su propio fondo).
-     * Estado 1 = verde estándar del autómata para reglas de 2 colores (null = default).
-     * Estado 1..N-1 = colores distribuidos uniformemente en el círculo HSL.
+     * Colores de los N estados con la paleta elegida para Langton
+     * (config/mode-palettes.js). Estado 0 = celda muerta (null: el renderer usa
+     * su fondo). Con el arcoíris y 2 colores, el estado 1 también es null: el
+     * color Vivo de la paleta general.
      */
     _buildColorPalette() {
-        this.colorPalette = new Array(this.numColors);
-        this.colorPalette[0] = null;  // muerta
+        this.colorPalette = [null, ...langtonColors(this.numColors - 1)];
+    }
 
-        if (this.numColors === 2) {
-            this.colorPalette[1] = null;  // verde estándar del renderer
-        } else {
-            const aliveCount = this.numColors - 1;
-            const hueStep = 360 / aliveCount;
-            for (let i = 1; i < this.numColors; i++) {
-                this.colorPalette[i] = `hsl(${((i - 1) * hueStep) | 0}, 80%, 55%)`;
-            }
-        }
+    /** Relee la paleta elegida (selector del panel); el renderer la toma en el próximo render. */
+    applyPalette() {
+        this._buildColorPalette();
+        this._ctx.renderer?.markAllDirty();
     }
 
     /**

@@ -122,13 +122,7 @@ class UIController {
                 this._neighborhoodController.applyNeighborhood(rule.neighborhood);
                 await this._ruleController.applyRule(rule);
             },
-            onActivateWireworld: async () => {
-                // El toggle marcado, como si se activara a mano (setear checked no
-                // dispara su change)
-                const toggle = document.getElementById('wireworldToggle');
-                if (toggle) toggle.checked = true;
-                await this._specialModeController.activateWireworldMode();
-            },
+            onActivateWireworld: () => this._specialModeController.selectMode(SpecialEngineManager.MODES.WIREWORLD),
             addEventListener: (target, event, handler, opts) =>
                 this._addEventListener(target, event, handler, opts)
         });
@@ -331,8 +325,12 @@ class UIController {
             this._addEventListener(randomBtn, 'click', () => {
                 const percentage = this._getPercentage();
                 this.automaton.randomize(percentage);
+                // 3D: siembra la caja del panel 3D, no la densidad global
                 this._showNotification(
-                    t('notif.randomized', {density: Math.round(percentage * 100)}), 'info', 1500
+                    this.automaton.specialMode === SpecialEngineManager.MODES.CA3D
+                        ? t('notif.ca3d.seeded')
+                        : t('notif.randomized', {density: Math.round(percentage * 100)}),
+                    'info', 1500
                 );
                 this._displayController?.updateHeaderInfo();
             });
@@ -462,6 +460,18 @@ class UIController {
         if (e.key === Keys.ALT) {
             e.preventDefault();
             this._canvasController.altPressed = true;
+        }
+
+        // 3D: el volumen no se edita celda a celda (sin deshacer, patrones, balde ni
+        // líneas resaltadas); los atajos de simulación y de vista siguen valiendo
+        if (this.automaton.specialMode === SpecialEngineManager.MODES.CA3D) {
+            const k = e.key.toLowerCase();
+            if ((e.ctrlKey && k === Keys.Z) || k === Keys.R || k === Keys.B || k === Keys.H || k === Keys.DELETE) return;
+            // G: borde de los cubos (opción del panel 3D), no la grilla 2D
+            if (k === Keys.G && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                this._specialModeController?.toggleCA3DBorders();
+                return;
+            }
         }
 
         if (e.ctrlKey && e.key.toLowerCase() === Keys.Z && !e.shiftKey) {
@@ -723,6 +733,13 @@ class UIController {
         const cls = (ms) => ms < 16 ? '' : ms < 33 ? 'warn' : 'slow';
         // fps ≥50 fluido, 30-50 aceptable, <30 se percibe trabado
         const fpsCls = fps >= 50 ? '' : fps >= 30 ? 'warn' : 'slow';
+        // Modo 3D: subida del volumen (dentro de render) y tiempo de GPU del ray marching
+        const extraRows = (perf.uploadMs !== undefined
+                ? `<div class="perf-row"><span class="perf-label">${t('perf.upload')}</span><span class="perf-value ${cls(perf.uploadMs)}">${perf.uploadMs.toFixed(2)}ms</span></div>`
+                : '') +
+            (perf.gpuMs !== undefined
+                ? `<div class="perf-row"><span class="perf-label">GPU</span><span class="perf-value ${cls(perf.gpuMs ?? 0)}">${perf.gpuMs === null ? '—' : perf.gpuMs.toFixed(2) + 'ms'}</span></div>`
+                : '');
         rows.innerHTML = `
             <div class="perf-row"><span class="perf-label">gen/s</span><span class="perf-value">${perf.genPerSec}</span></div>
             <div class="perf-row"><span class="perf-label">N/frame</span><span class="perf-value">${perf.nPerFrame ?? '-'}</span></div>
@@ -731,7 +748,7 @@ class UIController {
             <div class="perf-row"><span class="perf-label">jitter</span><span class="perf-value ${cls(perf.frameJitterMs ?? 0)}">±${jitterMs}ms</span></div>
             <div class="perf-row"><span class="perf-label">frame max</span><span class="perf-value ${cls(perf.frameMaxMs ?? 0)}">${frameMaxMs}ms</span></div>
             <div class="perf-row"><span class="perf-label">step</span><span class="perf-value ${cls(perf.stepMs)}">${stepMs}ms</span></div>
-            <div class="perf-row"><span class="perf-label">render</span><span class="perf-value ${cls(perf.renderMs)}">${renderMs}ms</span></div>
+            <div class="perf-row"><span class="perf-label">render</span><span class="perf-value ${cls(perf.renderMs)}">${renderMs}ms</span></div>${extraRows}
             <div class="perf-row"><span class="perf-label">total</span><span class="perf-value ${cls(perf.stepMs + perf.renderMs)}">${totalMs}ms</span></div>
             <div class="perf-row"><span class="perf-label">modo</span><span class="perf-value" style="color:var(--gray-text)">${perf.mode}</span></div>`;
     }
@@ -750,17 +767,23 @@ class UIController {
         const M = SpecialEngineManager.MODES;
         const engineGm = a.specialMode === M.TRIANGLE ? a.triangleEngine?.gridManager
             : a.specialMode === M.HEXAGONAL ? a.hexEngine?.gridManager : null;
-        const grid = `${a.gridWidth}×${a.gridHeight}` +
-            (engineGm ? ` (${a.specialMode} ${engineGm.width}×${engineGm.height})` : '');
         const speed = document.getElementById('speedControl')?.value ?? '?';
+        const ca3d = a.specialMode === M.CA3D ? a.ca3dEngine : null;
+        const grid = ca3d
+            ? `${ca3d.sx}×${ca3d.sy}×${ca3d.sz} (${ca3d.rule?.text}, ${this.automaton.renderer?.viewportSize ?? '?'} px)`
+            : `${a.gridWidth}×${a.gridHeight}` +
+            (engineGm ? ` (${a.specialMode} ${engineGm.width}×${engineGm.height})` : '');
+        const gpuMs = p.gpuMs === undefined ? '' : ` · upload ${ms(p.uploadMs)} · GPU ${p.gpuMs === null ? 'n/a' : ms(p.gpuMs)}`;
+        const gpuName = ca3d ? this.automaton.renderer?.gpuName : null;
 
         return [
             `Cellular Automaton — Perf overlay (${new Date().toLocaleString()})`,
-            `Mode: ${p.mode ?? a.specialMode ?? 'Standard'} · Grid ${grid} · Zoom ${a.cellSize}px · ` +
-            `Speed ${speed}/10 · Gen ${a.generation}`,
+            `Mode: ${p.mode ?? a.specialMode ?? 'Standard'} · ${ca3d ? 'Volume' : 'Grid'} ${grid} · ` +
+            (ca3d ? '' : `Zoom ${a.cellSize}px · `) + `Speed ${speed}/10 · Gen ${a.generation}`,
             `gen/s ${p.genPerSec ?? 0} · N/frame ${p.nPerFrame ?? '-'} · fps ${p.fps ?? 0} · ` +
             `frame ${ms(p.frameMs)} · jitter ±${ms(p.frameJitterMs)} · frame max ${ms(p.frameMaxMs)}`,
-            `step ${ms(p.stepMs)} · render ${ms(p.renderMs)} · total ${ms((p.stepMs ?? 0) + (p.renderMs ?? 0))}`,
+            `step ${ms(p.stepMs)} · render ${ms(p.renderMs)}${gpuMs} · total ${ms((p.stepMs ?? 0) + (p.renderMs ?? 0))}`,
+            ...(gpuName ? [`GPU: ${gpuName}`] : []),
             `Browser: ${navigator.userAgent}`,
         ].join('\n');
     }
