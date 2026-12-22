@@ -335,7 +335,7 @@ class LeniaController {
         }
         for (const option of select.options) {
             if (!option.value) continue;
-            const fft = worldDims(Number(option.value), shift);
+            const fft = this._fftDims(Number(option.value), shift);
             option.textContent = formatWorld(this._visible(fft, R));
             // El núcleo no entra: la opción queda visible pero no se puede elegir
             option.disabled = 2 * R + 1 > Math.min(fft.width, fft.height);
@@ -351,12 +351,16 @@ class LeniaController {
         };
     }
 
-    /** Mundo sobre una FFT de tamaño fft: en los ejes sin wrap, R menos (al menos 1). */
+    /**
+     * Mundo sobre una FFT de tamaño fft: en los ejes sin wrap, R menos. No baja del
+     * mínimo del grid de la app (el motor agranda la FFT de ese eje si hace falta).
+     */
     _visible(fft, R) {
         const {wrapX, wrapY} = this._wrap();
+        const {MIN_CELLS} = AppConfig.GRID;
         return {
-            width: wrapX ? fft.width : Math.max(1, fft.width - R),
-            height: wrapY ? fft.height : Math.max(1, fft.height - R),
+            width: wrapX ? fft.width : Math.max(MIN_CELLS, fft.width - R),
+            height: wrapY ? fft.height : Math.max(MIN_CELLS, fft.height - R),
             wrapX, wrapY, fft,
         };
     }
@@ -372,15 +376,28 @@ class LeniaController {
             engine.wrapX === world.wrapX && engine.wrapY === world.wrapY;
     }
 
+    /** worldDims, menos alargado si el lado menor quedaría bajo el mínimo del grid (64 × 16). */
+    _fftDims(long, shift) {
+        let dims = worldDims(long, shift);
+        while (shift !== 0 && Math.min(dims.width, dims.height) < AppConfig.GRID.MIN_CELLS) {
+            shift -= Math.sign(shift);
+            dims = worldDims(long, shift);
+        }
+        return dims;
+    }
+
     /** Tamaño de FFT elegido (lado mayor, con la proporción de la pantalla), o en Auto el que da aire a la especie. */
     _worldDims(params, cells) {
         const shift = this._aspectShift();
         const chosen = parseInt(document.getElementById('leniaSize')?.value, 10);
-        if (WORLD_SIZES.includes(chosen)) return worldDims(chosen, shift);
+        if (WORLD_SIZES.includes(chosen)) return this._fftDims(chosen, shift);
         return worldFor(cells ?? {w: 0, h: 0}, params.R, {shift, min: AUTO_MIN_SIZE, max: 1024});
     }
 
-    /** Grid de la app al tamaño del mundo y zoom para que llene la pantalla. */
+    /**
+     * Grid de la app al tamaño del mundo y zoom para que llene la pantalla. Con el
+     * motor activo se llama después de su resize: el grid redibuja con sus columnas.
+     */
     _setWorld({width, height}) {
         const a = this.automaton;
         if (a.gridWidth !== width || a.gridHeight !== height) a.resizeGrid(width, height);
@@ -408,9 +425,8 @@ class LeniaController {
         if (!this._fits(params, world)) return;
         this._stop();
         if (!this._isSameWorld(engine, world)) {
+            engine.resize(world.width, world.height, {...world, params});
             this._setWorld(world);
-            engine.params = params;
-            engine.resize(world.width, world.height, world);
         }
         this._placeSpecies(sp);
     }
@@ -442,24 +458,28 @@ class LeniaController {
         return false;
     }
 
-    /** Regla escrita: se aplica en caliente sobre el estado actual. */
+    /**
+     * Regla escrita: se aplica en caliente sobre el estado actual.
+     * @returns {boolean} si el motor activo quedó con esa regla
+     */
     _applyRule() {
         let params;
         try {
             params = this.readRule();
         } catch (e) {
             this._onShowNotification(t('notif.rule.error', {message: this.ruleErrorMessage(e)}), 'warning', 3000);
-            return;
+            return false;
         }
         this._setRuleField(params);
-        if (!this._isActive()) return;
+        if (!this._isActive()) return false;
         const engine = this.automaton.leniaEngine;
-        if (!this._fits(params, engine)) return;
+        if (!this._fits(params, engine)) return false;
         engine.setParams(params);
         this._refreshSizeOptions();
         this.automaton.render();
         this._onUpdateHeader();
         this._onShowNotification(t('notif.lenia.rule', {rule: formatLeniaRule(params)}), 'info', 1500);
+        return true;
     }
 
     /**
@@ -468,18 +488,21 @@ class LeniaController {
      * que había casi nunca sobrevive, y la sopa es la forma de explorar una regla.
      */
     _applyRandomRule() {
+        const engine = this._isActive() ? this.automaton.leniaEngine : null;
+        const fallback = engine?.params ?? {R: 13, T: 10};
         let current;
         try {
             current = this.readRule();
+            // R escrito sin aplicar que no entra en el mundo: el de la regla en uso
+            if (engine && !engine.fits(current.R)) current = fallback;
         } catch {
-            current = this.automaton.leniaEngine?.params ?? {R: 13, T: 10};
+            current = fallback;
         }
         const input = document.getElementById('leniaRule');
         if (input) input.value = randomLeniaRule(current);
         const speciesSelect = document.getElementById('leniaSpecies');
         if (speciesSelect) speciesSelect.value = '';
-        this._applyRule();
-        if (this._isActive()) this.automaton.randomize(this._density());
+        if (this._applyRule()) this.automaton.randomize(this._density());
     }
 
     /** Tamaño elegido: mundo nuevo con la regla actual y la especie (o una sopa). */
@@ -489,8 +512,8 @@ class LeniaController {
         const world = this._world(engine.params, sp ? decodeLeniaCells(sp.cells) : null);
         if (this._isSameWorld(engine, world) || !this._fits(engine.params, world)) return;
         this._stop();
-        this._setWorld(world);
         engine.resize(world.width, world.height, world);
+        this._setWorld(world);
         if (sp) this._placeSpecies(sp);
         else this.automaton.randomize(this._density());
         this._onUpdateHeader();
@@ -507,9 +530,15 @@ class LeniaController {
         const world = this._world(engine.params, sp ? decodeLeniaCells(sp.cells) : null);
         this._refreshSizeOptions();
         if (this._isSameWorld(engine, world) || !this._fits(engine.params, world)) return;
-        this._setWorld(world);
-        engine.resize(world.width, world.height, {...world, keep: true});
         const a = this.automaton;
+        const wasRunning = a.isRunning;
+        engine.resize(world.width, world.height, {...world, keep: true});
+        this._setWorld(world);
+        // Cambiar el tamaño del grid detiene la simulación
+        if (wasRunning && !a.isRunning) {
+            a.start();
+            eventBus.emit(Events.AUTOMATON_RUNNING_CHANGED, {isRunning: true});
+        }
         a.updateStats(engine.getPopulation());
         a.render();
         this._onUpdateHeader();

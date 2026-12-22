@@ -26,6 +26,7 @@
  *
  * Referencia: Langton (1986), Gale et al. (2002).
  */
+import {resizedColumns} from '../grid-manager.js';
 import {langtonColors} from '../../config/mode-palettes.js';
 
 
@@ -190,6 +191,13 @@ class LangtonEngine {
         this.generation = 0;
         this._changedIndices = [];
         this._ctx.renderer.markAllDirty();
+    }
+
+    /** El grid de la app cambió de tamaño: el estado lo sigue; las hormigas que quedan fuera se pierden. */
+    resize(gw, gh) {
+        this.stateGrid = resizedColumns(this.stateGrid, gw, gh);
+        this.ants = this.ants.filter(a => a.x < gw && a.y < gh);
+        this._changedIndices = [];
     }
 
     // =========================================

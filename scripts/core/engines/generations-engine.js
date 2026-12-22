@@ -28,6 +28,7 @@
  *
  * Referencia: Dewdney (1988), Bays (1987), MCell documentation.
  */
+import {resizedColumns} from '../grid-manager.js';
 import {decayColors, getActivePalette} from '../../config/palettes.js';
 
 class GenerationsEngine {
@@ -161,6 +162,14 @@ class GenerationsEngine {
         }
         this._population = pop;
         this._ctx.renderer.markAllDirty();
+    }
+
+    /** El grid de la app cambió de tamaño: el estado (moribundas incluidas) lo sigue. */
+    resize(gw, gh) {
+        this.stateGrid = resizedColumns(this.stateGrid, gw, gh);
+        this._backGrid = this._allocGrid(gw, gh);
+        this._changedCells = [];
+        this.recountPopulation();
     }
 
     /**

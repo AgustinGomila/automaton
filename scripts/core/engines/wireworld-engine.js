@@ -24,6 +24,7 @@
  *
  * Referencia: Dewdney (1990), Scientific American.
  */
+import {resizedColumns} from '../grid-manager.js';
 import {getModePalette, PaletteMode} from '../../config/mode-palettes.js';
 
 class WireWorldEngine {
@@ -132,6 +133,13 @@ class WireWorldEngine {
         this.generation = 0;
         this._changedIndices = [];
         this._ctx.renderer.markAllDirty();
+    }
+
+    /** El grid de la app cambió de tamaño: el estado lo sigue. */
+    resize(gw, gh) {
+        this.stateGrid = resizedColumns(this.stateGrid, gw, gh);
+        this._nextState = Array.from({length: gw}, () => new Uint8Array(gh));
+        this._changedIndices = [];
     }
 
     /**

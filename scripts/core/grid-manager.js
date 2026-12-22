@@ -97,18 +97,9 @@ class GridManager {
         const w = Math.max(AppConfig.GRID.MIN_CELLS, Math.min(AppConfig.GRID.MAX_CELLS, newWidth));
         const h = Math.max(AppConfig.GRID.MIN_CELLS, Math.min(AppConfig.GRID.MAX_CELLS, newHeight));
 
-        const oldGrid = this.grid;
         const oldW = this.width;
         const oldH = this.height;
-
-        const newGrid = this._createEmptyGrid(w, h);
-        const copyW = Math.min(oldW, w);
-        const copyH = Math.min(oldH, h);
-        for (let x = 0; x < copyW; x++) {
-            for (let y = 0; y < copyH; y++) {
-                newGrid[x][y] = oldGrid[x][y];
-            }
-        }
+        const newGrid = resizedColumns(this.grid, w, h);
 
         this.width = w;
         this.height = h;
@@ -230,4 +221,19 @@ class GridManager {
     }
 }
 
-export {GridManager};
+/**
+ * Copia de un grid column-major a otro tamaño: conserva la esquina superior
+ * izquierda. La usan también los motores con stateGrid propio, para que su estado
+ * siga celda a celda al grid de la app.
+ * @param {Uint8Array[]} columns
+ * @returns {Uint8Array[]} w columnas de h celdas
+ */
+function resizedColumns(columns, w, h) {
+    return Array.from({length: w}, (_, x) => {
+        const col = new Uint8Array(h);
+        if (columns[x]) col.set(h < columns[x].length ? columns[x].subarray(0, h) : columns[x]);
+        return col;
+    });
+}
+
+export {GridManager, resizedColumns};

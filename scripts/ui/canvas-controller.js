@@ -675,7 +675,10 @@ class CanvasController {
             return;
         }
 
-        const {x, y} = this.automaton.getCellFromMouse(e);
+        // Sin celda bajo el puntero (el 3D no tiene): nada que mostrar
+        const cell = this.automaton.getCellFromMouse(e);
+        if (!cell) return;
+        const {x, y} = cell;
         this._updateMouseCoords(x, y);
 
         const influence = this._influenceApplies();

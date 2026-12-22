@@ -103,9 +103,11 @@ class LeniaEngine {
      * Cambia el tamaño o los bordes del mundo. Con keep el contenido se conserva
      * centrado (recortado si el mundo se achica), sin reiniciar la cuenta: es el
      * cambio de bordes con el mundo en marcha; sin keep, el mundo queda vacío.
+     * `params` cambia también la regla (así el núcleo se arma una sola vez).
      */
-    resize(width, height, {wrapX = this.wrapX, wrapY = this.wrapY, keep = false} = {}) {
+    resize(width, height, {wrapX = this.wrapX, wrapY = this.wrapY, keep = false, params = this.params} = {}) {
         const old = keep && this.A ? {A: this.A, W: this.width, H: this.height} : null;
+        this.params = params;
         this.wrapX = wrapX;
         this.wrapY = wrapY;
         this._allocate(width, height);
@@ -132,11 +134,11 @@ class LeniaEngine {
         return (!this.wrapX || side <= this.width) && (!this.wrapY || side <= this.height);
     }
 
-    /** Cambia la regla sin tocar el estado. */
+    /** Cambia la regla sin tocar el estado; el núcleo se rearma solo si es otro. */
     setParams(params) {
+        const {R, kn, bText} = this.params;
         this.params = params;
-        this._buildKernel();
-        this._dirty = true;
+        if (params.R !== R || params.kn !== kn || params.bText !== bText) this._buildKernel();
     }
 
     /** Relee la paleta elegida (selector del panel). */

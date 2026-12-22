@@ -80,6 +80,11 @@ class UlamWarburtonEngine {
         this._changedCells.length = 0;
     }
 
+    /** El grid de la app cambió de tamaño: el frontier (índices planos) se rearma en el próximo step(). */
+    resize() {
+        this.reset();
+    }
+
     randomize(density = 0.35) {
         const {gridWidth: gw, gridHeight: gh, grid} = this.automaton;
         for (let x = 0; x < gw; x++) {

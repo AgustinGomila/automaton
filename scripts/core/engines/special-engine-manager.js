@@ -566,6 +566,15 @@ class SpecialEngineManager {
             handledRenderer = true;
         }
 
+        // Motores con estado propio sobre el grid rectangular: lo siguen celda a celda
+        const stateEngine = {
+            [M.LANGTON]: this.langtonEngine,
+            [M.WIREWORLD]: this.wireworldEngine,
+            [M.GENERATIONS]: this.generationsEngine,
+            [M.ULAM_WARBURTON]: this.uwEngine
+        }[this.specialMode];
+        if (stateEngine?.isActive) stateEngine.resize(w, h);
+
         // RD2D no tiene renderer propio pero necesita sincronizar sus dimensiones
         // internas independientemente de qué otro modo esté activo.
         if (this.specialMode === M.RD2D && this.rd2dEngine?.isActive) {

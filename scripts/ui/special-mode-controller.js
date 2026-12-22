@@ -378,7 +378,7 @@ class SpecialModeController {
         try {
             switch (mode) {
                 case M.STANDARD:
-                    return this._leaveCurrentMode(current);
+                    return await this._leaveCurrentMode(current);
                 case M.WOLFRAM: {
                     const rule = parseInt(document.getElementById('wolframRule')?.value) || 30;
                     const direction = document.getElementById('wolframDirection')?.value || WolframDirection.VERTICAL;
@@ -416,10 +416,10 @@ class SpecialModeController {
      */
     _leaveCurrentMode(current) {
         const M = SpecialEngineManager.MODES;
-        if (current === M.TRIANGLE) this.deactivateTriangleMode();
-        else if (current === M.HEXAGONAL) this.deactivateHexMode();
-        else if (current === M.CA3D) this.deactivateCA3DMode();
-        else this._returnToStandard();
+        if (current === M.TRIANGLE) return this.deactivateTriangleMode();
+        if (current === M.HEXAGONAL) return this.deactivateHexMode();
+        if (current === M.CA3D) return this.deactivateCA3DMode();
+        return this._returnToStandard();
     }
 
     async activateWolframMode(rule = 30, direction = WolframDirection.VERTICAL) {
@@ -453,7 +453,7 @@ class SpecialModeController {
     }
 
     deactivateWolframMode() {
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     async activateRD2DMode() {
@@ -472,7 +472,7 @@ class SpecialModeController {
     }
 
     deactivateRD2DMode() {
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     /**
@@ -550,7 +550,7 @@ class SpecialModeController {
         }
 
         this.automaton._markAllDirty();
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     /**
@@ -628,7 +628,7 @@ class SpecialModeController {
 
     deactivateCA3DMode() {
         this.automaton.generation = 0;
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     // =========================================
@@ -651,7 +651,7 @@ class SpecialModeController {
     }
 
     deactivateLangtonMode() {
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     async activateWireworldMode() {
@@ -670,7 +670,7 @@ class SpecialModeController {
     }
 
     deactivateWireworldMode() {
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     /**
@@ -719,10 +719,15 @@ class SpecialModeController {
     }
 
     deactivateGenerationsMode() {
-        this._returnToStandard();
-        // Restaurar swatches binarios y respetar estado del toggle de actividad
+        this.automaton.generationsEngine?.deactivate();
+        this._restoreBinaryColors();
+        return this._returnToStandard();
+    }
+
+    /** Al dejar Generations: swatches binarios y efecto de actividad, que apagó al entrar. */
+    _restoreBinaryColors() {
         this._onSyncActivityColors(false);
-        this._onToggleActivityEffect(true)
+        this._onToggleActivityEffect(true);
     }
 
     async activateUWMode() {
@@ -740,7 +745,7 @@ class SpecialModeController {
     }
 
     deactivateUWMode() {
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     // =========================================
@@ -785,9 +790,10 @@ class SpecialModeController {
 
     /**
      * Desactiva todos los modos especiales y regresa al modo estándar.
-     * Centraliza el patrón común de los métodos deactivateXMode().
+     * Centraliza el patrón común de los métodos deactivateXMode(). Solo espera
+     * (carga del motor) si el slider de estados lleva a Generations.
      */
-    _returnToStandard() {
+    async _returnToStandard() {
         this._stopIfRunning();
         this._deactivateAllModes(SpecialEngineManager.MODES.STANDARD);
 
@@ -797,40 +803,25 @@ class SpecialModeController {
         this.automaton._reGrid();
         this.automaton.render();
 
-        // Determinar si debemos mostrar Standard o Generations basado en el slider de estados
+        // Con el slider de estados en C > 2 el Life-like 2D es Generations: se reactiva
+        // con la regla del panel (su activación avisa y refresca la UI)
         const numStates = parseInt(document.getElementById('generationsStates')?.value) || 2;
-        const isEffectivelyGenerations = numStates > 2;
-
-        if (isEffectivelyGenerations) {
-            // Reactivar Generations con los valores actuales del DOM
+        if (numStates > 2) {
+            let rule = null;
             try {
-                const parsed = RuleController.readRuleFields();
-                this._prepareEngine(SpecialEngineManager.MODES.GENERATIONS);
-                this.automaton.generationsEngine.activate({
-                    birth: parsed.birth,
-                    survival: parsed.survival,
-                    numStates
-                });
-                this._ui.updateModeIndicator(SpecialEngineManager.MODES.GENERATIONS);
-
-                // Notificación de Generations (no Standard)
-                const ruleString = `B${parsed.birth.join('')}/S${parsed.survival.join('')}/C${numStates}`;
-                this._onShowNotification(
-                    t('notif.generations.enabled', {rule: ruleString}),
-                    'info',
-                    2000
-                );
-            } catch (e) {
-                // Si falla el parseo, caer a Standard normal
-                this._ui.updateModeIndicator(SpecialEngineManager.MODES.STANDARD);
-                this._onShowNotification(t('notif.standard.enabled'), 'info', 2000);
+                rule = RuleController.readRuleFields();
+            } catch {
+                // Regla ilegible: queda el estándar
             }
-        } else {
-            // Standard puro
-            this._ui.updateModeIndicator(SpecialEngineManager.MODES.STANDARD);
-            this._onShowNotification(t('notif.standard.enabled'), 'info', 2000);
+            if (rule) {
+                this._refreshStatsAfterSwitch = true;
+                await this.activateGenerationsMode(rule.birth, rule.survival, numStates);
+                return;
+            }
         }
 
+        this._ui.updateModeIndicator(SpecialEngineManager.MODES.STANDARD);
+        this._onShowNotification(t('notif.standard.enabled'), 'info', 2000);
         this._refreshStatsIfNeeded();
         this._onUpdateHeader();
         this._onSyncPlayButton();
@@ -923,7 +914,11 @@ class SpecialModeController {
                 name: SpecialEngineManager.MODES.GENERATIONS,
                 hideControls: () => {
                 },
-                deactivate: () => this.automaton.generationsEngine?.deactivate()
+                deactivate: () => {
+                    if (!this.automaton.generationsEngine?.isActive) return;
+                    this.automaton.generationsEngine.deactivate();
+                    this._restoreBinaryColors();
+                }
             }
         ];
 
@@ -1038,7 +1033,7 @@ class SpecialModeController {
             for (let y = 0; y < gh; y++)
                 this.automaton.grid[x][y] = 0;
         this.automaton._markAllDirty();
-        this._returnToStandard();
+        return this._returnToStandard();
     }
 
     /** Lee los valores de birth del DOM hexagonal */
