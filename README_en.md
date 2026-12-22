@@ -362,7 +362,7 @@ Triangle, Hexagonal, 3D and Lenia 3D modes use `Promise.all([...])` to load all 
 ```
 automaton/
 ├── index.html                          # Main entry point, UI structure
-├── benchmark.html                      # Engine benchmark: step, render and gen/s
+├── benchmark.html                      # Engine benchmark: step, render, GPU and gen/s
 ├── assets/
 │   ├── rules.json                      # Predefined B/S rules
 │   ├── patterns.json                   # Pattern library
@@ -511,8 +511,8 @@ node --input-type=module --check < scripts/path/to/module.js    # ESM modules
 node --check scripts/infrastructure/workers/automaton-worker.js # workers (classic scripts)
 ```
 
-- **Benchmark**: `benchmark.html` (also linked from the help modal) measures step avg/p95, render avg and gen/s per
-  engine. Every optimization is validated with A/B parity (same seed, interleaved runs, ≥2 repetitions) and logged in
+- **Benchmark**: `benchmark.html` (also linked from the help modal) measures step avg/p95, render avg,
+  time until the GPU finishes (WebGL2) and gen/s per engine, including Lenia, Lenia 3D and the three 3D cells. Every optimization is validated with A/B parity (same seed, interleaved runs, ≥2 repetitions) and logged in
   [`docs/performance-optimizations.md`](docs/performance-optimizations.md), including the discarded ones. Canvas
   rasterization cost can only be measured in the browser, with the performance overlay (I key).
 - **WASM**: the source is `scripts/rendering/grid-fill.wat`; the binary is embedded as base64 in

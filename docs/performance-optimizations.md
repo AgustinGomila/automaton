@@ -2,8 +2,8 @@
 
 Registro de micro-optimizaciones aplicadas a los motores del autómata, con sus mediciones
 antes/después. Toda optimización se valida con [`benchmark.html`](../benchmark.html), que
-mide *step avg/p95*, *render avg* y *gen/s* por motor con warm-up configurable sobre grids
-de 200² a 1000².
+mide *step avg/p95*, *render avg*, *+ GPU* y *gen/s* por motor con warm-up configurable sobre
+grids de 200² a 1600×850 y volúmenes de 64³ a 192³.
 
 ## Metodología
 
@@ -17,6 +17,10 @@ de 200² a 1000².
   *Population* (población final) debe coincidir entre corridas con la misma semilla: es el
   chequeo de paridad. *Render* elige entre render completo (`markAllDirty()` por frame) y
   dirty como en la app; *Zoom* cambia el path (p. ej. Hex por píxeles hasta radio 3).
+- **Modos de volumen en `benchmark.html`**: *Volume* elige el lado. Los 3D avanzan 150
+  generaciones sin medir antes del warm-up, porque el paso cuesta según lo poblado que esté
+  el volumen. *Render* es solo CPU en WebGL2; *+ GPU* es el render hasta leer un píxel, medido
+  aparte al final. Lenia 3D y *Conway (worker)* miden la ida y vuelta al worker.
 - **Criterio de aceptación**: mejora medible y reproducible en *step* y/o *gen/s*.
 - **Render en canvas**: se valida en el navegador (overlay de perf, tecla I). Un canvas
   simulado en Node sirve para verificar qué se dibuja, no el costo de rasterización

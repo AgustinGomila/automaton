@@ -587,6 +587,13 @@
         <option value="1600x850">1600 × 850 (fullscreen)</option>
     </select>
 
+    <label style="margin-left:8px">Volume</label>
+    <select id="cfgVolume" title="Side of the 3D modes (Lenia 3D needs a power of 2: 192³ runs as 128³)">
+        <option value="64">64³</option>
+        <option selected value="128">128³</option>
+        <option value="192">192³</option>
+    </select>
+
     <label style="margin-left:8px">Zoom</label>
     <select id="cfgZoom" title="px per cell (hex: radius; triangle: side)">
         <option selected value="1">1 px</option>
@@ -638,14 +645,15 @@
             <th></th>
             <th class="num">Render avg</th>
             <th></th>
-            <th class="num">Gen/s</th>
+            <th class="num" title="Render until the GPU finishes (WebGL2 only), measured apart after the run">+ GPU</th>
+            <th class="num" title="Steps only: 1000 / step avg">Gen/s</th>
             <th>Render path</th>
             <th class="num" title="Final population — same seed must give the same value (A/B parity)">Population</th>
         </tr>
         </thead>
         <tbody id="resultsBody">
         <tr>
-            <td colspan="10" style="padding:24px;color:var(--muted);text-align:center">Press Run to start benchmark.
+            <td colspan="11" style="padding:24px;color:var(--muted);text-align:center">Press Run to start benchmark.
             </td>
         </tr>
         </tbody>
@@ -659,7 +667,7 @@
     </div>
     <div class="legend-item">
         <div class="legend-dot render"></div>
-        Render time (CPU; WebGL2 measures command submission only)
+        Render time (CPU; WebGL2 measures command submission only: see + GPU)
     </div>
 </div>
 
@@ -688,15 +696,29 @@
     import {RD2DEngine} from './scripts/core/engines/rd2d-engine.js';
     import {GenerationsEngine} from './scripts/core/engines/generations-engine.js';
     import {TriangleEngine} from './scripts/core/engines/triangle-engine.js';
+    import {AppConfig} from './scripts/utils/config.js';
     import {HexEngine} from './scripts/core/engines/hex-engine.js';
+    import {LeniaEngine} from './scripts/core/engines/lenia-engine.js';
+    import {Lenia3DEngine} from './scripts/core/engines/lenia3d-engine.js';
+    import {Automaton3DEngine} from './scripts/core/engines/automaton3d-engine.js';
+    import {Pyramid3DEngine} from './scripts/core/engines/pyramid3d-engine.js';
+    import {Rhombic3DEngine} from './scripts/core/engines/rhombic3d-engine.js';
+    import {GridWorkerManager} from './scripts/infrastructure/workers/grid-worker-manager.js';
+    import {VolumeWebGL2Renderer} from './scripts/rendering/volume-webgl2-renderer.js';
+    import {Lenia3DRenderer} from './scripts/rendering/lenia3d-renderer.js';
+    import {decodeLeniaCells, decodeLeniaCells3D, normalizeParams} from './scripts/config/lenia-rules.js';
+    import {
+        parsePyramidRule, parseRhombicRule, parseRule3D,
+        PRESETS_3D, PRESETS_PYRAMID, PRESETS_RHOMBIC, seedRadiusFor
+    } from './scripts/config/rules3d.js';
 
     'use strict';
 
     // ============================================================================
     // HARNESS — réplica del camino real de la app
     //
-    // Cada motor corre con su renderer real (GridRenderer, HexRenderer o
-    // TriangleWebGL2Renderer) sobre un canvas propio, con el mismo contexto que
+    // Cada motor corre con su renderer real (GridRenderer, HexRenderer,
+    // TriangleWebGL2Renderer o los de volumen) sobre un canvas propio, con el mismo contexto que
     // le arma SpecialEngineManager y el mismo bookkeeping por paso que
     // CellularAutomaton (_nextGenerationCore / _advanceEngineMode): actividad y
     // marcas dirty. Así el render mide el path que usa la app (WASM con paleta,
@@ -790,6 +812,7 @@
 
     /** Etiqueta del path de render que el renderer usa con su estado actual. */
     function renderPathOf(r) {
+        if (r instanceof VolumeWebGL2Renderer || r instanceof Lenia3DRenderer) return 'webgl2-volume';
         if (r instanceof HexRenderer) return r._usePixelPath() ? 'hex-pixel' : 'hex-vector';
         if (r instanceof TriangleWebGL2Renderer) {
             if (r._useFallback) return 'canvas2d';
@@ -805,15 +828,22 @@
         if (!bench) return;
         const r = bench.renderer;
         const gl = r?.gl;
+        bench.dispose?.();
         r?.destroy?.();
         gl?.getExtension('WEBGL_lose_context')?.loseContext();
     }
 
     // ── Fábricas por familia ─────────────────────────────────────────────────────
     //
-    // setup(gw, gh, cs) devuelve {renderer, step(), population()}:
-    //   step()       — un paso + el bookkeeping que hace la app tras él.
+    // setup(gw, gh, cs, volume) devuelve {renderer, step(), population()}:
+    //   step()       — un paso + el bookkeeping que hace la app tras él. Los motores en un
+    //                  worker devuelven una promesa: se mide la ida y vuelta.
     //   population() — población final, para verificar paridad entre corridas.
+    //   batch        — pasos que hace cada step() (por defecto 1).
+    //   size         — tamaño del mundo para la tabla, si no es el grid elegido.
+    //   ready        — promesa a esperar antes de medir (arranque de un worker).
+    //   dispose()    — libera lo que no es del renderer.
+    // prepare(), opcional, carga antes lo asíncrono (setup corre con Math.random sembrado).
 
     /** Modo estándar B/S: CellularAutomatonCore como en _nextGenerationCore(). */
     function coreBench({id, name, detail, rule, radius = 1, density = 0.35}) {
@@ -846,6 +876,58 @@
                         return true;
                     },
                     population: () => core.getPopulation(),
+                };
+            },
+        };
+    }
+
+    /**
+     * Modo estándar en el worker, como _nextGenerationWorker() y su onResult: es lo que usa
+     * la app desde WORKER.THRESHOLD. Pide lotes, como la app a velocidad alta: el costo
+     * incluye el mensaje, aplicar los cambios al grid y las marcas del renderer.
+     */
+    function workerBench({id, name, detail, rule, density = 0.35, batch = 10}) {
+        return {
+            id, name, detail,
+            setup(gw, gh, cs) {
+                const core = new CellularAutomatonCore({
+                    width: gw, height: gh, rule,
+                    neighborhoodType: NeighborhoodType.MOORE, neighborhoodRadius: 1, wrapEdges: true,
+                });
+                seedBinary(core.gridManager.grid, gw, gh, density);
+                const {renderer} = rectHarness(gw, gh, cs, core.gridManager);
+                let population = 0;
+                let pending = null;
+                const manager = new GridWorkerManager({
+                    workerPath: 'scripts/infrastructure/workers/automaton-worker.js',
+                    threshold: 0,   // también en grids chicos, donde la app no lo usa
+                    getGridWidth: () => gw,
+                    getGridHeight: () => gh,
+                    getCore: () => core,
+                    onResult: (r) => {
+                        population = r.population;
+                        for (let i = 0; i < r.changedCount; i++) renderer.markDirtyIndex(r.changedCells[i]);
+                        renderer.updateActivityAges(r.changedCells, r.changedCount);
+                        pending.resolve();
+                    },
+                    onError: () => pending?.reject(new Error('worker error')),
+                });
+                manager.init();
+                const waitReady = async () => {
+                    for (const end = performance.now() + 5000; !manager.isAvailable;) {
+                        if (performance.now() > end) throw new Error('worker did not start');
+                        await nextTask();
+                    }
+                };
+                return {
+                    renderer, batch,
+                    ready: waitReady(),
+                    step: () => new Promise((resolve, reject) => {
+                        pending = {resolve, reject};
+                        manager.requestNextGeneration(batch);
+                    }),
+                    population: () => population,
+                    dispose: () => manager.destroy(),
                 };
             },
         };
@@ -978,22 +1060,149 @@
         };
     }
 
+    /** Especie de Lenia de un catálogo de assets/, por código. */
+    async function loadSpecies(file, code) {
+        const catalog = await (await fetch(`assets/${file}`)).json();
+        const species = catalog.groups.flatMap(g => g.species).find(s => s.code === code);
+        if (!species) throw new Error(`species ${code} not found`);
+        return species;
+    }
+
+    /** Lenia 2D: el mundo es la potencia de 2 más cercana a cada lado del grid, hasta 1024 (bordes toroidales). */
+    function leniaBench({id, name, detail, code}) {
+        let species;
+        return {
+            id, name, detail,
+            prepare: async () => {
+                species ??= await loadSpecies('lenia-species.json', code);
+            },
+            setup(gw, gh, cs) {
+                const pow2 = (v) => Math.min(1024, 2 ** Math.round(Math.log2(v)));
+                const [w, h] = [pow2(gw), pow2(gh)];
+                const {renderer, ctx} = rectHarness(w, h, cs);
+                const engine = new LeniaEngine(ctx);
+                engine.activate({width: w, height: h, params: normalizeParams(species.params)});
+                engine.place(decodeLeniaCells(species.cells));
+                return {
+                    renderer,
+                    size: `${w}×${h}`,
+                    step: () => engine.step(),
+                    population: () => +engine.mass.toFixed(3),   // masa Σ A
+                };
+            },
+        };
+    }
+
+    /** Área de los modos de volumen: fija, para que el costo de GPU no dependa de la ventana. */
+    const VOLUME_VIEW = {w: 1024, h: 576};
+
+    /** Lienzo anfitrión de un renderer de volumen. Está en el documento porque la cámara usa su tamaño. */
+    function volumeHost() {
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-9999px;top:0;';
+        const canvas = document.createElement('canvas');
+        host.appendChild(canvas);
+        document.body.appendChild(host);
+        return {options: {canvas, container: null, measureArea: () => VOLUME_VIEW}, remove: () => host.remove()};
+    }
+
+    /**
+     * Generaciones sin medir antes de cada caso 3D: el paso cuesta según lo poblado que
+     * esté el volumen, y las semillas arrancan con pocas celdas.
+     */
+    const VOLUME_SETTLE_STEPS = 150;
+
+    /** Modo 3D: el motor de un tipo de celda con uno de sus ejemplos, como _describeCA3DStep(). */
+    function volumeBench({id, name, detail, Engine, parse, preset, wrap = true}) {
+        return {
+            id, name, detail,
+            setup(gw, gh, cs, volume) {
+                const engine = new Engine();
+                engine.activate({size: volume, rule: parse(preset.rule), wrap});
+                engine.reseed({...preset.seed, radius: seedRadiusFor(preset.seed, volume)});
+                for (let i = 0; i < VOLUME_SETTLE_STEPS; i++) engine.step();
+                const host = volumeHost();
+                const renderer = new VolumeWebGL2Renderer(host.options);
+                renderer.setEngine(engine);
+                return {
+                    renderer,
+                    size: `${volume}³`,
+                    step: () => {
+                        engine.step();
+                    },
+                    population: () => engine.getPopulation(),
+                    dispose: host.remove,
+                };
+            },
+        };
+    }
+
+    /**
+     * Lenia 3D en su worker: cada step() es un paso con su ida y vuelta (FFT, cuantización y
+     * transferencia). La app junta los pasos que entren en un frame, así que rinde algo más.
+     */
+    function lenia3dBench({id, name, detail, code}) {
+        let species;
+        return {
+            id, name, detail,
+            prepare: async () => {
+                species ??= await loadSpecies('lenia3d-species.json', code);
+            },
+            setup(gw, gh, cs, volume) {
+                const size = 2 ** Math.floor(Math.log2(volume));
+                let pending = null;
+                const reply = (send) => new Promise((resolve, reject) => {
+                    pending = {resolve, reject};
+                    send();
+                });
+                const engine = new Lenia3DEngine({
+                    onUpdate: () => pending.resolve(),
+                    onError: (message) => pending.reject(new Error(message)),
+                });
+                const host = volumeHost();
+                const renderer = new Lenia3DRenderer(host.options);
+                renderer.setEngine(engine);
+                return {
+                    renderer,
+                    size: `${size}³`,
+                    ready: reply(() => engine.load({
+                        size, params: normalizeParams(species.params), cells: decodeLeniaCells3D(species.cells),
+                    })),
+                    step: () => reply(() => engine.stepOnce()),
+                    population: () => +engine.mass.toFixed(3),
+                    dispose: () => {
+                        engine.deactivate();
+                        host.remove();
+                    },
+                };
+            },
+        };
+    }
+
     // ── Engine definitions ───────────────────────────────────────────────────────
+
+    const preset3D = (name) => PRESETS_3D.find(p => p.name === name);
+    const presetOf = (list, id) => list.find(p => p.id === id);
 
     const ENGINES = [
         coreBench({
             id: 'conway', name: 'Conway B3/S23',
-            detail: 'Standard 2D — Moore r1 — toroidal wrap',
+            detail: `Standard 2D — Moore r1 — main thread (app: longest side < ${AppConfig.WORKER.THRESHOLD})`,
+            rule: {birth: [3], survival: [2, 3]},
+        }),
+        workerBench({
+            id: 'conway-worker', name: 'Conway (worker)',
+            detail: `Standard 2D — Moore r1 — worker, 10 steps per message (app: longest side ≥ ${AppConfig.WORKER.THRESHOLD})`,
             rule: {birth: [3], survival: [2, 3]},
         }),
         coreBench({
             id: 'highlife', name: 'HighLife B36/S23',
-            detail: 'Standard 2D — Moore r1 — toroidal wrap',
+            detail: 'Standard 2D — Moore r1 — main thread',
             rule: {birth: [3, 6], survival: [2, 3]},
         }),
         coreBench({
             id: 'conway-r3', name: 'Conway B3/S23 r3',
-            detail: 'Standard 2D — Moore r3 — toroidal wrap',
+            detail: 'Standard 2D — Moore r3 — main thread',
             // Con 48 vecinos una sopa al 35% muere en el primer paso; al 20% se sostiene
             rule: {birth: [3], survival: [2, 3]}, radius: 3, density: 0.2,
         }),
@@ -1057,12 +1266,12 @@
         }),
         triangleBench({
             id: 'eta-50', name: 'ETA Rule 50',
-            detail: 'Triangular — Rule 50 — sync step (app uses worker on large grids)',
+            detail: 'Triangular — Rule 50 — WASM SIMD step',
             rule: 50,
         }),
         triangleBench({
             id: 'eta-110', name: 'ETA Rule 110',
-            detail: 'Triangular — Rule 110 — sync step (app uses worker on large grids)',
+            detail: 'Triangular — Rule 110 — WASM SIMD step',
             rule: 110,
         }),
         hexBench({
@@ -1074,6 +1283,47 @@
             id: 'hex-b2s34', name: 'Hex Life B2/S34',
             detail: 'Hexagonal — 6 neighbors — B2/S34 rule',
             birth: [2], survival: [3, 4], density: 0.40,
+        }),
+        leniaBench({
+            id: 'lenia', name: 'Lenia Orbium',
+            detail: 'Continuous 2D — R=13 — real FFT — nearest power-of-2 world, up to 1024',
+            code: 'O2u',
+        }),
+        lenia3dBench({
+            id: 'lenia3d', name: 'Lenia 3D Diguttome',
+            detail: 'Continuous 3D — R=10 — real FFT in its worker, 1 step per message',
+            code: '4Gu2s',
+        }),
+        volumeBench({
+            id: 'cube-445', name: '3D 4/4/5/M',
+            detail: 'Cubes — 26 neighbors — default rule',
+            Engine: Automaton3DEngine, parse: parseRule3D, preset: preset3D('445'),
+        }),
+        volumeBench({
+            id: 'cube-pyroclastic', name: '3D Pyroclastic',
+            detail: 'Cubes — 26 neighbors — 4-7/6-8/10/M — expands',
+            Engine: Automaton3DEngine, parse: parseRule3D, preset: preset3D('Pyroclastic'),
+        }),
+        volumeBench({
+            id: 'pyramid-flake', name: '3D Pyramids B135/S02',
+            detail: 'Pyramids — 5 neighbors — crystal from one cube — no wrap',
+            wrap: false,   // con bordes toroidales choca consigo mismo y se extingue
+            Engine: Pyramid3DEngine, parse: parsePyramidRule, preset: presetOf(PRESETS_PYRAMID, 'splittingFlake'),
+        }),
+        volumeBench({
+            id: 'pyramid-block', name: '3D Pyramids B235/S015',
+            detail: 'Pyramids — 5 neighbors — flickering block',
+            Engine: Pyramid3DEngine, parse: parsePyramidRule, preset: presetOf(PRESETS_PYRAMID, 'flickerBlock'),
+        }),
+        volumeBench({
+            id: 'rhombic-colony', name: '3D Rhombic 2,3/3/5',
+            detail: 'Rhombic dodecahedra — 12 neighbors — default rule',
+            Engine: Rhombic3DEngine, parse: parseRhombicRule, preset: presetOf(PRESETS_RHOMBIC, 'colony'),
+        }),
+        volumeBench({
+            id: 'rhombic-foam', name: '3D Rhombic 3,4/2/10',
+            detail: 'Rhombic dodecahedra — 12 neighbors — expands',
+            Engine: Rhombic3DEngine, parse: parseRhombicRule, preset: presetOf(PRESETS_RHOMBIC, 'foam'),
         }),
     ];
 
@@ -1142,6 +1392,7 @@
         'hex-vector': '<span class="badge badge-js">Hex vector</span>',
         'webgl2': '<span class="badge badge-webgl">WebGL2</span>',
         'webgl2-pixel': '<span class="badge badge-webgl">WebGL2 pixel</span>',
+        'webgl2-volume': '<span class="badge badge-webgl">WebGL2 volume</span>',
         'canvas2d': '<span class="badge badge-js">Canvas 2D</span>',
     };
 
@@ -1160,21 +1411,47 @@
         return new Promise(r => setTimeout(r, 0));
     }
 
+    /** Frames of the separate GPU measurement. */
+    const GPU_FRAMES = 20;
+
+    /**
+     * Render time until the GPU is done: reading one pixel back waits for the draw. Kept out
+     * of the main run because the wait would hide the CPU cost of the render.
+     */
+    async function measureGpu(bench) {
+        const {renderer: r} = bench;
+        if (!r.gl || r._useFallback) return null;
+        const px = new Uint8Array(4);
+        const read = () => r.gl.readPixels(0, 0, 1, 1, r.gl.RGBA, r.gl.UNSIGNED_BYTE, px);
+        read();   // drains what the main run left queued
+        let total = 0;
+        for (let i = 0; i < GPU_FRAMES; i++) {
+            const step = bench.step();
+            if (step instanceof Promise) await step;
+            const t0 = performance.now();
+            r.render();
+            read();
+            total += performance.now() - t0;
+        }
+        return total / GPU_FRAMES;
+    }
+
     /**
      * Runs one engine benchmark: step + render per frame, like the app loop.
-     * @returns {{stepAvg, stepP95, renderAvg, genPerSec, renderPath, population, error?}}
+     * @returns {{stepAvg, stepP95, renderAvg, gpuAvg, genPerSec, renderPath, population, size, error?}}
      */
     async function runEngine(eng, cfg) {
-        const {gw, gh, cellSize, fullRender, warmup, steps, seed} = cfg;
+        const {gw, gh, volume, cellSize, fullRender, seed} = cfg;
         let bench = null;
         try {
-            bench = withSeed(seed, () => eng.setup(gw, gh, cellSize));
+            await eng.prepare?.();
+            bench = withSeed(seed, () => eng.setup(gw, gh, cellSize, volume));
+            await bench.ready;
             const r = bench.renderer;
-            const frame = () => {
-                bench.step();
-                if (fullRender) r.markAllDirty();
-                r.render();
-            };
+            // Un step() puede hacer varios pasos: las generaciones se redondean a lotes enteros
+            const batch = bench.batch ?? 1;
+            const warmup = Math.ceil(cfg.warmup / batch);
+            const steps = Math.ceil(cfg.steps / batch);
 
             // Primer frame completo (como al activar un modo) fuera de la medición
             r.markAllDirty();
@@ -1182,7 +1459,12 @@
             await nextTask();
 
             // ── Warmup: pasos y render, para calentar ambos en el JIT ──
-            for (let i = 0; i < warmup; i++) frame();
+            for (let i = 0; i < warmup; i++) {
+                const step = bench.step();
+                if (step instanceof Promise) await step;
+                if (fullRender) r.markAllDirty();
+                r.render();
+            }
             await nextTask();
 
             // ── Measured run ─────────────────────────────────────
@@ -1191,13 +1473,14 @@
 
             for (let i = 0; i < steps; i++) {
                 const t0 = performance.now();
-                bench.step();
+                const step = bench.step();
+                if (step instanceof Promise) await step;
                 const t1 = performance.now();
                 if (fullRender) r.markAllDirty();
                 r.render();
                 const t2 = performance.now();
 
-                stepTimes[i] = t1 - t0;
+                stepTimes[i] = (t1 - t0) / batch;
                 renderTimes[i] = t2 - t1;
             }
 
@@ -1208,10 +1491,13 @@
             // Pasos por debajo de la resolución de performance.now() promedian 0
             const genPerSec = stepAvg > 0 ? 1000 / stepAvg : null;
 
+            // Antes de medir la GPU, que da más pasos
+            const population = bench.population();
             return {
-                stepAvg, stepP95, renderAvg, genPerSec,
+                stepAvg, stepP95, renderAvg, genPerSec, population,
+                gpuAvg: await measureGpu(bench),
                 renderPath: renderPathOf(r),
-                population: bench.population(),
+                size: bench.size ?? `${gw}×${gh}`,
             };
         } catch (err) {
             console.error(`Benchmark ${eng.id}:`, err);
@@ -1228,7 +1514,7 @@
         el.innerHTML = cls ? `<span class="${cls}">${msg}</span>` : msg;
     }
 
-    function buildInitialTable(engines, gw, gh) {
+    function buildInitialTable(engines) {
         const tbody = document.getElementById('resultsBody');
         tbody.innerHTML = '';
         for (const eng of engines) {
@@ -1236,14 +1522,14 @@
             tr.id = `row-${eng.id}`;
             tr.innerHTML = `
             <td class="engine-name">${eng.name}<small>${eng.detail}</small></td>
-            <td class="num">${gw}×${gh}</td>
-            <td class="num pending" colspan="8">waiting…</td>
+            <td class="num">—</td>
+            <td class="num pending" colspan="9">waiting…</td>
         `;
             tbody.appendChild(tr);
         }
     }
 
-    function updateRow(eng, result, cfg, maxStep, maxRender) {
+    function updateRow(eng, result, maxStep, maxRender) {
         const tr = document.getElementById(`row-${eng.id}`);
         if (!tr) return;
 
@@ -1252,7 +1538,7 @@
             tr.innerHTML = `
             <td class="engine-name">${eng.name}<small>${eng.detail}</small></td>
             <td class="num">—</td>
-            <td colspan="8">${result.error}</td>
+            <td colspan="9">${result.error}</td>
         `;
             return;
         }
@@ -1263,12 +1549,13 @@
 
         tr.innerHTML = `
         <td class="engine-name">${eng.name}<small>${eng.detail}</small></td>
-        <td class="num">${cfg.gw}×${cfg.gh}</td>
+        <td class="num">${result.size}</td>
         <td class="num">${msStr(result.stepAvg)}</td>
         <td class="num">${msStr(result.stepP95)}</td>
         <td class="bar-cell"><div class="bar step-bar" style="width:${stepPct.toFixed(1)}%"></div></td>
         <td class="num">${msStr(result.renderAvg)}</td>
         <td class="bar-cell"><div class="bar render-bar" style="width:${renderPct.toFixed(1)}%"></div></td>
+        <td class="num">${msStr(result.gpuAvg)}</td>
         <td class="num">${gpsStr(result.genPerSec)}</td>
         <td>${rLabel}</td>
         <td class="num">${result.population.toLocaleString('en-US')}</td>
@@ -1279,6 +1566,7 @@
         const [gw, gh] = document.getElementById('cfgGrid').value.split('x').map(Number);
         return {
             gw, gh,
+            volume: parseInt(document.getElementById('cfgVolume').value, 10),
             cellSize: parseInt(document.getElementById('cfgZoom').value, 10),
             fullRender: document.getElementById('cfgRender').value === 'full',
             warmup: parseInt(document.getElementById('cfgWarmup').value, 10),
@@ -1288,7 +1576,7 @@
     }
 
     function describeConfig(cfg) {
-        return `${cfg.gw}×${cfg.gh} · zoom ${cfg.cellSize}px · ` +
+        return `${cfg.gw}×${cfg.gh} · volume ${cfg.volume}³ · zoom ${cfg.cellSize}px · ` +
             `render ${cfg.fullRender ? 'full' : 'as in app'} · seed ${cfg.seed}`;
     }
 
@@ -1308,7 +1596,7 @@
             ? `all ${ENGINES.length} engines`
             : `${activeEngines.length} of ${ENGINES.length} engines`;
 
-        buildInitialTable(activeEngines, cfg.gw, cfg.gh);
+        buildInitialTable(activeEngines);
         setStatus(`Warming up + running ${cfg.steps} steps — ${describeConfig(cfg)} — ${selLabel}…`, 'running');
 
         const results = [];
@@ -1325,7 +1613,7 @@
             const validResults = results.filter(r => !r.error);
             const maxS = Math.max(1, ...validResults.map(r => r.stepAvg));
             const maxR = Math.max(1, ...validResults.map(r => r.renderAvg));
-            updateRow(eng, result, cfg, maxS, maxR);
+            updateRow(eng, result, maxS, maxR);
 
             await new Promise(r => setTimeout(r, 8));
         }
@@ -1334,7 +1622,7 @@
         const valid = results.filter(r => !r.error);
         const maxS = Math.max(1, ...valid.map(r => r.stepAvg));
         const maxR = Math.max(1, ...valid.map(r => r.renderAvg));
-        for (const r of results) updateRow(r._eng, r, cfg, maxS, maxR);
+        for (const r of results) updateRow(r._eng, r, maxS, maxR);
 
         setStatus(`Done — ${selLabel} × ${cfg.steps} steps — ${describeConfig(cfg)}. ` +
             `(${new Date().toLocaleTimeString()})`, 'done');
@@ -1367,9 +1655,11 @@
 
         const HDR = [
             pad('Engine', 24),
+            pad('Size', 10, true),
             pad('Step avg', 10, true),
             pad('Step p95', 10, true),
             pad('Render avg', 12, true),
+            pad('+ GPU', 10, true),
             pad('Gen/s', 10, true),
             pad('Render path', 17),
             pad('Population', 11, true),
@@ -1384,9 +1674,11 @@
             }
             lines.push([
                 pad(r._eng.name, 24),
+                pad(r.size, 10, true),
                 pad(r.stepAvg.toFixed(2) + ' ms', 10, true),
                 pad(r.stepP95.toFixed(2) + ' ms', 10, true),
                 pad(r.renderAvg.toFixed(2) + ' ms', 12, true),
+                pad(msStr(r.gpuAvg), 10, true),
                 pad(gpsStr(r.genPerSec), 10, true),
                 pad(r.renderPath, 17),
                 pad(r.population, 11, true),
@@ -1398,14 +1690,14 @@
     /**
      * Nombre del archivo con la configuración y la hora de la corrida, para
      * poder juntar varias descargas (p. ej. antes/después de un cambio) sin pisarlas.
-     * Ej.: benchmark-800x425-z1-full-seed1-20261212-1218.txt
+     * Ej.: benchmark-800x425-v128-z1-full-seed1-20261212-1218.txt
      */
     function resultsFileName(cfg, runAt) {
         const p = n => String(n).padStart(2, '0');
         const stamp = `${runAt.getFullYear()}${p(runAt.getMonth() + 1)}${p(runAt.getDate())}` +
             `-${p(runAt.getHours())}${p(runAt.getMinutes())}`;
         const render = cfg.fullRender ? 'full' : 'app';
-        return `benchmark-${cfg.gw}x${cfg.gh}-z${cfg.cellSize}-${render}-seed${cfg.seed}-${stamp}.txt`;
+        return `benchmark-${cfg.gw}x${cfg.gh}-v${cfg.volume}-z${cfg.cellSize}-${render}-seed${cfg.seed}-${stamp}.txt`;
     }
 
     function downloadResults() {

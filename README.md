@@ -369,7 +369,7 @@ módulos (engine, grid manager y renderer).
 ```
 automaton/
 ├── index.html                          # Entrada principal, estructura UI
-├── benchmark.html                      # Benchmark de motores: step, render y gen/s
+├── benchmark.html                      # Benchmark de motores: step, render, GPU y gen/s
 ├── assets/
 │   ├── rules.json                      # Reglas B/S predefinidas
 │   ├── patterns.json                   # Librería de patrones
@@ -518,8 +518,8 @@ node --input-type=module --check < scripts/ruta/al/modulo.js   # módulos ESM
 node --check scripts/infrastructure/workers/automaton-worker.js # workers (scripts clásicos)
 ```
 
-- **Benchmark**: `benchmark.html` (también enlazado desde el modal de ayuda) mide step avg/p95, render avg y gen/s
-  por motor. Cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas, ≥2 repeticiones) y
+- **Benchmark**: `benchmark.html` (también enlazado desde el modal de ayuda) mide step avg/p95, render avg,
+  tiempo hasta que termina la GPU (WebGL2) y gen/s por motor, incluidos Lenia, Lenia 3D y las tres celdas 3D. Cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas, ≥2 repeticiones) y
   se registra en [`docs/performance-optimizations.md`](docs/performance-optimizations.md), incluidas las descartadas.
   El costo de rasterizar en canvas solo se mide en el navegador, con el overlay de rendimiento (tecla I).
 - **WASM**: la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido en base64 en
