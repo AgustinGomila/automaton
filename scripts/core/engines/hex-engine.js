@@ -19,8 +19,8 @@ import {HexGridManager} from '../hex-grid-manager.js';
  *                       especiales vía SpecialEngineManager._describeHexStep)
  *   - _syncToAutomaton() — mantiene automaton.grid[] sincronizado para el renderer
  *
- * Sin Web Worker: en pantalla completa el render domina el frame (step ~2.4 ms
- * vs. render ~19–26 ms medidos), así que mover el paso a otro hilo no aporta.
+ * Sin Web Worker: en pantalla completa el paso (~2.4 ms medidos) entra de sobra en
+ * el frame, y copiar el grid en cada resultado costaría más que calcularlo acá.
  *
  * ─── Vecindad (odd-r offset) ───────────────────────────────────────────────
  *   fila par:   E[+1,0], NE[0,-1], NW[-1,-1], W[-1,0], SW[-1,+1], SE[0,+1]
