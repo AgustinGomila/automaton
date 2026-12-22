@@ -24,6 +24,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
   harnesses locales.
 - **Revisión antes de commitear:** `.claude/hooks/check-commit.mjs` frena los `git commit` de Claude si fallan la
   sintaxis, las claves i18n, el árbol de los README, el mensaje o aparece un `package.json`.
+- **Copias y espejos:** el subagente `revisor-sincronia` revisa lo que el hook no ve (core y worker, WAT y base64,
+  atajos, README es/en). Su tabla de pares se actualiza al agregar o quitar una copia.
 - **Benchmark:** `benchmark.html` (abrir en el navegador servido) mide step avg/p95, render avg y gen/s por motor.
 - **Micro-benchmarks en Node:** copiar `scripts/` fuera del repo, crear ahí un `package.json` temporal con
   `{"type":"module"}` e importar los motores reales. Nunca dejar ese `package.json` dentro del repo.
