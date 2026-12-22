@@ -117,10 +117,13 @@ completa del grid e internacionalización ES/EN.
   que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin copias.
   El shader saltea el vacío con el máximo de cada bloque de 8³
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
-  nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
+  nacen o mueren) que saltea por bloques el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
   una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader.
   Con celdas piramidales, un byte por cubo guarda las 6 y el paso es una lectura por cubo en una tabla de 4096;
   los dodecaedros rómbicos reusan el paso incremental sobre los puntos pares del volumen
+- **3D — paso en WebAssembly SIMD** (`automaton3d-step-wasm.js`, fuente en `automaton3d-step.wat`): en cubos y
+  dodecaedros rómbicos aplica la regla a 16 celdas por instrucción y suma los vecinos por filas; 3 a 5× más rápido
+  que en JS, que queda como fallback sin soporte de SIMD
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
 - **Bloques estables** (`stable-tiles.js`): en el hilo principal, el paso Moore radio 1 del modo estándar divide el
   grid en bloques de 8×8 y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u
@@ -416,6 +419,8 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 estados
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
     │       ├── automaton3d-engine.js   # Motor 3D S/B/C/N: paso incremental con salteo del vacío
+    │       ├── automaton3d-step-wasm.js # Paso de cubos y dodecaedros en WASM SIMD (volumen en su memoria)
+    │       ├── automaton3d-step.wat    # Fuente WAT del paso 3D (embebido en base64)
     │       ├── pyramid3d-engine.js    # Motor 3D de pirámides: 6 por cubo, paso por tabla
     │       ├── rhombic3d-engine.js    # Motor 3D de dodecaedros rómbicos: 12 vecinas, naves
     │       ├── lenia-engine.js         # Lenia: estado continuo float64, núcleo y crecimiento
@@ -519,13 +524,15 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
 ```
 
 - **Benchmark**: `benchmark.html` (también enlazado desde el modal de ayuda) mide step avg/p95, render avg,
-  tiempo hasta que termina la GPU (WebGL2) y gen/s por motor, incluidos Lenia, Lenia 3D y las tres celdas 3D. Cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas, ≥2 repeticiones) y
-  se registra en [`docs/performance-optimizations.md`](docs/performance-optimizations.md), incluidas las descartadas.
+  tiempo hasta que termina la GPU (WebGL2) y gen/s por motor, incluidos Lenia, Lenia 3D y las tres celdas 3D.
+  Cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas, ≥2 repeticiones) y se registra
+  en [`docs/performance-optimizations.md`](docs/performance-optimizations.md), incluidas las descartadas.
   El costo de rasterizar en canvas solo se mide en el navegador, con el overlay de rendimiento (tecla I).
 - **WASM**: la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido en base64 en
   `WasmRenderer.WASM_BASE64`. Tras modificar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y reemplazar el
-  base64. El paso de Triangle sigue el mismo esquema: `scripts/core/engines/triangle-step.wat` →
-  `TriangleStepWasm.WASM_BASE64`, compilado con `wat2wasm --enable-simd`.
+  base64. Los pasos de Triangle y 3D siguen el mismo esquema, compilados con `wat2wasm --enable-simd`:
+  `scripts/core/engines/triangle-step.wat` → `TriangleStepWasm.WASM_BASE64` y `automaton3d-step.wat` →
+  `Automaton3DStepWasm.WASM_BASE64`.
 - **Textos de UI**: se agregan en ambos diccionarios de `scripts/ui/i18n.js` (es y en) y se referencian en
   `index.html` con `data-i18n`.
 

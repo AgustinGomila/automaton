@@ -120,6 +120,7 @@ class Rhombic3DEngine extends Automaton3DEngine {
     _buildOffsets() {
         const dirs = [];
         for (const a of [-1, 1]) for (const b of [-1, 1]) dirs.push([a, b, 0], [a, 0, b], [0, a, b]);
+        this._rows = {center: 0, face: 0x010001, edge: 0x000100};
         this._dx = Int8Array.from(dirs, d => d[0]);
         this._dy = Int8Array.from(dirs, d => d[1]);
         this._dz = Int8Array.from(dirs, d => d[2]);

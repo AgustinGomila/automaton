@@ -1103,6 +1103,37 @@ Opera / Chrome 159, RTX 2060, 1868 × 914. Integrado, en headless: 435 y 60 gen/
 **Shader:** el rayo va de celda en celda saliendo por el más cercano de los 6 pares de planos.
 Contra un trazado por CPU con pasos cortos, 2700 píxeles: 0 diferencias.
 
+### 2026-12 (XIX) — 3D cúbico y rómbico: paso en WebAssembly SIMD
+
+**Problema:** con el volumen poblado el salteo del vacío (XIII) rinde poco. Entre la mitad y tres
+cuartos del paso se iban en aplicar la regla celda por celda, y el resto en sumar vecinos.
+
+**Cambio:** `automaton3d-step.wat` (host: `Automaton3DStepWasm`, binario embebido en base64) hace
+el mismo paso incremental:
+
+- **Regla:** 16 celdas por instrucción. Nacimiento y supervivencia salen de tablas de 32 entradas
+  (dos `i8x16.swizzle`), y las celdas que cambian, de la máscara de bits. Saltea de a 16 vacías.
+- **Vecinos:** el cubo de 3×3×3 se suma como 9 filas de tres celdas, una suma de 32 bits por fila
+  en lugar de una por vecino. Cada vecindad (26, 6 y 12) se define con tres constantes: la fila del centro, las
+  de cara y las de arista. Las celdas de las caras vuelven a JS, que resuelve los bordes.
+
+El estado vive en la memoria WASM y el renderer lo sube desde ahí. El paso en JS queda como
+respaldo sin SIMD.
+
+**Paridad:** contra el motor anterior, los 33 ejemplos más dos reglas extra (una con B0), en 32³,
+64³, 96³, 128³ y 192³, con bordes toroidales y cerrados, y cambiando bordes, regla y siembra en
+marcha: 0 diferencias en estado, conteos y población.
+
+| `benchmark.html`, 200 pasos | 64³ antes | 64³ después | 128³ antes | 128³ después |
+|-----------------------------|-----------|-------------|------------|--------------|
+| Cubos 4/4/5/M               | 0,54 ms   | 0,11 ms     | 2,3 ms     | 0,7–0,8 ms   |
+| Cubos Pyroclastic           | 2,00 ms   | 0,63 ms     | 13,1 ms    | 2,9–3,0 ms   |
+| Rómbico 2,3/3/5             | 2,52 ms   | 0,55 ms     | 10,2 ms    | 2,3–2,4 ms   |
+| Rómbico 3,4/2/10            | 1,62 ms   | 0,47 ms     | 12,4–12,7 ms | 2,6 ms     |
+
+Chrome 159 headless. En Node, la mediana de los ejemplos mejora 7× a 64³ y 5–6× a 128³; donde
+menos, en cristales con muchas nacidas por paso (/1,2/2: 2,4–3,2×).
+
 ---
 
 ## Evaluadas y descartadas

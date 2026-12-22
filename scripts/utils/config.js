@@ -214,9 +214,9 @@ export const AppConfig = Object.freeze({
         /**
          * Lados de volumen (cubo) ofrecidos. Medido en el navegador (RTX 2060,
          * reglas que llenan el volumen, velocidad máxima): 128³ a 120–350 gen/s,
-         * 192³ a ~60–90, 256³ a 15–56; desde 192³ manda el paso en CPU y la subida
-         * de la textura (~4 ms a 256³). Múltiplos de 4: el salteo del vacío lee
-         * de a 4 celdas.
+         * 192³ a ~60–90, 256³ a 15–56, con el paso en JS (en WASM es 3–5× más rápido);
+         * la subida de la textura cuesta ~4 ms a 256³. Múltiplos de 4: así las celdas
+         * del cubo son múltiplo de 16, como pide el paso en WASM.
          */
         SIZES: Object.freeze([32, 64, 96, 128, 160, 192, 256]),
 

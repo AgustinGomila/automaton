@@ -111,10 +111,13 @@ internationalization.
   it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state without
   copies. The shader skips empty space using the maximum of each 8³ block
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
-  that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
+  that skips empty space without live neighbors in blocks; WebGL2 ray marching (DDA) over an `R8UI` 3D
   texture uploaded whole each generation, with the occlusion neighbors counted in the shader. With pyramidal cells,
   one byte per cube holds all 6 and the step is one lookup per cube in a 4096-entry table;
   rhombic dodecahedra reuse the incremental step over the even points of the volume
+- **3D — WebAssembly SIMD step** (`automaton3d-step-wasm.js`, source in `automaton3d-step.wat`): for cubes and
+  rhombic dodecahedra it applies the rule to 16 cells per instruction and adds neighbors by rows; 3 to 5× faster than
+  JS, which remains the fallback without SIMD support
 - **Set-free activity effect**: born/dying ages are tracked in `Uint32Array` lists + `Uint8Array` flags
 - **Stable blocks** (`stable-tiles.js`): on the main thread, the standard-mode Moore radius 1 step splits the grid
   into 8×8 blocks and skips those that, together with their neighbors, match the state two generations back (still
@@ -409,6 +412,8 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 states
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
+    │       ├── automaton3d-step-wasm.js # Cube and dodecahedra step in WASM SIMD (volume in its memory)
+    │       ├── automaton3d-step.wat    # WAT source of the 3D step (embedded as base64)
     │       ├── pyramid3d-engine.js    # 3D pyramid engine: 6 per cube, table-driven step
     │       ├── rhombic3d-engine.js    # 3D rhombic dodecahedra engine: 12 neighbors, ships
     │       ├── lenia-engine.js         # Lenia: continuous float64 state, kernel and growth
@@ -512,13 +517,15 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (class
 ```
 
 - **Benchmark**: `benchmark.html` (also linked from the help modal) measures step avg/p95, render avg,
-  time until the GPU finishes (WebGL2) and gen/s per engine, including Lenia, Lenia 3D and the three 3D cells. Every optimization is validated with A/B parity (same seed, interleaved runs, ≥2 repetitions) and logged in
+  time until the GPU finishes (WebGL2) and gen/s per engine, including Lenia, Lenia 3D and the three 3D cells.
+  Every optimization is validated with A/B parity (same seed, interleaved runs, ≥2 repetitions) and logged in
   [`docs/performance-optimizations.md`](docs/performance-optimizations.md), including the discarded ones. Canvas
   rasterization cost can only be measured in the browser, with the performance overlay (I key).
 - **WASM**: the source is `scripts/rendering/grid-fill.wat`; the binary is embedded as base64 in
   `WasmRenderer.WASM_BASE64`. After changing the WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` and replace the
-  base64. The Triangle step follows the same scheme: `scripts/core/engines/triangle-step.wat` →
-  `TriangleStepWasm.WASM_BASE64`, compiled with `wat2wasm --enable-simd`.
+  base64. The Triangle and 3D steps follow the same scheme, compiled with `wat2wasm --enable-simd`:
+  `scripts/core/engines/triangle-step.wat` → `TriangleStepWasm.WASM_BASE64` and `automaton3d-step.wat` →
+  `Automaton3DStepWasm.WASM_BASE64`.
 - **UI text**: added to both dictionaries in `scripts/ui/i18n.js` (es and en) and referenced from `index.html` with
   `data-i18n`.
 

@@ -14,9 +14,13 @@
  *   2. suma 1 a los vecinos de cada nacida y resta 1 a los de cada muerta.
  * El costo es O(celdas) del recorrido, barato, más O(cambios · vecindad).
  *
- * Salteo del vacío: sin nacimiento con 0 vecinos (B0), cuatro celdas muertas y sin
- * vecinos vivos siguen igual; se descartan leyendo `state` y `neighbors` de a una
- * palabra de 32 bits (3–4× más rápido con paridad, ver performance-optimizations).
+ * Salteo del vacío: sin nacimiento con 0 vecinos (B0), un bloque de celdas muertas y
+ * sin vecinos vivos sigue igual; se descarta leyendo `state` y `neighbors` de a 16
+ * celdas (WASM) o de a una palabra de 32 bits (JS). Ver performance-optimizations.
+ *
+ * Los dos puntos corren en WebAssembly SIMD (automaton3d-step-wasm.js) si está
+ * disponible, salvo los vecinos de las celdas de las caras, que se suman en JS. El
+ * paso entero en JS es el respaldo y da el mismo resultado.
  *
  * `revision` cambia con cada mutación y `editRevision` solo con las que no son un
  * paso (siembra, limpieza, regla, tamaño): el renderer sabe así si entre dos
@@ -24,6 +28,7 @@
  * válido.
  */
 
+import {Automaton3DStepWasm} from './automaton3d-step-wasm.js';
 import {Cell3D, NEIGHBOR_COUNT_3D, Neighborhood3D} from '../../config/rules3d.js';
 
 class Automaton3DEngine {
@@ -36,12 +41,13 @@ class Automaton3DEngine {
         this.lastChanges = 0;   // entradas + salidas del estado 1 en el último paso
         this.revision = 0;
         this.editRevision = 0;
-        this.skipEmpty = true;  // salteo de palabras vacías (desactivable para A/B)
+        this.skipEmpty = true;  // salteo de bloques vacíos (desactivable para A/B)
         this.wrap = true;       // bordes toroidales
 
         this.sx = this.sy = this.sz = this.n = 0;
         this.state = null;
         this.neighbors = null;
+        this._wasm = null;      // paso en WASM, dueño de los arrays; null = paso en JS
     }
 
     /** Celdas del volumen (para la densidad). */
@@ -73,6 +79,7 @@ class Automaton3DEngine {
         this._changes = null;
         this._state32 = null;
         this._neighbors32 = null;
+        this._wasm = null;
     }
 
     /** Volumen vacío de las dimensiones dadas. */
@@ -82,15 +89,22 @@ class Automaton3DEngine {
         this.sz = sz;
         const n = sx * sy * sz;
         this.n = n;
-        // Vistas de 32 bits para el salteo: buffers redondeados a palabras enteras
-        const words = (n + 3) >>> 2;
-        this._state32 = new Uint32Array(words);
-        this._neighbors32 = new Uint32Array(words);
-        this.state = new Uint8Array(this._state32.buffer, 0, n);
-        this.neighbors = new Uint8Array(this._neighbors32.buffer, 0, n);
-        // Nacidas desde el principio, muertas desde el final: entre las dos nunca
-        // superan n, así un solo buffer alcanza para el peor caso
-        this._changes = new Int32Array(n);
+        // En _changes van las nacidas desde el principio y las muertas desde el final:
+        // entre las dos nunca superan n, así un solo buffer alcanza para el peor caso
+        this._wasm = Automaton3DStepWasm.create(n);
+        if (this._wasm) {
+            this.state = this._wasm.state;
+            this.neighbors = this._wasm.neighbors;
+            this._changes = this._wasm.changes;
+        } else {
+            // Vistas de 32 bits para el salteo: buffers redondeados a palabras enteras
+            const words = (n + 3) >>> 2;
+            this._state32 = new Uint32Array(words);
+            this._neighbors32 = new Uint32Array(words);
+            this.state = new Uint8Array(this._state32.buffer, 0, n);
+            this.neighbors = new Uint8Array(this._neighbors32.buffer, 0, n);
+            this._changes = new Int32Array(n);
+        }
         this._buildOffsets();
         this.generation = 0;
         this.population = 0;
@@ -203,6 +217,25 @@ class Automaton3DEngine {
      * @returns {number} celdas que entraron o salieron del estado 1
      */
     step() {
+        const {born, diedFrom, population} = this._wasm
+            ? this._wasm.scan(this.rule, this.skipEmpty && this.rule.birth[0] === 0)
+            : this._scanJs();
+        this._spreadChanges(0, born, 1);
+        this._spreadChanges(diedFrom, this.n, -1);
+
+        this.population += population;
+        this.generation++;
+        this.revision++;
+        this.lastChanges = born + (this.n - diedFrom);
+        return this.lastChanges;
+    }
+
+    // =========================================
+    // INTERNOS
+    // =========================================
+
+    /** Aplica la regla celda por celda: respaldo de Automaton3DStepWasm.scan(), mismo resultado. */
+    _scanJs() {
         const st = this.state;
         const nb = this.neighbors;
         const n = this.n;
@@ -215,7 +248,7 @@ class Automaton3DEngine {
         const words = st32.length;
         let born = 0;
         let diedFrom = n;
-        let pop = this.population;
+        let pop = 0;
 
         for (let w = 0; w < words; w++) {
             if (skip && (st32[w] | nb32[w]) === 0) continue;
@@ -246,19 +279,14 @@ class Automaton3DEngine {
             }
         }
 
-        this._spread(ch, 0, born, 1);
-        this._spread(ch, diedFrom, n, -1);
-
-        this.population = pop;
-        this.generation++;
-        this.revision++;
-        this.lastChanges = born + (n - diedFrom);
-        return this.lastChanges;
+        return {born, diedFrom, population: pop};
     }
 
-    // =========================================
-    // INTERNOS
-    // =========================================
+    /** Suma `d` a los vecinos de `_changes[from..to)`; con WASM, JS solo hace las de las caras. */
+    _spreadChanges(from, to, d) {
+        const end = this._wasm ? this._wasm.spread(from, to, d, this, this._rows) : to;
+        this._spread(this._changes, from, end, d);
+    }
 
     /** Mutación que no es un paso: invalida la comparación con el estado anterior. */
     _edited() {
@@ -283,6 +311,10 @@ class Automaton3DEngine {
                 }
             }
         }
+        // Los mismos vecinos por filas en x, para el paso en WASM
+        this._rows = moore
+            ? {center: 0x010001, face: 0x010101, edge: 0x010101}
+            : {center: 0x010001, face: 0x000100, edge: 0};
         this._dx = Int8Array.from(dx);
         this._dy = Int8Array.from(dy);
         this._dz = Int8Array.from(dz);
