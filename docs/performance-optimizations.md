@@ -1076,6 +1076,26 @@ GPU 2,0 ms y 56 fps.
 diagonales (7 tramos como mucho). Separar los shaders por tipo de celda (`volume-shaders.js`) dejó
 la imagen de los cubos idéntica píxel a píxel en las 4 vistas comparadas.
 
+### 2026-12 (XVIII) — 3D de dodecaedros rómbicos: el paso incremental sobre la red FCC
+
+`rhombic3d-engine.js` extiende el motor cúbico (XIII): solo cambian los 12 desplazamientos y la
+siembra. Las celdas son los puntos con x+y+z par de un volumen denso n³; los impares quedan
+siempre muertos y el salteo de a 4 los descarta junto con el vacío. Cuesta el doble de memoria
+que una red compacta, a cambio de no tocar el paso, la subida de la textura ni el renderer.
+
+**Paridad:** contra la definición celda a celda, 40 reglas al azar (C = 2..5, bordes toroidales y
+cerrados) × 12 generaciones: 0 diferencias.
+
+| Regla 3,4/2/10 ("Espuma"), mundo poblado | paso     | gen/s | fps | GPU    |
+|------------------------------------------|----------|-------|-----|--------|
+| 64³, prototipo en el navegador           | 1,42 ms  | 472   | 60  | 3,3 ms |
+| 128³, prototipo en el navegador          | 10,91 ms | 60    | 60  | 2,3 ms |
+
+Opera / Chrome 159, RTX 2060, 1868 × 914. Integrado, en headless: 435 y 60 gen/s.
+
+**Shader:** el rayo va de celda en celda saliendo por el más cercano de los 6 pares de planos.
+Contra un trazado por CPU con pasos cortos, 2700 píxeles: 0 diferencias.
+
 ---
 
 ## Evaluadas y descartadas

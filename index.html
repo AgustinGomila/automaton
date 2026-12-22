@@ -613,6 +613,7 @@
                                         <select class="limit-select" id="ca3dCell">
                                             <option data-i18n="ca3d.cell.cube" value="cube">Cúbica</option>
                                             <option data-i18n="ca3d.cell.pyramid" value="pyramid">Piramidal</option>
+                                            <option data-i18n="ca3d.cell.rhombic" value="rhombic">Dodecaedro rómbico</option>
                                         </select>
                                     </div>
                                     <div class="config-group">
@@ -656,14 +657,24 @@
                                             <span class="toggle-switch-slider"></span>
                                         </label>
                                     </div>
-                                    <div class="config-group">
+                                    <div class="config-group" hidden id="ca3dSeedKindGroup">
+                                        <label for="ca3dSeedKind">
+                                            <i class="fas fa-seedling"></i> <span data-i18n="ca3d.seedKind">Siembra:</span>
+                                        </label>
+                                        <select class="limit-select" id="ca3dSeedKind">
+                                            <option data-i18n="ca3d.seedKind.random" value="random">Al azar</option>
+                                            <option data-i18n="ca3d.seedKind.ship" value="ship">Una nave</option>
+                                            <option data-i18n="ca3d.seedKind.fleet" value="fleet">Flota de naves</option>
+                                        </select>
+                                    </div>
+                                    <div class="config-group" id="ca3dRadiusGroup">
                                         <label for="ca3dRadius">
                                             <i class="fas fa-bullseye"></i> <span data-i18n="ca3d.radius">Radio de siembra:</span>
                                             <span class="value-display" id="ca3dRadiusValue">15</span>
                                         </label>
                                         <input id="ca3dRadius" max="128" min="1" step="1" type="range" value="15">
                                     </div>
-                                    <div class="config-group">
+                                    <div class="config-group" id="ca3dDensityGroup">
                                         <label for="ca3dDensity">
                                             <i class="fas fa-percent"></i> <span data-i18n="ca3d.density">Densidad de siembra:</span>
                                             <span class="value-display" id="ca3dDensityValue">10%</span>

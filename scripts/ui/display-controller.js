@@ -145,7 +145,7 @@ class DisplayController {
             }
 
             case M.CA3D: {
-                const ci = info ?? {ruleString: '', states: 2, neighborhood: 'M', size: 0};
+                const ci = info ?? {cell: Cell3D.CUBE, ruleString: '', states: 2, neighborhood: 'M', size: 0};
                 const pyramid = ci.cell === Cell3D.PYRAMID;
                 // Cubos S/B/C/N; pirámides B…/S…, con los conteos en dígitos sueltos
                 const [survive = '', birth = ''] = pyramid
@@ -314,7 +314,7 @@ class DisplayController {
 
     /** Vecindad, volumen y bordes (∞ toroidal, □ cerrado) del modo 3D. */
     _ca3dNeighborhoodText(info) {
-        const key = info.cell === Cell3D.PYRAMID ? 'pyramid' : info.neighborhood === 'VN' ? 'vn' : 'moore';
+        const key = info.cell !== Cell3D.CUBE ? info.cell : info.neighborhood === 'VN' ? 'vn' : 'moore';
         return t(`ca3d.neighborhood.${key}`, {
             size: info.size,
             wrap: info.wrap === false ? '□' : '∞'

@@ -1,7 +1,8 @@
 /**
  * volume-shaders.js — Shaders de fragmentos del modo 3D, uno por tipo de celda.
  *
- * Todos recorren el volumen cubo a cubo con DDA y comparten uniforms, color, luz, borde
+ * Los cubos y las pirámides recorren el volumen cubo a cubo con DDA; los dodecaedros, de
+ * celda en celda. Comparten uniforms, color, luz, borde
  * y caja (COMMON); cada uno define qué hay dentro de un cubo y quiénes son sus vecinos.
  */
 
@@ -307,7 +308,128 @@ void main() {
     outColor = vec4(emptyBox(ro + rd * tFar, tFar, entryEdge), 1.0);
 }`;
 
+/**
+ * Dodecaedro rómbico: la celda es la región |a|+|b| ≤ 1 alrededor de su centro para cada
+ * par de ejes, 12 caras en 6 pares de planos paralelos. En lugar de cubo a cubo, el rayo
+ * sale de cada celda por el plano más cercano y entra en la vecina de esa cara.
+ */
+const RHOMBIC = `
+bool inside(ivec3 v) { return all(greaterThanEqual(v, ivec3(0))) && all(lessThan(v, uSize)); }
+
+float aliveNeighbors(ivec3 v) {
+    int c = 0;
+    for (int k = 0; k < 12; k++) {
+        ivec3 q = v;
+        int a = k >> 2, b = (a + 1) % 3;
+        q[a] += (k & 1) * 2 - 1;
+        q[b] += (k & 2) - 1;
+        if (uWrap) q = (q + uSize) % uSize;
+        else if (!inside(q)) continue;
+        if (texelFetch(uState, q, 0).r == 1u) c++;
+    }
+    return float(c);
+}
+
+// Celda que contiene a p (centros en los puntos enteros de suma par): se redondea y, si
+// la suma dio impar, se corrige el eje con más error
+ivec3 cellAt(vec3 p) {
+    vec3 r = floor(p + 0.5);
+    vec3 e = p - r;
+    ivec3 v = ivec3(r);
+    if (((v.x + v.y + v.z) & 1) != 0) {
+        vec3 a = abs(e);
+        int k = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2);
+        v[k] += e[k] >= 0.0 ? 1 : -1;
+    }
+    return v;
+}
+
+void main() {
+    vec3 rd = normalize(uFwd + vNdc.x * uAspect * uTanHalf * uRight + vNdc.y * uTanHalf * uUp);
+    // Un desvío distinto por eje: sin 1/0 ni rayos paralelos a las caras
+    rd = mix(rd, vec3(1e-6, 2e-6, 3e-6), lessThan(abs(rd), vec3(1e-6)));
+    vec3 inv = 1.0 / rd;
+    vec3 ro = uCamPos;
+    vec3 t0 = -ro * inv;
+    vec3 t1 = (vec3(uBox) - ro) * inv;
+    vec3 tmin = min(t0, t1);
+    vec3 tmax = max(t0, t1);
+    float tNear = max(max(tmin.x, tmin.y), tmin.z);
+    float tFar = min(min(tmax.x, tmax.y), tmax.z);
+    if (tFar <= max(tNear, 0.0)) {
+        outColor = vec4(uBg, 1.0);
+        return;
+    }
+    float tStart = max(tNear, 0.0);
+    float t = tStart;
+    vec3 n = -rd;
+    float entryEdge = 0.0;
+    bool onFace = false;   // false: corte plano de la caja (o cámara adentro)
+    if (tNear > 0.0) {
+        n = vec3(0.0);
+        int axis = tNear == tmin.x ? 0 : (tNear == tmin.y ? 1 : 2);
+        n[axis] = -sign(rd[axis]);
+        entryEdge = edgeAmount(ro + rd * t, t * uPixelAngle);
+    }
+    vec3 o0 = ro - 0.5;   // el centro de la celda v está en v + 0.5
+    ivec3 v = cellAt(o0 + rd * (t + 1e-4));
+
+    // Planos a+b = ±1 y a−b = ±1 de cada par de ejes (xy, yz, zx)
+    vec3 da = rd + rd.yzx, db = rd - rd.yzx;
+    da = mix(da, vec3(1e-7), lessThan(abs(da), vec3(1e-7)));
+    db = mix(db, vec3(1e-7), lessThan(abs(db), vec3(1e-7)));
+    vec3 ia = 1.0 / da, ib = 1.0 / db, sa = sign(da), sb = sign(db);
+    int maxSteps = 2 * (uBox.x + uBox.y + uBox.z);
+
+    for (int i = 0; i < maxSteps; i++) {
+        vec3 o = o0 - vec3(v);
+        if (inside(v)) {
+            uint s = texelFetch(uState, v, 0).r;
+            int kind = 0;
+            if (s == 0u) {
+                if (uDiedOn && texelFetch(uPrev, v, 0).r == 1u) kind = 2;
+            } else if (s == 1u && uBornOn && texelFetch(uPrev, v, 0).r == 0u) kind = 1;
+            if (s != 0u || kind == 2) {
+                float nb = aliveNeighbors(v);
+                float border = 0.0;
+                if (uBorder > 0.0) {
+                    vec3 h = o + rd * t;
+                    vec3 fa = abs(h + h.yzx), fb = abs(h - h.yzx);
+                    // Los dos planos más cercanos al punto: el primero es la cara en la que está
+                    float m1 = 0.0, m2 = 0.0;
+                    for (int k = 0; k < 3; k++) {
+                        if (fa[k] > m1) { m2 = m1; m1 = fa[k]; } else m2 = max(m2, fa[k]);
+                        if (fb[k] > m1) { m2 = m1; m1 = fb[k]; } else m2 = max(m2, fb[k]);
+                    }
+                    border = borderAmount((1.0 - (onFace ? m2 : m1)) * 0.7071, 0.8 * uBorder, t);
+                }
+                vec3 base = cellColor(kind, s, vec3(v) + 0.5 - vec3(uSize) * 0.5, nb);
+                outColor = vec4(shadeCell(base, n, nb, border, t - tStart, entryEdge), 1.0);
+                return;
+            }
+        }
+        vec3 ta = (sa - o - o.yzx) * ia, tb = (sb - o + o.yzx) * ib;
+        int j = 0;
+        float best = ta.x;
+        bool sum = true;
+        if (ta.y < best) { best = ta.y; j = 1; }
+        if (ta.z < best) { best = ta.z; j = 2; }
+        for (int k = 0; k < 3; k++) if (tb[k] < best) { best = tb[k]; j = k; sum = false; }
+        if (best >= tFar) break;
+        t = max(t, best);
+        ivec3 go = ivec3(0);
+        int s1 = int(sum ? sa[j] : sb[j]);
+        go[j] = s1;
+        go[(j + 1) % 3] = sum ? s1 : -s1;
+        v += go;
+        n = -vec3(go) * 0.70710678;
+        onFace = true;
+    }
+    outColor = vec4(emptyBox(ro + rd * tFar, tFar, entryEdge), 1.0);
+}`;
+
 export const VOLUME_FRAGMENT_SHADERS = Object.freeze({
     [Cell3D.CUBE]: COMMON + CUBE,
     [Cell3D.PYRAMID]: COMMON + PYRAMID,
+    [Cell3D.RHOMBIC]: COMMON + RHOMBIC,
 });

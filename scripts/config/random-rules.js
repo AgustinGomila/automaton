@@ -115,6 +115,19 @@ export function randomPyramidRule(largeSeed, rand = Math.random) {
     return `B${birth.join('')}/S${pick(int(1, 4, rand), 0, 5, rand).join('')}`;
 }
 
+/**
+ * Regla S/B/C de dodecaedros rómbicos (12 vecinas). Con una semilla chica nace con 1, que
+ * da cristales desde una sola celda; con una grande nace con 3, donde aparecen las naves,
+ * y casi siempre con decaimiento.
+ * @param {boolean} largeSeed
+ * @returns {string}
+ */
+export function randomRhombicRule(largeSeed, rand = Math.random) {
+    const birth = largeSeed ? [3, ...pick(int(0, 2, rand), 4, 6, rand)] : [1, ...pick(int(0, 2, rand), 2, 6, rand)];
+    const survival = pick(int(1, 4, rand), 0, 6, rand);
+    return `${countsText(survival)}/${countsText(birth)}/${int(2, 6, rand)}`;
+}
+
 /** Regla de Langton de 2 a 8 letras con al menos una L y una R (si no, la hormiga no gira). */
 export function randomLangtonRule(rand = Math.random) {
     const letters = rand() < 0.2 ? 'LRNU' : 'LR';

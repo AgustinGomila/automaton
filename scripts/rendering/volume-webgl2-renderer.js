@@ -1,7 +1,7 @@
 /**
  * volume-webgl2-renderer.js — Renderer del modo 3D: ray marching de un volumen
- * de celdas en WebGL2. El shader depende del tipo de celda del motor (cúbica o
- * piramidal, ver volume-shaders.js); el resto es común.
+ * de celdas en WebGL2. El shader depende del tipo de celda del motor (cúbica,
+ * piramidal o dodecaedro rómbico, ver volume-shaders.js); el resto es común.
  *
  * Estado: dos texturas 3D enteras (`R8UI`: 0 muerta, 1 viva, 2..C-1 en
  * decaimiento) que se alternan. Cada subida va a la textura más vieja, así la otra
@@ -76,7 +76,8 @@ class VolumeWebGL2Renderer extends VolumeRendererBase {
     /**
      * Conecta el motor: las texturas toman su tamaño y la cámara lo encuadra.
      * @param {import('../core/engines/automaton3d-engine.js').Automaton3DEngine|
-     *     import('../core/engines/pyramid3d-engine.js').Pyramid3DEngine} engine
+     *     import('../core/engines/pyramid3d-engine.js').Pyramid3DEngine|
+     *     import('../core/engines/rhombic3d-engine.js').Rhombic3DEngine} engine
      */
     setEngine(engine) {
         this._engine = engine;

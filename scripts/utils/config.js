@@ -229,6 +229,9 @@ export const AppConfig = Object.freeze({
         /** La misma, para las celdas piramidales (id en PRESETS_PYRAMID). */
         DEFAULT_PYRAMID_PRESET: 'splittingFlake',
 
+        /** La misma, para los dodecaedros rómbicos (id en PRESETS_RHOMBIC). */
+        DEFAULT_RHOMBIC_PRESET: 'colony',
+
         /**
          * Oclusión por vecinos vivos (0 = sin oclusión): oscurece hasta esta
          * fracción las caras de las celdas rodeadas. Da la lectura de profundidad

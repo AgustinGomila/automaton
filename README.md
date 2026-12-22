@@ -57,6 +57,10 @@ completa del grid e internacionalización ES/EN.
 - **3D piramidal** — Opción Celda del modo 3D: cada cubo se divide en 6 pirámides con la punta en su centro, y cada una
   tiene 5 vecinas por cara. Reglas `B135/S02` o por número (0 a 4095), con 12 ejemplos: cristales y copos que crecen
   desde un cubo (reglas con B1) y bloques de osciladores (sin B1 nada sale de lo sembrado)
+- **3D de dodecaedros rómbicos** — La tercera opción de Celda: celdas de 12 caras que llenan el espacio (la red de esferas
+  apiladas de forma compacta), con 12 vecinas y reglas `S/B/C` con decaimiento. Tiene naves: 14 ejemplos con cinco
+  naves distintas, entre ellas una de "Life 3333" de Carter Bays, colonias que largan naves y cristales. Siembra al
+  azar, de una nave o de una flota
 - **Lenia** — Autómata continuo de Bert Chan: estados de 0 a 1, núcleo radial de radio R (hasta miles de vecinos) y
   función de crecimiento con centro y ancho. 51 especies de [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (una por grupo taxonómico, más Orbium, Gyrorbium y patrones de Life) que se descargan al activar el modo, en el
@@ -111,7 +115,8 @@ completa del grid e internacionalización ES/EN.
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
   una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader.
-  Con celdas piramidales, un byte por cubo guarda las 6 y el paso es una lectura por cubo en una tabla de 4096
+  Con celdas piramidales, un byte por cubo guarda las 6 y el paso es una lectura por cubo en una tabla de 4096;
+  los dodecaedros rómbicos reusan el paso incremental sobre los puntos pares del volumen
 - **Efecto de actividad sin `Set`**: las edades born/dying se llevan en listas `Uint32Array` + flags `Uint8Array`
 - **Bloques estables** (`stable-tiles.js`): en el hilo principal, el paso Moore radio 1 del modo estándar divide el
   grid en bloques de 8×8 y no calcula los que, con sus vecinos, están igual que dos generaciones atrás (quietos u
@@ -405,6 +410,7 @@ automaton/
     │       ├── hex-engine.js           # Motor hexagonal Life-like (6 vecinos, odd-r)
     │       ├── automaton3d-engine.js   # Motor 3D S/B/C/N: paso incremental con salteo del vacío
     │       ├── pyramid3d-engine.js    # Motor 3D de pirámides: 6 por cubo, paso por tabla
+    │       ├── rhombic3d-engine.js    # Motor 3D de dodecaedros rómbicos: 12 vecinas, naves
     │       ├── lenia-engine.js         # Lenia: estado continuo float64, núcleo y crecimiento
     │       ├── lenia3d-engine.js       # Lenia 3D: motor en el hilo principal, pide pasos al worker
     │       ├── lenia3d-simulation.js   # Lenia 3D: estado, núcleo esférico y paso (en el worker)
@@ -423,7 +429,7 @@ automaton/
     │   ├── volume-renderer-base.js     # Base de los renderers de volumen: lienzo, cámara, área, GPU
     │   ├── lenia3d-renderer.js         # Lenia 3D: superficie o niebla por ray marching
     │   ├── volume-webgl2-renderer.js   # Modo 3D: ray marching del volumen en WebGL2
-    │   ├── volume-shaders.js          # Modo 3D: shaders por tipo de celda (cubo, pirámide)
+    │   ├── volume-shaders.js          # Modo 3D: shaders por tipo de celda (cubo, pirámide, dodecaedro)
     │   ├── orbit-camera.js             # Cámara orbital de los modos 3D (rotar, desplazar, acercar)
     │   └── visible-viewport.js         # Región visible del canvas: Hex y Triangle dibujan solo lo visible
     │
@@ -525,6 +531,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
 - Autómatas de Wolfram: [Wikipedia](https://en.wikipedia.org/wiki/Elementary_cellular_automaton)
 - Autómata triangular: [triangular-automata.net](https://triangular-automata.net)
 - Louis Kauffman: [Mathematics Genealogy](https://www.mathgenealogy.org/id.php?id=4492)
+- Dodecaedros rómbicos: Carter Bays, [Patterns for Simple Cellular Automata in a Universe of Dense-Packed
+  Spheres](https://www.complex-systems.com/abstracts/v01_i05_a01/), Complex Systems 1 (1987)
 - Autómatas 3D: [Softology](https://softologyblog.wordpress.com/2019/12/28/3d-cellular-automata-3/),
   [TanTanDev/3d_celluar_automata](https://github.com/TanTanDev/3d_celluar_automata),
   [williamyang98/3D-Cellular-Automata](https://github.com/williamyang98/3D-Cellular-Automata)

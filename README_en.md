@@ -53,6 +53,9 @@ internationalization.
 - **Pyramidal 3D** — Cell option of 3D mode: each cube is split into 6 pyramids with their apex at its center, and each
   has 5 face neighbors. Rules as `B135/S02` or by number (0 to 4095), with 12 examples: crystals and flakes growing
   from one cube (rules with B1) and oscillator blocks (without B1 nothing leaves the seeded cubes)
+- **Rhombic dodecahedra 3D** — The third Cell option: 12-faced cells that fill space (the dense-packed spheres lattice),
+  with 12 neighbors and `S/B/C` decay rules. It has ships: 14 examples with five different ships, among them one of
+  Carter Bays's "Life 3333", colonies launching ships, and crystals. Random, single-ship or fleet seeding
 - **Lenia** — Bert Chan's continuous automaton: states from 0 to 1, a radial kernel of radius R (up to thousands of
   neighbors) and a growth function with center and width. 51 species from [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (one per taxonomic group, plus Orbium, Gyrorbium and Life patterns) downloaded when the mode is activated, in the
@@ -107,7 +110,8 @@ internationalization.
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
   texture uploaded whole each generation, with the occlusion neighbors counted in the shader. With pyramidal cells,
-  one byte per cube holds all 6 and the step is one lookup per cube in a 4096-entry table
+  one byte per cube holds all 6 and the step is one lookup per cube in a 4096-entry table;
+  rhombic dodecahedra reuse the incremental step over the even points of the volume
 - **Set-free activity effect**: born/dying ages are tracked in `Uint32Array` lists + `Uint8Array` flags
 - **Stable blocks** (`stable-tiles.js`): on the main thread, the standard-mode Moore radius 1 step splits the grid
   into 8×8 blocks and skips those that, together with their neighbors, match the state two generations back (still
@@ -399,6 +403,7 @@ automaton/
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
     │       ├── pyramid3d-engine.js    # 3D pyramid engine: 6 per cube, table-driven step
+    │       ├── rhombic3d-engine.js    # 3D rhombic dodecahedra engine: 12 neighbors, ships
     │       ├── lenia-engine.js         # Lenia: continuous float64 state, kernel and growth
     │       ├── lenia3d-engine.js       # Lenia 3D: main-thread engine, requests steps from the worker
     │       ├── lenia3d-simulation.js   # Lenia 3D: state, spherical kernel and step (in the worker)
@@ -417,7 +422,7 @@ automaton/
     │   ├── volume-renderer-base.js     # Base of the volume renderers: canvas, camera, area, GPU
     │   ├── lenia3d-renderer.js         # Lenia 3D: surface or fog via ray marching
     │   ├── volume-webgl2-renderer.js   # 3D mode: WebGL2 ray marching of the volume
-    │   ├── volume-shaders.js          # 3D mode: shaders per cell type (cube, pyramid)
+    │   ├── volume-shaders.js          # 3D mode: shaders per cell type (cube, pyramid, dodecahedron)
     │   ├── orbit-camera.js             # Orbit camera of the 3D modes (rotate, pan, zoom)
     │   └── visible-viewport.js         # Visible canvas region: Hex and Triangle draw only what is visible
     │
@@ -519,6 +524,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (class
 - Wolfram Automata: [Wikipedia](https://en.wikipedia.org/wiki/Elementary_cellular_automaton)
 - Triangular automata: [triangular-automata.net](https://triangular-automata.net)
 - Louis Kauffman: [Mathematics Genealogy](https://www.mathgenealogy.org/id.php?id=4492)
+- Rhombic dodecahedra: Carter Bays, [Patterns for Simple Cellular Automata in a Universe of Dense-Packed
+  Spheres](https://www.complex-systems.com/abstracts/v01_i05_a01/), Complex Systems 1 (1987)
 - 3D automata: [Softology](https://softologyblog.wordpress.com/2019/12/28/3d-cellular-automata-3/),
   [TanTanDev/3d_celluar_automata](https://github.com/TanTanDev/3d_celluar_automata),
   [williamyang98/3D-Cellular-Automata](https://github.com/williamyang98/3D-Cellular-Automata)

@@ -559,6 +559,10 @@ class SpecialEngineManager {
             const {Pyramid3DEngine} = await import('./pyramid3d-engine.js');
             return new Pyramid3DEngine();
         }
+        if (cell === Cell3D.RHOMBIC) {
+            const {Rhombic3DEngine} = await import('./rhombic3d-engine.js');
+            return new Rhombic3DEngine();
+        }
         const {Automaton3DEngine} = await import('./automaton3d-engine.js');
         return new Automaton3DEngine();
     }

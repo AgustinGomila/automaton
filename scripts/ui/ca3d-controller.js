@@ -4,17 +4,26 @@ import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {
     Cell3D,
     parsePyramidRule,
+    parseRhombicRule,
     parseRule3D,
     PRESETS_3D,
     PRESETS_PYRAMID,
+    PRESETS_RHOMBIC,
     Rule3DError,
+    Seed3D,
     seedRadiusFor
 } from '../config/rules3d.js';
-import {randomPyramidRule, randomRule3D} from '../config/random-rules.js';
+import {randomPyramidRule, randomRhombicRule, randomRule3D} from '../config/random-rules.js';
 import {measureCanvasArea} from './grid-fit.js';
 
-/** Desde este radio de siembra, una regla al azar de pirámides puede no llevar B1. */
-const LARGE_SEED_RADIUS = 8;
+/**
+ * Radio desde el que la siembra se toma por grande al generar una regla al azar: las
+ * pirámides pueden no llevar B1, y los dodecaedros buscan naves en lugar de cristales.
+ */
+const LARGE_SEED_RADIUS = Object.freeze({[Cell3D.PYRAMID]: 8, [Cell3D.RHOMBIC]: 4});
+
+/** Siembra al azar que reemplaza a la de naves con una regla de dodecaedros al azar. */
+const RHOMBIC_RANDOM_SEED = Object.freeze({radius: 8, density: 0.25});
 
 /** Lo que cambia en el panel según el tipo de celda. */
 const CELLS = Object.freeze({
@@ -31,10 +40,19 @@ const CELLS = Object.freeze({
         presets: PRESETS_PYRAMID,
         defaultPreset: AppConfig.VOLUME.DEFAULT_PYRAMID_PRESET,
         parse: parsePyramidRule,
-        random: (radius) => randomPyramidRule(radius >= LARGE_SEED_RADIUS),
+        random: (radius) => randomPyramidRule(radius >= LARGE_SEED_RADIUS[Cell3D.PYRAMID]),
         ruleKey: 'ca3d.pyramid.rule',
         hintKey: 'ca3d.pyramid.rule.hint',
         placeholder: 'B135/S02',
+    },
+    [Cell3D.RHOMBIC]: {
+        presets: PRESETS_RHOMBIC,
+        defaultPreset: AppConfig.VOLUME.DEFAULT_RHOMBIC_PRESET,
+        parse: parseRhombicRule,
+        random: (radius) => randomRhombicRule(radius >= LARGE_SEED_RADIUS[Cell3D.RHOMBIC]),
+        ruleKey: 'ca3d.rhombic.rule',
+        hintKey: 'ca3d.rhombic.rule.hint',
+        placeholder: '3/3/2',
     },
 });
 
@@ -43,11 +61,12 @@ const CELLS = Object.freeze({
  *
  * Responsabilidad: leer y sincronizar los controles del panel (tipo de celda,
  * ejemplo, regla, volumen, bordes toroidales, siembra, color, oclusión, corte, bordes
- * de las celdas, autorrotación) y aplicarlos al motor y al renderer 3D. La activación y la exclusión con los demás modos son de
- * SpecialModeController, que llama a start() una vez cargado el motor.
+ * de las celdas, autorrotación) y aplicarlos al motor y al renderer 3D. La activación y
+ * la exclusión con los demás modos son de SpecialModeController, que llama a start() una vez cargado el motor.
  *
- * Tipo de celda (cúbica o piramidal): cambia el motor, los ejemplos y la notación de la
- * regla. El panel recuerda lo elegido en cada tipo.
+ * Tipo de celda (cúbica, piramidal o dodecaedro rómbico): cambia el motor, los ejemplos
+ * y la notación de la regla. El panel recuerda lo elegido en cada tipo. Los dodecaedros
+ * suman la siembra de naves: la del último ejemplo que trae una, sola o en flota.
  *
  * Siembra: una caja centrada con radio y densidad propios, no la densidad
  * global de "Aleatoriedad" (pensada para llenar el plano). Aleatorio (A) en el
@@ -67,6 +86,7 @@ class CA3DController {
         this._cleanups = [];
         this._presetSeed = null;   // siembra del ejemplo elegido (para recalcular con otro volumen)
         this._cell = Cell3D.CUBE;
+        this._ship = PRESETS_RHOMBIC.find(p => p.ship).ship;   // la que siembran Nave y Flota
         this._panelByCell = new Map();   // ejemplo, regla y siembra de cada tipo de celda
 
         automaton._engineManager.configure3D({
@@ -101,6 +121,10 @@ class CA3DController {
         // "Aleatoria": como elegir un ejemplo, la regla nueva arranca sobre una siembra
         // nueva (con la caja y la densidad del panel)
         this._on($('randomCA3DRuleBtn'), 'click', () => {
+            if (this.readSeedKind() !== Seed3D.RANDOM) {
+                this._setSeedKind(Seed3D.RANDOM);
+                this._setSeedFields(RHOMBIC_RANDOM_SEED);
+            }
             ruleInput.value = CELLS[this._cell].random(this.readSeed().radius);
             if (presetSelect) presetSelect.value = '';
             this._presetSeed = null;
@@ -129,6 +153,11 @@ class CA3DController {
             this._onUpdateHeader();
         });
 
+        const kindSelect = $('ca3dSeedKind');
+        this._on(kindSelect, 'change', () => {
+            this._setSeedKind(kindSelect.value);
+            if (this._isActive()) this.automaton.randomize();
+        });
         const radius = $('ca3dRadius');
         this._on(radius, 'input', () => {
             this._text('ca3dRadiusValue', radius.value);
@@ -170,11 +199,17 @@ class CA3DController {
         return CELLS[this._cell].parse(document.getElementById('ca3dRule')?.value ?? '');
     }
 
-    /** @returns {{radius: number, density: number}} */
+    /** @returns {string} Seed3D; solo los dodecaedros siembran naves */
+    readSeedKind() {
+        const kind = document.getElementById('ca3dSeedKind')?.value;
+        return this._cell === Cell3D.RHOMBIC && kind ? kind : Seed3D.RANDOM;
+    }
+
+    /** @returns {{kind: string, radius: number, density: number, ship: number[][]}} */
     readSeed() {
         const radius = parseInt(document.getElementById('ca3dRadius')?.value, 10) || 8;
         const density = (parseInt(document.getElementById('ca3dDensity')?.value, 10) || 30) / 100;
-        return {radius, density};
+        return {kind: this.readSeedKind(), radius, density, ship: this._ship};
     }
 
     readWrap() {
@@ -250,7 +285,7 @@ class CA3DController {
         };
         select.replaceChildren(
             ...presets.map((p, i) => p.id
-                ? option(`ca3d.pyramid.${p.id}`, String(i))
+                ? option(`ca3d.${cell}.${p.id}`, String(i))
                 : new Option(p.name, String(i))),
             option('ca3d.preset.custom', ''));
         for (const [id, key] of [['ca3dRuleLabel', ruleKey], ['ca3dRuleHint', hintKey]]) {
@@ -261,6 +296,9 @@ class CA3DController {
         }
         input.placeholder = placeholder;
 
+        const kindGroup = document.getElementById('ca3dSeedKindGroup');
+        if (kindGroup) kindGroup.hidden = cell !== Cell3D.RHOMBIC;
+
         const saved = this._panelByCell.get(cell);
         if (!saved) {
             const index = presets.findIndex(p => (p.id ?? p.name) === defaultPreset);
@@ -270,6 +308,7 @@ class CA3DController {
         select.value = saved.preset;
         input.value = saved.rule;
         this._presetSeed = saved.presetSeed;
+        this._setSeedKind(saved.seed.kind);
         // Un radio elegido a mano puede no entrar en el volumen actual: lo acota seedRadiusFor
         this._setSeedFields(saved.presetSeed ?? saved.seed);
     }
@@ -310,8 +349,22 @@ class CA3DController {
         if (select) select.value = String(index);
         const input = document.getElementById('ca3dRule');
         if (input) input.value = preset.rule;
-        this._presetSeed = preset.seed;
-        this._setSeedFields(preset.seed);
+        if (preset.ship) this._ship = preset.ship;
+        this._setSeedKind(preset.seed.kind ?? Seed3D.RANDOM);
+        // Las naves no usan radio ni densidad: quedan los que había
+        this._presetSeed = preset.ship ? null : preset.seed;
+        if (this._presetSeed) this._setSeedFields(preset.seed);
+    }
+
+    /** Qué se siembra: el radio y la densidad solo cuentan al azar. */
+    _setSeedKind(kind) {
+        const select = document.getElementById('ca3dSeedKind');
+        if (select) select.value = kind;
+        const random = this.readSeedKind() === Seed3D.RANDOM;
+        for (const id of ['ca3dRadiusGroup', 'ca3dDensityGroup']) {
+            const group = document.getElementById(id);
+            if (group) group.hidden = !random;
+        }
     }
 
     _setSeedFields(seed) {
