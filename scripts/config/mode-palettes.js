@@ -1,9 +1,10 @@
 /**
  * Paletas propias de los modos especiales cuyos colores tienen significado:
  * WireWorld (cabeza, cola, conductor), RD-2D (cantidad de fronteras abiertas,
- * 1–4) y Langton (un color por estado de la regla, 1..N-1). No usan la paleta
- * general de config/palettes.js; el estado 0 de los tres sigue siendo el fondo
- * (color de Muerte de la paleta general).
+ * 1–4), Langton (un color por estado de la regla, 1..N-1) y Lenia (256 tonos
+ * para el estado continuo 0..1). No usan la paleta general de config/palettes.js;
+ * en los tres primeros el estado 0 sigue siendo el fondo (color de Muerte de la
+ * paleta general); en Lenia el fondo es el primer tono de su rampa.
  *
  * La elección de cada modo se guarda en localStorage por separado y la leen
  * los motores al activarse y en `applyPalette()`, que llama el selector del
@@ -16,6 +17,7 @@ export const PaletteMode = Object.freeze({
     WIREWORLD: 'wireworld',
     RD2D: 'rd2d',
     LANGTON: 'langton',
+    LENIA: 'lenia',
 });
 
 /**
@@ -24,6 +26,7 @@ export const PaletteMode = Object.freeze({
  * - RD-2D: borders[i] = color con i+1 fronteras abiertas.
  * - Langton: `hue` = arcoíris (con 2 colores el estado 1 usa el color Vivo de la
  *   paleta general), o `stops` = rampa que se estira a los estados de la regla.
+ * - Lenia: `stops` = rampa que se estira a 256 tonos (mapas de matplotlib).
  */
 export const MODE_PALETTES = Object.freeze({
     [PaletteMode.WIREWORLD]: Object.freeze([
@@ -47,9 +50,16 @@ export const MODE_PALETTES = Object.freeze({
         {id: 'viridis', stops: ['#7b4fbf', '#3b8fb0', '#21a585', '#7ad151', '#fde725']},
         {id: 'mono', stops: ['#f5f5f5', '#6b6b6b']},
     ]),
+    [PaletteMode.LENIA]: Object.freeze([
+        {id: 'viridis', stops: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725']},
+        {id: 'inferno', stops: ['#000004', '#420a68', '#932667', '#dd513a', '#fca50a', '#fcffa4']},
+        {id: 'jet', stops: ['#00007f', '#0000ff', '#00ffff', '#ffff00', '#ff0000', '#7f0000']},
+        {id: 'ocean', stops: ['#020617', '#1e3a8a', '#0284c7', '#22d3ee', '#ecfeff']},
+        {id: 'mono', stops: ['#000000', '#ffffff']},
+    ]),
 });
 
-/** Clave de localStorage: {wireworld: id, rd2d: id, langton: id}. */
+/** Clave de localStorage: {wireworld: id, rd2d: id, langton: id, lenia: id}. */
 const STORAGE_KEY = 'automaton-mode-palettes';
 
 const _chosen = _load();
@@ -101,4 +111,13 @@ export function langtonColors(count) {
     if (count === 1) return [null];
     const hueStep = 360 / count;
     return Array.from({length: count}, (_, i) => `hsl(${(i * hueStep) | 0}, 80%, 55%)`);
+}
+
+/**
+ * 256 tonos de Lenia con la paleta elegida: índice = estado cuantizado
+ * (round(A·255)), el 0 es el fondo.
+ * @returns {string[]}
+ */
+export function leniaColors() {
+    return decayColors(256, {decay: getModePalette(PaletteMode.LENIA).stops});
 }

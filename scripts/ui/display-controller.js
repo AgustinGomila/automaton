@@ -4,6 +4,7 @@ import {formatNeighborCounts} from '../config/rules.js';
 import {SpecialEngineManager, WolframDirection} from '../core/engines/special-engine-manager.js';
 import {NeighborhoodType, WrapMode} from '../core/neighborhood-calculator.js';
 import {getModePalette, PaletteMode} from '../config/mode-palettes.js';
+import {formatLeniaRule, GROWTH_NAMES, KERNEL_NAMES} from '../config/lenia-rules.js';
 
 /**
  * DisplayController — Gestiona todas las actualizaciones del DOM informativo.
@@ -158,6 +159,21 @@ class DisplayController {
                 break;
             }
 
+            case M.LENIA: {
+                const p = info?.params;
+                if (!p) break;
+                const rule = formatLeniaRule(p);
+                this._setTitle(t('app.title.lenia', {rule}));
+                this._setH1('fas fa-bacterium', t('header.title', {ruleName: `Lenia R=${p.R}`}));
+                this._setRulesSpecific(`
+                    <p><span class="lenia-kernel"><i class="fas fa-bullseye"></i> ${t('lenia.kernel')}</span> R=${p.R} · b=${p.bText} · ${t(`lenia.kn.${KERNEL_NAMES[p.kn]}`)}</p>
+                    <p><span class="lenia-growth"><i class="fas fa-seedling"></i> ${t('lenia.growth')}</span> μ=${p.m} · σ=${p.s} · ${t(`lenia.gn.${GROWTH_NAMES[p.gn]}`)}</p>
+                    <p><span class="lenia-time"><i class="fas fa-clock"></i> ${t('lenia.time')}</span> T=${p.T} (dt=1/${p.T})</p>
+                `);
+                this._setNeighborhoodText(this._leniaNeighborhoodText(info));
+                break;
+            }
+
             default: { // STANDARD
                 const selector = document.getElementById('ruleSelector');
                 if (!selector) break;
@@ -208,7 +224,10 @@ class DisplayController {
         };
 
         const mode = this.automaton.specialMode;
-        if (mode === M.CA3D) {
+        if (mode === M.LENIA) {
+            const li = this.automaton.leniaEngine?.getInfo();
+            el.innerHTML = `<i class="fas fa-bacterium"></i> ${li?.params ? this._leniaNeighborhoodText(li) : ''}`;
+        } else if (mode === M.CA3D) {
             const ci = this.automaton.ca3dEngine?.getInfo();
             el.innerHTML = `<i class="fas fa-cube"></i> ${ci ? this._ca3dNeighborhoodText(ci) : ''}`;
         } else if (templates[mode]) {
@@ -292,6 +311,11 @@ class DisplayController {
             size: info.size,
             wrap: info.wrap === false ? '□' : '∞'
         });
+    }
+
+    /** Lenia: núcleo radial de R celdas, siempre toroidal (la FFT lo es). */
+    _leniaNeighborhoodText(info) {
+        return t('lenia.neighborhood', {R: info.params.R, n: info.kernelTaps.toLocaleString(), size: info.size});
     }
 
     _wrapSymbol() {

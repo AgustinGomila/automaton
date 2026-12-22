@@ -366,6 +366,10 @@ class CellularAutomaton {
         return this._engineManager.ca3dEngine;
     }
 
+    get leniaEngine() {
+        return this._engineManager.leniaEngine;
+    }
+
     get worker() {
         return this._workerManager._worker;
     }
@@ -505,6 +509,9 @@ class CellularAutomaton {
 
     _initWorker() {
         this._cleanupWorker();
+        // Los modos con estado propio (Triangle, Hex, Lenia, 3D) no pasan por el
+        // worker estándar: crearlo solo copiaría el grid
+        if (this._engineManager.usesOwnWorker()) return;
         this._workerManager.init();
     }
 

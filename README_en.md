@@ -47,6 +47,12 @@ internationalization.
   seeding, rule editable on the fly, and seeding by radius and density. Viewed with an orbit camera (rotate, pan, zoom,
   auto-rotate), colored by state, distance to center or live neighbors, with adjustable occlusion and optional cube
   edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity effect
+- **Lenia** — Bert Chan's continuous automaton: states from 0 to 1, a radial kernel of radius R (up to thousands of
+  neighbors) and a growth function with center and width. 51 species from [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
+  (one per taxonomic group, plus Orbium, Gyrorbium and Life patterns) downloaded when the mode is activated; rule
+  editable on the fly (`R=13;T=10;b=1;m=0.15;s=0.015;kn=1;gn=1`), toroidal world from 64² to 1024² (Auto from the
+  species), soft brush, random soup and an own 256-tone palette (Viridis, Inferno, Jet, Ocean, Monochrome).
+  Population is the total mass
 
 ### Editing and Interaction
 
@@ -77,6 +83,10 @@ internationalization.
   renders use it from 5% dirty cells upward (below that, JS is faster)
 - **Pixel-based hexagonal rendering**: with small hexagons, a precomputed pixel→cell map and 1× putImageData instead
   of one vector path per cell
+- **Lenia via real FFT** (`fft-convolution.js`): the kernel convolution is computed in the spectrum, at a cost
+  independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
+  copies). 3.2× faster than the complex FFT at 512² (10.8 vs 34.7 ms), with the same evolution up to rounding. The
+  state is quantized to 256 tones once per frame and painted through the WASM palette path
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D
   texture uploaded whole each generation, with the occlusion neighbors counted in the shader
@@ -115,15 +125,16 @@ Details of each optimization, with measurements and the discarded ones, are in
 - ES/EN internationalization with live switching
 - Non-blocking temporary notifications
 - Mode row below the header to pick the automaton type (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
-  Ulam-Warburton, Langton, WireWorld | 3D); narrow screens show icons only. The left panel opens with the chosen mode's
+  Ulam-Warburton, Langton, WireWorld, Lenia | 3D); narrow screens show icons only. The left panel opens with the chosen mode's
   options: Rules in Life-like 2D, or each special mode's own panel
 - Active mode indicator with rule details
 - Predefined color palettes (Classic, Ocean, Fire, Forest, Neon, Viridis, Monochrome) in the Effects panel: they set
   the dead, born, alive and dying colors, and the decay ramp of Generations and 3D mode. Editing a color makes it
   Custom; modes activated afterwards follow it, and the choice is saved in the browser (`localStorage`)
 - Own palettes for the modes whose colors carry meaning, in each mode's panel, with a swatch per state: WireWorld
-  (head, tail and conductor: Classic, Copper, Circuit, Neon, Monochrome), RD-2D (1 to 4 open borders) and Langton (one
-  color per rule state: Rainbow or Fire, Ocean, Viridis, Monochrome ramps). Each choice is saved separately
+  (head, tail and conductor: Classic, Copper, Circuit, Neon, Monochrome), RD-2D (1 to 4 open borders), Langton (one
+  color per rule state: Rainbow or Fire, Ocean, Viridis, Monochrome ramps) and Lenia (continuous ramp: Viridis,
+  Inferno, Jet, Ocean, Monochrome). Each choice is saved separately
 - Performance overlay (I key): gen/s, steps per frame, fps, jitter, step ms, render ms; button to copy the reading
   with its context (mode, grid, zoom, speed, browser)
 - Population chart overlay (P key): cells per generation evolution, with full-run downsampling
@@ -160,6 +171,15 @@ In 3D mode the pointer moves the camera and the volume is not edited cell by cel
 | Double click                     | Back to the initial framing    |
 | A                                | Reseed                         |
 | G                                | Cube edges (3D panel option)   |
+
+In Lenia the brush deposits a soft bell of the panel's radius; there are no patterns, bucket, selection or undo:
+
+| Action                  | Result                       |
+|-------------------------|------------------------------|
+| Click / Drag            | Soft brush                   |
+| Ctrl + Click / Drag     | Erase                        |
+| A                       | Random soup in the center    |
+| C                       | Clear the world              |
 
 ### Global Shortcuts
 
@@ -257,7 +277,9 @@ synced with the binary grid and color through `renderer.setColorProvider(fn, {co
 Hexagonal have their own geometry: they bring their own grid manager and renderer, which replaces the automaton's
 while the mode is active; resize, zoom, mouse coordinates and drawing are delegated to the grid manager. 3D mode also
 replaces the renderer: a WebGL2 canvas covers the canvas area and takes the mouse for the camera, the volume lives in
-its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`).
+its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`). Lenia draws on the
+rectangular grid without using `grid[][]`: its continuous state lives in the engine, the app grid becomes n × n (and
+returns to its size on exit) and the renderer reads the quantized state as a palette source.
 
 ### Event Bus
 
@@ -303,7 +325,8 @@ automaton/
 ├── benchmark.html                      # Engine benchmark: step, render and gen/s
 ├── assets/
 │   ├── rules.json                      # Predefined B/S rules
-│   └── patterns.json                   # Pattern library
+│   ├── patterns.json                   # Pattern library
+│   └── lenia-species.json              # Lenia species (Chakazul/Lenia, MIT)
 ├── docs/
 │   └── performance-optimizations.md    # Optimization log with measurements
 ├── images/                             # Favicon and sample animations
@@ -330,6 +353,7 @@ automaton/
     │   ├── grid-manager.js             # Uint8Array[] grid, serialization, toroidal shift
     │   ├── neighborhood-calculator.js  # Moore / Von Neumann with configurable radius
     │   ├── stable-tiles.js             # Skipping stable blocks in the Moore r1 step
+    │   ├── fft-convolution.js          # Toroidal 2D convolution via real FFT (Lenia)
     │   ├── hex-grid-manager.js         # Pointy-top hexagonal grid
     │   ├── triangle-grid-manager.js    # Triangular grid with neighborhood logic
     │   └── engines/
@@ -342,6 +366,7 @@ automaton/
     │       ├── wireworld-engine.js     # WireWorld 4 states
     │       ├── hex-engine.js           # Hexagonal Life-like (6 neighbors, odd-r)
     │       ├── automaton3d-engine.js   # 3D S/B/C/N engine: incremental step skipping empty space
+    │       ├── lenia-engine.js         # Lenia: continuous float64 state, kernel and growth
     │       ├── triangle-engine.js      # ETA engine, column-major step
     │       ├── triangle-step-wasm.js   # Triangle step in WASM SIMD (grids in its memory)
     │       ├── triangle-step.wat       # WAT source of the Triangle step (embedded as base64)
@@ -370,7 +395,8 @@ automaton/
     │   ├── rules-loader.js             # rulesLoader singleton, emits rules:loaded
     │   ├── rules3d.js                  # 3D S/B/C/N rules: parsing and examples with their seeding
     │   ├── palettes.js                 # Shared per-state palettes (2D and 3D) and decay ramp
-    │   ├── mode-palettes.js            # Own palettes for WireWorld, RD-2D and Langton
+    │   ├── mode-palettes.js            # Own palettes for WireWorld, RD-2D, Langton and Lenia
+    │   ├── lenia-rules.js              # One-line Lenia rule and species RLE decoder
     │   ├── patterns.js                 # PatternManager, rotateMatrix, getPatternWithRotation
     │   └── pattern-loader.js           # patternLoader singleton, emits patterns:loaded
     │
@@ -385,6 +411,7 @@ automaton/
         ├── special-mode-controller.js  # Special mode activation/deactivation
         ├── special-mode-ui.js          # Panels, toggles, mode indicators
         ├── ca3d-controller.js          # 3D mode panel: rule, volume, seeding and view
+        ├── lenia-controller.js         # Lenia panel: species, rule, world and brush
         ├── grid-controller.js          # Grid dimensions, zoom, autofit
         ├── grid-fit.js                 # Grid size that fits on screen per geometry (rect, triangle, hex)
         ├── import-export-controller.js # RLE, MC and MCL import; RLE and MCL export
@@ -455,4 +482,6 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (class
 - 3D automata: [Softology](https://softologyblog.wordpress.com/2019/12/28/3d-cellular-automata-3/),
   [TanTanDev/3d_celluar_automata](https://github.com/TanTanDev/3d_celluar_automata),
   [williamyang98/3D-Cellular-Automata](https://github.com/williamyang98/3D-Cellular-Automata)
+- Lenia: [Wikipedia](https://en.wikipedia.org/wiki/Lenia), [Chakazul/Lenia](https://github.com/Chakazul/Lenia) (code and
+  species, MIT © 2018 Bert Chan), B. W.-C. Chan, *Lenia — Biology of Artificial Life*, Complex Systems 28(3), 2019
 - Ruliology: [Wolfram Writings](https://writings.stephenwolfram.com/2026/01/what-is-ruliology/)

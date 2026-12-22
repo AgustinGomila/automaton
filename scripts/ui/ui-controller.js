@@ -372,20 +372,36 @@ class UIController {
 
         this._bindRandomPercentageControl();
 
+        // Lenia no coloca patrones ni usa el balde (su barra y botones se ocultan): un
+        // patrón o el balde activos de antes quedarían con preview y cursor colgados
+        this._cleanups.push(eventBus.on(Events.AUTOMATON_MODE_CHANGED, ({mode}) => {
+            if (mode !== SpecialEngineManager.MODES.LENIA) return;
+            this.deselectPattern();
+            const cc = this._canvasController;
+            if (cc?.bucketToolActive) {
+                cc.bucketToolActive = false;
+                document.getElementById('bucketToolBtn')?.classList.remove('active');
+                cc._updateCursor();
+            }
+        }));
+
         const workerToggle = document.getElementById('workerToggle');
         if (workerToggle) {
             const syncWorkerToggle = () => {
-                const exceedsThreshold = Math.max(this.automaton.gridWidth, this.automaton.gridHeight)
-                    >= AppConfig.WORKER.THRESHOLD;
-                if (exceedsThreshold && !this.automaton.worker) {
+                // Grid grande y modo que pasa por el worker estándar (no los de estado
+                // propio): al salir de uno de ellos el worker vuelve con el cambio de modo
+                const wantsWorker = Math.max(this.automaton.gridWidth, this.automaton.gridHeight)
+                    >= AppConfig.WORKER.THRESHOLD && !this.automaton._engineManager.usesOwnWorker();
+                if (wantsWorker && !this.automaton.worker) {
                     this.automaton._initWorker();
-                } else if (!exceedsThreshold && this.automaton.worker) {
+                } else if (!wantsWorker && this.automaton.worker) {
                     this.automaton._cleanupWorker();
                 }
                 workerToggle.checked = this.automaton.worker !== null;
             };
             syncWorkerToggle();
             this._cleanups.push(eventBus.on(Events.AUTOMATON_RESIZED, syncWorkerToggle));
+            this._cleanups.push(eventBus.on(Events.AUTOMATON_MODE_CHANGED, syncWorkerToggle));
             this._addEventListener(workerToggle, 'change', (e) => {
                 if (e.target.checked) {
                     this.automaton._initWorker();
@@ -462,11 +478,17 @@ class UIController {
             this._canvasController.altPressed = true;
         }
 
-        // 3D: el volumen no se edita celda a celda (sin deshacer, patrones, balde ni
-        // líneas resaltadas); los atajos de simulación y de vista siguen valiendo
-        if (this.automaton.specialMode === SpecialEngineManager.MODES.CA3D) {
+        // 3D y Lenia: el estado no es el grid binario (sin deshacer, patrones, balde ni
+        // selección; el 3D tampoco tiene líneas resaltadas); los atajos de simulación y
+        // de vista siguen valiendo
+        const mode = this.automaton.specialMode;
+        if (mode === SpecialEngineManager.MODES.CA3D || mode === SpecialEngineManager.MODES.LENIA) {
             const k = e.key.toLowerCase();
-            if ((e.ctrlKey && k === Keys.Z) || k === Keys.R || k === Keys.B || k === Keys.H || k === Keys.DELETE) return;
+            if ((e.ctrlKey && k === Keys.Z) || k === Keys.R || k === Keys.B || k === Keys.DELETE) return;
+            if (k === Keys.H && mode === SpecialEngineManager.MODES.CA3D) return;
+        }
+        if (mode === SpecialEngineManager.MODES.CA3D) {
+            const k = e.key.toLowerCase();
             // G: borde de los cubos (opción del panel 3D), no la grilla 2D
             if (k === Keys.G && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 this._specialModeController?.toggleCA3DBorders();

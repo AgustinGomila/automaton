@@ -6,7 +6,10 @@ import {SpecialModeUI} from './special-mode-ui.js';
 import {RuleController} from './rule-neighborhood-controller.js';
 import {fitGridSize, GridGeometry, measureCanvasArea} from './grid-fit.js';
 import {CA3DController} from './ca3d-controller.js';
-import {getModePalette, langtonColors, MODE_PALETTES, PaletteMode, setModePalette} from '../config/mode-palettes.js';
+import {LeniaController} from './lenia-controller.js';
+import {
+    getModePalette, langtonColors, leniaColors, MODE_PALETTES, PaletteMode, setModePalette
+} from '../config/mode-palettes.js';
 import {getActivePalette} from '../config/palettes.js';
 
 /**
@@ -57,6 +60,9 @@ class SpecialModeController {
         // Panel del modo 3D (regla, volumen, siembra, vista)
         this._ca3d = new CA3DController({automaton, onUpdateHeader, onShowNotification});
 
+        // Panel de Lenia (especie, regla, mundo, pincel)
+        this._lenia = new LeniaController({automaton, onUpdateHeader, onShowNotification});
+
         this._cleanups = [];
     }
 
@@ -67,6 +73,7 @@ class SpecialModeController {
         });
 
         this._ca3d.bindEvents();
+        this._lenia.bindEvents();
         this._bindModePalettes();
 
         // Presets Hexagonal
@@ -263,6 +270,7 @@ class SpecialModeController {
                     [PaletteMode.WIREWORLD]: this.automaton.wireworldEngine,
                     [PaletteMode.RD2D]: this.automaton.rd2dEngine,
                     [PaletteMode.LANGTON]: this.automaton.langtonEngine,
+                    [PaletteMode.LENIA]: this.automaton.leniaEngine,
                 }[mode];
                 if (engine?.isActive) {
                     engine.applyPalette();
@@ -282,7 +290,8 @@ class SpecialModeController {
     /**
      * Muestra de la paleta del modo: un recuadro por estado con su color.
      * WireWorld: cabeza, cola, conductor; RD-2D: 1–4 fronteras; Langton: un
-     * estado por letra de la regla (el 0 es el fondo y no se muestra).
+     * estado por letra de la regla (el 0 es el fondo y no se muestra). Lenia:
+     * la rampa continua de 0 a 1, en una barra.
      */
     _renderPalettePreview(mode) {
         const box = document.getElementById(`${mode}PalettePreview`);
@@ -297,7 +306,12 @@ class SpecialModeController {
         };
         const p = getModePalette(mode);
         let chips;
-        if (mode === PaletteMode.WIREWORLD) {
+        if (mode === PaletteMode.LENIA) {
+            const ramp = leniaColors();
+            const bar = chip(`linear-gradient(to right, ${ramp.filter((_, i) => i % 32 === 0 || i === 255).join(', ')})`, '');
+            bar.classList.add('mode-palette-ramp');
+            chips = [bar];
+        } else if (mode === PaletteMode.WIREWORLD) {
             chips = [chip(p.head, '', 'wireworld.head'), chip(p.tail, '', 'wireworld.tail'),
                 chip(p.conductor, '', 'wireworld.conductor')];
         } else if (mode === PaletteMode.RD2D) {
@@ -354,6 +368,8 @@ class SpecialModeController {
                 }
                 case M.WIREWORLD:
                     return await this.activateWireworldMode();
+                case M.LENIA:
+                    return await this.activateLeniaMode();
                 case M.CA3D:
                     return await this.activateCA3DMode();
             }
@@ -531,6 +547,45 @@ class SpecialModeController {
             console.error('Error cargando el modo 3D:', error);
             this._onShowNotification(t('notif.ca3d.error'), 'warning', 3000);
             this.deactivateCA3DMode();
+        }
+    }
+
+    /**
+     * Activa Lenia: mundo continuo n × n sobre el grid rectangular, con la especie
+     * o la regla del panel. Las especies se descargan la primera vez.
+     */
+    async activateLeniaMode() {
+        try {
+            await this._lenia.loadSpecies();
+        } catch (error) {
+            // Sin especies (sin red): sigue con la regla escrita
+            console.error('Especies de Lenia:', error);
+            this._onShowNotification(t('notif.lenia.species.error'), 'warning', 3000);
+        }
+        try {
+            this._lenia.readRule();
+        } catch (e) {
+            if (!document.getElementById('leniaSpecies')?.value) {
+                this._onShowNotification(t('notif.rule.error', {message: this._lenia.ruleErrorMessage(e)}), 'warning', 3000);
+                return;
+            }
+        }
+        try {
+            await this._prepareEngine(SpecialEngineManager.MODES.LENIA);
+
+            this._ui.toggleLeniaControls(true);
+            this._ui.setModeSelectors(true);
+            // Antes de start(): el CSS oculta la barra de patrones y el zoom se elige
+            // sobre el área que queda
+            document.body.dataset.mode = SpecialEngineManager.MODES.LENIA;
+
+            this._lenia.start();
+            const info = this.automaton.leniaEngine.getInfo();
+            this._finalizeActivation(SpecialEngineManager.MODES.LENIA, t('notif.lenia.enabled', {size: info.size}));
+        } catch (error) {
+            console.error('Error cargando Lenia:', error);
+            this._onShowNotification(t('notif.lenia.error'), 'warning', 3000);
+            this._returnToStandard();
         }
     }
 
@@ -808,6 +863,19 @@ class SpecialModeController {
                 deactivate: () => this.automaton.wireworldEngine?.deactivate()
             },
             {
+                name: SpecialEngineManager.MODES.LENIA,
+                hideControls: () => this._ui.toggleLeniaControls(false),
+                deactivate: () => {
+                    if (this.automaton.leniaEngine?.isActive) {
+                        this.automaton.leniaEngine.deactivate();
+                        // La población a la vista es la masa: el modo entrante la recuenta
+                        this._refreshStatsAfterSwitch = true;
+                    }
+                    // También si la activación falló a mitad (no-op si no se guardó tamaño)
+                    this._lenia.restoreGrid();
+                }
+            },
+            {
                 name: SpecialEngineManager.MODES.CA3D,
                 hideControls: () => {
                     this._ui.toggleCA3DControls(false);
@@ -1029,6 +1097,8 @@ class SpecialModeController {
         this._cleanups = [];
         this._ca3d?.destroy();
         this._ca3d = null;
+        this._lenia?.destroy();
+        this._lenia = null;
         this.automaton = null;
     }
 }

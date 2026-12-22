@@ -65,6 +65,10 @@ class SpecialModeUI {
         this.toggleControls('ca3dControls', show);
     }
 
+    toggleLeniaControls(show) {
+        this.toggleControls('leniaControls', show);
+    }
+
     toggleRD2DControls(show) {
         this.toggleControls('.rd2d-info', show, {cssQuery: true, toggleClass: false});
     }

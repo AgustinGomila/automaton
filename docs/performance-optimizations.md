@@ -940,9 +940,60 @@ El efecto de actividad del modo no agrega subidas: el renderer alterna dos textu
 y sube cada generación a la más vieja, así la otra conserva la generación anterior para
 comparar en el shader.
 
+### 2026-12 (XIV) — Lenia: convolución por FFT real
+
+Lenia (`lenia-engine.js`) calcula en cada paso el potencial U = K ∗ A con un núcleo radial de
+radio R: de 9 vecinos (patrones de Life, R=2) a ~4000 (R=36). Nació de un prototipo aislado
+(`tests/lenia`), donde se midió esto antes de integrarlo.
+
+**FFT real** (`fft-convolution.js`): la convolución toroidal se hace en el espectro, con costo
+O(n² log n) independiente de R. Frente a una FFT 2D compleja radix-2 (filas en el lugar,
+columnas copiadas una por una):
+- Filas: dos filas reales por FFT compleja (z = a + i·b) y separación por simetría hermítica;
+  se guardan n/2+1 columnas del espectro.
+- Columnas: la FFT a lo largo de y se aplica a filas enteras a la vez (mariposas entre filas,
+  bucle interno contiguo), sin copiar columnas. En el perfil de la compleja a 512² las
+  columnas eran 10,2 ms, de los cuales 4,7 ms eran la copia con stride.
+- Inversa: igual, reconstruyendo las filas de a pares.
+
+**Paridad:** Orbium tras 300 pasos difiere 4e-12 de la versión compleja; en una sopa caótica
+la diferencia arranca en 1,9e-15 y crece por la sensibilidad del sistema, con masas iguales
+hasta 5,6e-6 relativo. El motor integrado (column-major, i = x·n + y, la FFT es simétrica en
+los ejes) contra el prototipo: Orbium 5e-12 tras 300 pasos; 50 de 51 especies idénticas tras
+200 pasos y la restante (una SmoothLife caótica) 1,5e-3 con la misma masa. Los patrones de
+Life dan diferencia 0 tras su período.
+
+| Node, ms por paso | Compleja | **Real** |
+|-------------------|----------|----------|
+| 128²              | 1.44     | **0.63** |
+| 256²              | 6.86     | **2.59** |
+| 512²              | 34.7     | **10.8** |
+| 1024²             | 156      | **48.5** |
+
+En el navegador del usuario (Chrome, 1868×914, prototipo): O2u 128² 0,50 ms/paso, 3R6r 256²
+2,22 ms y ~4T2v 512² 12,48 ms, los tres a 60 fps. Integrado en la app (headless, velocidad
+10, dos corridas): paso 0,56–0,58 / 2,38–2,43 / 13,2–14,4 ms y 908–953 / 237–242 / 66–67
+gen/s. A 128² el techo es el nivel de velocidad (16 pasos por frame); desde 256² manda el
+presupuesto de `MAIN_THREAD_FRAME_MS`. En el navegador del usuario, integrado (Opera / Chrome
+159, velocidad 10): O2u 128² 960 gen/s (16 por frame, 0,53 ms/paso) a 60 fps; 3R6r 256² 244
+gen/s (4 por frame, 2,4 ms/paso) a 61 fps; ~4T2v 512² 57 gen/s a 57 fps (un paso de 13 ms ya
+supera el presupuesto). Render 0,5 / 0,9 / 1,3 ms.
+
+**Render:** el estado float64 se cuantiza a 0..255 solo cuando el renderer pide las columnas
+(una vez por frame, no por paso) en un `Uint8Array` cuyas columnas son vistas `subarray`, y
+se pinta con la paleta de 256 tonos por el path de paleta en WASM: 0,56–0,97 ms por frame
+(128² a zoom 4 hasta 512² a zoom 1).
+
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Lenia: FFT 2D compleja y convolución directa
+
+La FFT compleja fue la primera versión del prototipo: 2,3× (128²) a 3,2× (512²) más lenta que
+la real, con la misma evolución hasta el redondeo. Ver 2026-12 (XIV). La convolución directa
+no se implementó: con R=13 son ~530 multiplicaciones por celda (unas 35 M por paso a 256²) y
+con R=36 ~4000, frente a un costo por FFT que no depende de R.
 
 ### 2026-12 — Modo 3D: vecinos como segunda textura 3D
 

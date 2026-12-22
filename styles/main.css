@@ -2046,6 +2046,21 @@ body:not([data-mode="standard"]) .only-lifelike {
     font-weight: 600;
 }
 
+.lenia-kernel {
+    color: #8b5cf6;
+    font-weight: 600;
+}
+
+.lenia-growth {
+    color: #10b981;
+    font-weight: 600;
+}
+
+.lenia-time {
+    color: #3b82f6;
+    font-weight: 600;
+}
+
 .rd2d-rule {
     color: #8b5cf6;
     font-weight: 600;
@@ -2912,6 +2927,23 @@ body.mode-3d .only-2d-slot {
     visibility: hidden;
 }
 
+/* Lenia: el mundo es n × n con n potencia de 2 y estado continuo; se oculta lo que
+   opera sobre el grid binario (tamaño, vecindad, patrones, deshacer, worker). Zoom,
+   líneas de grilla y densidad (sopa) siguen valiendo */
+body[data-mode="lenia"] .no-lenia {
+    display: none !important;
+}
+
+body[data-mode="lenia"] .no-lenia-slot {
+    visibility: hidden;
+}
+
+.lenia-actions {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
 /* Selector de paleta sobre los swatches de "Colores por estado" */
 .palette-select {
     margin-bottom: 10px;
@@ -2938,4 +2970,9 @@ body.mode-3d .only-2d-slot {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* Lenia: la paleta es una rampa continua, una sola barra */
+.mode-palette-ramp {
+    height: 14px;
 }

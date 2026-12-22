@@ -42,6 +42,7 @@ class SpecialEngineManager {
         LANGTON: 'langton',
         WIREWORLD: 'wireworld',
         GENERATIONS: 'generations',
+        LENIA: 'lenia',
         CA3D: 'ca3d'
     });
 
@@ -59,6 +60,7 @@ class SpecialEngineManager {
         this._getAutomaton = getAutomaton;
         this._measureArea = () => null;
         this._readSeed3D = () => ({radius: 8, density: 0.3});
+        this._readLeniaBrush = () => 6;
 
         this.specialMode = null;
         this._specialEngineLoaded = false;
@@ -71,6 +73,7 @@ class SpecialEngineManager {
         this.langtonEngine = null;
         this.wireworldEngine = null;
         this.generationsEngine = null;
+        this.leniaEngine = null;
         this.ca3dEngine = null;
 
         this._originalRenderer = null;
@@ -107,6 +110,12 @@ class SpecialEngineManager {
                 return this._describeTriangleStep();
             case SpecialEngineManager.MODES.HEXAGONAL:
                 return this._describeHexStep();
+            case SpecialEngineManager.MODES.LENIA:
+                if (!this.leniaEngine?.isActive) return null;
+                // Población = masa Σ A; el paso marca el render completo (markAllDirty)
+                return this._describeStep(this.leniaEngine, {
+                    label: 'Lenia', stopMessage: 'Lenia: mundo vacío', skipActivity: true
+                });
             case SpecialEngineManager.MODES.CA3D:
                 return this._describeCA3DStep();
             default:
@@ -210,6 +219,10 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.CA3D && this.ca3dEngine?.isActive) {
             return this.ca3dEngine.getPopulation();
         }
+        // Lenia: masa Σ A del último paso o edición, O(1)
+        if (this.specialMode === SpecialEngineManager.MODES.LENIA && this.leniaEngine?.isActive) {
+            return this.leniaEngine.getPopulation();
+        }
         return null;
     }
 
@@ -258,6 +271,8 @@ class SpecialEngineManager {
                 return {mode, info: this.generationsEngine?.getInfo() ?? null};
             case SpecialEngineManager.MODES.CA3D:
                 return {mode, info: this.ca3dEngine?.getInfo() ?? null};
+            case SpecialEngineManager.MODES.LENIA:
+                return {mode, info: this.leniaEngine?.getInfo() ?? null};
             default:
                 return {mode, info: null};
         }
@@ -276,6 +291,15 @@ class SpecialEngineManager {
         if (readSeed) this._readSeed3D = readSeed;
     }
 
+    /**
+     * Proveedor de la UI para Lenia: radio del pincel suave en celdas.
+     * @param {Object} providers
+     * @param {() => number} providers.readBrush
+     */
+    configureLenia({readBrush}) {
+        if (readBrush) this._readLeniaBrush = readBrush;
+    }
+
     // =========================================
     // ACTIVACIÓN / DESACTIVACIÓN
     // =========================================
@@ -292,6 +316,7 @@ class SpecialEngineManager {
         this.langtonEngine?.deactivate?.();
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
+        this.leniaEngine?.deactivate?.();
         this.ca3dEngine?.deactivate?.();
         this._restoreOriginals();
 
@@ -324,6 +349,12 @@ class SpecialEngineManager {
             const {GenerationsEngine} = await import('./generations-engine.js');
             this.generationsEngine = new GenerationsEngine(this._buildGenerationsContext());
             this.specialMode = SpecialEngineManager.MODES.GENERATIONS;
+
+        } else if (engineName === SpecialEngineManager.MODES.LENIA) {
+            // El motor se arma en LeniaController.start() (mundo, regla y especie del panel)
+            const {LeniaEngine} = await import('./lenia-engine.js');
+            this.leniaEngine = new LeniaEngine(this._buildBaseContext(this._getAutomaton()));
+            this.specialMode = SpecialEngineManager.MODES.LENIA;
 
         } else if (engineName === SpecialEngineManager.MODES.TRIANGLE) {
             const [
@@ -555,6 +586,7 @@ class SpecialEngineManager {
     usesOwnWorker() {
         return this.specialMode === SpecialEngineManager.MODES.TRIANGLE ||
             this.specialMode === SpecialEngineManager.MODES.HEXAGONAL ||
+            this.specialMode === SpecialEngineManager.MODES.LENIA ||
             this.specialMode === SpecialEngineManager.MODES.CA3D;
     }
 
@@ -625,6 +657,11 @@ class SpecialEngineManager {
         if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
             return {handled: true, changed: false, dirtyX: 0, dirtyY: 0};
         }
+        // Lenia: pincel suave (campana) del radio del panel; estado 0 borra
+        if (this.specialMode === M.LENIA && this.leniaEngine?.isActive) {
+            const changed = this.leniaEngine.paint(coords.x, coords.y, this._readLeniaBrush(), !state);
+            return {handled: true, changed, dirtyX: coords.x, dirtyY: coords.y};
+        }
         return {handled: false, changed: false, dirtyX: 0, dirtyY: 0};
     }
 
@@ -643,6 +680,9 @@ class SpecialEngineManager {
         }
         if (this.specialMode === M.CA3D && this.ca3dEngine?.isActive) {
             return this.ca3dEngine.getPopulation();
+        }
+        if (this.specialMode === M.LENIA && this.leniaEngine?.isActive) {
+            return this.leniaEngine.getPopulation();
         }
         return null;
     }
@@ -685,6 +725,7 @@ class SpecialEngineManager {
         this.langtonEngine?.deactivate?.();
         this.wireworldEngine?.deactivate?.();
         this.generationsEngine?.deactivate?.();
+        this.leniaEngine?.deactivate?.();
         this.ca3dEngine?.deactivate?.();
 
         this.wolframEngine = null;
@@ -695,6 +736,7 @@ class SpecialEngineManager {
         this.langtonEngine = null;
         this.wireworldEngine = null;
         this.generationsEngine = null;
+        this.leniaEngine = null;
         this.ca3dEngine = null;
         this._originalRenderer = null;
         this._originalCore = null;
@@ -736,6 +778,9 @@ class SpecialEngineManager {
                 return true;
             case SpecialEngineManager.MODES.GENERATIONS:
                 this.generationsEngine?.reset();
+                return true;
+            case SpecialEngineManager.MODES.LENIA:
+                this.leniaEngine?.clear();
                 return true;
             case SpecialEngineManager.MODES.CA3D:
                 this.ca3dEngine?.clear();
@@ -788,6 +833,11 @@ class SpecialEngineManager {
         if (this.specialMode === SpecialEngineManager.MODES.GENERATIONS && this.generationsEngine?.isActive) {
             this.generationsEngine.randomize(density);
             return {handled: true, population: null, resetLimit: false};
+        }
+        // Lenia: sopa de valores continuos en el cuadrado central (como el original)
+        if (this.specialMode === SpecialEngineManager.MODES.LENIA && this.leniaEngine?.isActive) {
+            this.leniaEngine.randomize(density);
+            return {handled: true, population: this.leniaEngine.getPopulation(), resetLimit: true};
         }
         // 3D: la siembra de la regla (caja central con radio y densidad del panel 3D);
         // la densidad global apunta a llenar el plano, no a una semilla en el volumen

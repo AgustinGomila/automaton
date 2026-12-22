@@ -246,7 +246,11 @@ class CanvasController {
             const touch = e.touches[0];
             const {x, y} = this.automaton.getCellFromMouse(touch);
 
-            if (this._patternState.pattern) {
+            if (this._isLeniaActive()) {
+                // Lenia: el pincel suave, como con el mouse
+                isTouchDrawing = true;
+                this.automaton.drawCellAt({x, y}, 1);
+            } else if (this._patternState.pattern) {
                 this.automaton.importPattern(this._patternState.pattern, x, y);
             } else {
                 isTouchDrawing = true;
@@ -261,6 +265,10 @@ class CanvasController {
             e.preventDefault();
             const touch = e.touches[0];
             const {x, y} = this.automaton.getCellFromMouse(touch);
+            if (this._isLeniaActive()) {
+                this.automaton.drawCellAt({x, y}, 1);
+                return;
+            }
             this.automaton.setCell(x, y, true);
             this.automaton.updateStats();
             this.automaton.render();
@@ -394,6 +402,18 @@ class CanvasController {
 
         const {x, y} = this.automaton.getCellFromMouse(e);
         this.lastCell = {x, y};
+
+        // Lenia: pincel suave del panel (Ctrl borra); sin patrones, balde ni selección
+        if (this._isLeniaActive()) {
+            const erase = this.ctrlPressed;
+            this.automaton.drawCellAt({x, y}, erase ? 0 : 1);
+            this._beginStroke(e, (px, py) => {
+                const cell = this.automaton.getCellFromMouse({clientX: px, clientY: py});
+                return this.automaton.drawCellAt(cell, erase ? 0 : 1, {render: false});
+            }, () => this.automaton.commitDraw());
+            return;
+        }
+
         // El trazo del pincel (y de Langton/WireWorld) arranca desde la celda del clic
         this._drawingTool.beginStroke(x, y);
 
@@ -753,6 +773,10 @@ class CanvasController {
     }
 
     // =========================================
+
+    _isLeniaActive() {
+        return this.automaton.specialMode === SpecialEngineManager.MODES.LENIA && !!this.automaton.leniaEngine?.isActive;
+    }
 
     _updateMouseCoords(x, y) {
         const coords = document.getElementById('mouseCoords');
