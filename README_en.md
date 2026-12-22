@@ -49,7 +49,8 @@ internationalization.
   Moore or 6-neighbor von Neumann), toroidal or closed edges, 19 examples from Softology and TanTanDev with their
   seeding, rule editable on the fly, and seeding by radius and density. Viewed with an orbit camera (rotate, pan, zoom,
   auto-rotate), colored by state, distance to center or live neighbors, with adjustable occlusion, a cut to see
-  inside and optional cell edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity effect
+  inside and optional cell edges (off by default). It follows the Effects panel cosmetics: palette, colors and activity
+  effect
 - **Pyramidal 3D** — Cell option of 3D mode: each cube is split into 6 pyramids with their apex at its center, and each
   has 5 face neighbors. Rules as `B135/S02` or by number (0 to 4095), with 12 examples: crystals and flakes growing
   from one cube (rules with B1) and oscillator blocks (without B1 nothing leaves the seeded cubes)
@@ -57,7 +58,8 @@ internationalization.
   with 12 neighbors and `S/B/C` decay rules. It has ships: 14 examples with five different ships, among them one of
   Carter Bays's "Life 3333", colonies launching ships, and crystals. Random, single-ship or fleet seeding
 - **Lenia** — Bert Chan's continuous automaton: states from 0 to 1, a radial kernel of radius R (up to thousands of
-  neighbors) and a growth function with center and width. 51 species from [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
+  neighbors) and a growth function with center and width. 51 species
+  from [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (one per taxonomic group, plus Orbium, Gyrorbium and Life patterns) downloaded when the mode is activated, in the
   panel selector and in the patterns bar (click on the canvas: placed there, rotated or mirrored, with its rule); rule
   editable on the fly (`R=13;T=10;b=1;m=0.15;s=0.015;kn=1;gn=1`), world with the 1:1, 2:1 or 4:1 ratio closest to
@@ -102,7 +104,8 @@ internationalization.
   of one vector path per cell
 - **Lenia via real FFT** (`fft-convolution.js`): the kernel convolution is computed in the spectrum, at a cost
   independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
-  copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same evolution up to rounding. The
+  copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same
+  evolution up to rounding. The
   state is quantized to 256 tones once per frame and painted through the WASM palette path
 - **Lenia 3D in a worker**: the real FFT convolution over three axes costs 5.7 ms per step at 64³ and 53 ms at 128³, so
   it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state without
@@ -147,12 +150,14 @@ Details of each optimization, with measurements and the discarded ones, are in
 - ES/EN internationalization with live switching
 - Non-blocking temporary notifications
 - Mode row below the header to pick the automaton type (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
-  Ulam-Warburton, Langton, WireWorld, Lenia | 3D); narrow screens show icons only. The left panel opens with the chosen mode's
+  Ulam-Warburton, Langton, WireWorld, Lenia | 3D); narrow screens show icons only. The left panel opens with the chosen
+  mode's
   options: Rules in Life-like 2D, or each special mode's own panel
 - Active mode indicator with rule details
 - The left panel hides what has no effect in the active mode: neighborhood and radius outside Life-like, the worker in
   special modes, the influence area where the neighborhood is different (Wolfram, RD-2D, Triangular, Hexagonal,
-  Langton, Lenia, 3D), the activity effect and the colors the mode does not use (e.g. WireWorld keeps only the background)
+  Langton, Lenia, 3D), the activity effect and the colors the mode does not use (e.g. WireWorld keeps only the
+  background)
 - Predefined color palettes (Classic, Ocean, Fire, Forest, Neon, Viridis, Monochrome) in the Effects panel: they set
   the dead, born, alive and dying colors, and the decay ramp of Generations and 3D mode. Editing a color makes it
   Custom; modes activated afterwards follow it, and the choice is saved in the browser (`localStorage`)
@@ -188,29 +193,29 @@ Details of each optimization, with measurements and the discarded ones, are in
 
 In 3D mode the pointer moves the camera and the volume is not edited cell by cell (it is seeded):
 
-| Action                           | Result                         |
-|----------------------------------|--------------------------------|
-| Drag                             | Rotate the camera              |
-| Right click or Shift + Drag      | Pan the camera                 |
-| Wheel / Pinch                    | Zoom in or out                 |
-| Double click                     | Back to the initial framing    |
-| A                                | Reseed                         |
-| G                                | Cell edges (3D panel option)   |
+| Action                      | Result                       |
+|-----------------------------|------------------------------|
+| Drag                        | Rotate the camera            |
+| Right click or Shift + Drag | Pan the camera               |
+| Wheel / Pinch               | Zoom in or out               |
+| Double click                | Back to the initial framing  |
+| A                           | Reseed                       |
+| G                           | Cell edges (3D panel option) |
 
 Lenia 3D uses the same camera controls; **A** seeds a soup and **C** clears the world.
 
 In Lenia the brush deposits a soft bell of the panel's radius and the patterns bar shows the species; there is no
 bucket, selection or undo:
 
-| Action                            | Result                                           |
-|-----------------------------------|--------------------------------------------------|
-| Click / Drag                      | Soft brush                                       |
-| Ctrl + Click / Drag               | Erase                                            |
+| Action                            | Result                                            |
+|-----------------------------------|---------------------------------------------------|
+| Click / Drag                      | Soft brush                                        |
+| Ctrl + Click / Drag               | Erase                                             |
 | Click with a species from the bar | Places it there, keeping the world, with its rule |
-| R / Right click (Alt: mirror)     | Rotate or mirror the chosen species              |
-| Alt + Drag                        | Pan the world (toroidal)                         |
-| A                                 | Random soup in the center                        |
-| C                                 | Clear the world                                  |
+| R / Right click (Alt: mirror)     | Rotate or mirror the chosen species               |
+| Alt + Drag                        | Pan the world (toroidal)                          |
+| A                                 | Random soup in the center                         |
+| C                                 | Clear the world                                   |
 
 ### Global Shortcuts
 
@@ -309,9 +314,11 @@ synced with the binary grid and color through `renderer.setColorProvider(fn, {co
 Hexagonal have their own geometry: they bring their own grid manager and renderer, which replaces the automaton's
 while the mode is active; resize, zoom, mouse coordinates and drawing are delegated to the grid manager. 3D mode also
 replaces the renderer: a WebGL2 canvas covers the canvas area and takes the mouse for the camera, the volume lives in
-its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`); Lenia 3D does the same and
+its own engine, and tools that only work on the 2D grid are hidden (`mode-3d` class on `body`); Lenia 3D does the same
+and
 shares its renderer base (`VolumeRendererBase`). 2D Lenia draws on the
-rectangular grid without using `grid[][]`: its continuous state lives in the engine, the app grid takes the world's size (and
+rectangular grid without using `grid[][]`: its continuous state lives in the engine, the app grid takes the world's
+size (and
 returns to its size on exit) and the renderer reads the quantized state as a palette source.
 
 ### Event Bus

@@ -115,7 +115,8 @@
                 <div class="header-quick-controls">
                     <span class="coords only-2d" id="mouseCoords">X: 0, Y: 0</span>
                     <div class="patterns-controls-divider"></div>
-                    <button data-hide-in="lenia lenia3d" class="btn-toggle only-2d" data-i18n="tooltip.autosize" data-i18n-attr="title" id="autoSizeBtn"
+                    <button class="btn-toggle only-2d" data-hide-in="lenia lenia3d" data-i18n="tooltip.autosize"
+                            data-i18n-attr="title" id="autoSizeBtn"
                             title="Ajustar Grilla a Ventana (A)">
                         <i class="fas fa-expand-arrows-alt"></i>
                     </button>
@@ -196,9 +197,11 @@
                                                 data-i18n-attr="title"
                                                 data-rule="184" title="184 (Tráfico)">184
                                         </button>
-                                        <button class="btn-preset btn-random-rule" data-i18n="config.rule.random.title" data-i18n-attr="title"
+                                        <button class="btn-preset btn-random-rule" data-i18n="config.rule.random.title"
+                                                data-i18n-attr="title"
                                                 id="wolframRandomRuleBtn" title="Generar una regla al azar y aplicarla">
-                                            <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
+                                            <i class="fas fa-dice"></i> <span
+                                                data-i18n="config.rule.random">Aleatoria</span>
                                         </button>
                                     </div>
                                 </div>
@@ -248,9 +251,12 @@
                                         <button class="btn-preset" data-i18n="triangle.preset.214"
                                                 data-triangle-rule="214" title="214">214
                                         </button>
-                                        <button class="btn-preset btn-random-rule" data-i18n="config.rule.random.title" data-i18n-attr="title"
-                                                id="triangleRandomRuleBtn" title="Generar una regla al azar y aplicarla">
-                                            <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
+                                        <button class="btn-preset btn-random-rule" data-i18n="config.rule.random.title"
+                                                data-i18n-attr="title"
+                                                id="triangleRandomRuleBtn"
+                                                title="Generar una regla al azar y aplicarla">
+                                            <i class="fas fa-dice"></i> <span
+                                                data-i18n="config.rule.random">Aleatoria</span>
                                         </button>
                                     </div>
                                     <div class="config-group" style="margin-top: 10px;">
@@ -295,8 +301,10 @@
                                             <button class="btn-control btn-apply-rule" id="applyHexRuleBtn">
                                                 <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                             </button>
-                                            <button class="btn-control btn-option btn-random-rule" data-i18n="config.rule.random.title"
-                                                    data-i18n-attr="title" id="randomHexRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-control btn-option btn-random-rule"
+                                                    data-i18n="config.rule.random.title"
+                                                    data-i18n-attr="title" id="randomHexRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -368,8 +376,10 @@
                                             <button class="btn-preset btn-langton-preset" data-rule="LLRRLLRR"
                                                     title="8 colores">LLRRLLRR
                                             </button>
-                                            <button class="btn-preset btn-random-rule" data-i18n="config.rule.random.title" data-i18n-attr="title"
-                                                    id="langtonRandomRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-preset btn-random-rule"
+                                                    data-i18n="config.rule.random.title" data-i18n-attr="title"
+                                                    id="langtonRandomRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -395,7 +405,8 @@
                                         <i class="fas fa-palette"></i> <span data-i18n="config.palette">Paleta</span>
                                     </label>
                                     <select class="limit-select" id="langtonPalette"></select>
-                                    <div aria-hidden="true" class="mode-palette-preview" id="langtonPalettePreview"></div>
+                                    <div aria-hidden="true" class="mode-palette-preview"
+                                         id="langtonPalettePreview"></div>
                                 </div>
                                 <p data-i18n="langton.description"
                                    style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">Agente con
@@ -412,7 +423,8 @@
                                         <i class="fas fa-palette"></i> <span data-i18n="config.palette">Paleta</span>
                                     </label>
                                     <select class="limit-select" id="wireworldPalette"></select>
-                                    <div aria-hidden="true" class="mode-palette-preview" id="wireworldPalettePreview"></div>
+                                    <div aria-hidden="true" class="mode-palette-preview"
+                                         id="wireworldPalettePreview"></div>
                                 </div>
                                 <p data-i18n="wireworld.description"
                                    style="font-size: 0.8rem; color: var(--gray-text); margin: 4px 0 0;">4 estados:
@@ -433,7 +445,8 @@
                                      style="opacity: 0.5; pointer-events: none;">
                                     <div class="config-group">
                                         <label for="leniaSpecies">
-                                            <i class="fas fa-bacterium"></i> <span data-i18n="lenia.species">Especie:</span>
+                                            <i class="fas fa-bacterium"></i> <span
+                                                data-i18n="lenia.species">Especie:</span>
                                         </label>
                                         <!-- La llena LeniaController al descargar las especies -->
                                         <select class="limit-select" disabled id="leniaSpecies">
@@ -457,8 +470,10 @@
                                             <button class="btn-control btn-apply-rule" id="applyLeniaRuleBtn">
                                                 <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                             </button>
-                                            <button class="btn-control btn-option btn-random-rule" data-i18n="config.rule.random.title"
-                                                    data-i18n-attr="title" id="randomLeniaRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-control btn-option btn-random-rule"
+                                                    data-i18n="config.rule.random.title"
+                                                    data-i18n-attr="title" id="randomLeniaRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -471,14 +486,16 @@
                                     </div>
                                     <div class="config-group">
                                         <label for="leniaBrush">
-                                            <i class="fas fa-paint-brush"></i> <span data-i18n="lenia.brush">Pincel:</span>
+                                            <i class="fas fa-paint-brush"></i> <span
+                                                data-i18n="lenia.brush">Pincel:</span>
                                             <span class="value-display" id="leniaBrushValue">6</span>
                                         </label>
                                         <input id="leniaBrush" max="30" min="1" step="1" type="range" value="6">
                                     </div>
                                     <div class="lenia-actions">
                                         <button class="btn-control btn-option" id="leniaPlaceBtn">
-                                            <i class="fas fa-crosshairs"></i> <span data-i18n="lenia.place">Colocar</span>
+                                            <i class="fas fa-crosshairs"></i> <span
+                                                data-i18n="lenia.place">Colocar</span>
                                         </button>
                                         <button class="btn-control btn-option" id="leniaSoupBtn">
                                             <i class="fas fa-seedling"></i> <span data-i18n="lenia.soup">Sopa</span>
@@ -490,7 +507,8 @@
                                      style="opacity: 0.5; pointer-events: none;">
                                     <div class="config-group">
                                         <label for="lenia3dSpecies">
-                                            <i class="fas fa-bacterium"></i> <span data-i18n="lenia.species">Especie:</span>
+                                            <i class="fas fa-bacterium"></i> <span
+                                                data-i18n="lenia.species">Especie:</span>
                                         </label>
                                         <!-- La llena Lenia3DController al descargar las especies -->
                                         <select class="limit-select" disabled id="lenia3dSpecies">
@@ -514,8 +532,10 @@
                                             <button class="btn-control btn-apply-rule" id="applyLenia3DRuleBtn">
                                                 <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                             </button>
-                                            <button class="btn-control btn-option btn-random-rule" data-i18n="config.rule.random.title"
-                                                    data-i18n-attr="title" id="randomLenia3DRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-control btn-option btn-random-rule"
+                                                    data-i18n="config.rule.random.title"
+                                                    data-i18n-attr="title" id="randomLenia3DRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -528,9 +548,11 @@
                                     </div>
                                     <div class="lenia-actions">
                                         <button class="btn-control btn-option" id="lenia3dPlaceBtn">
-                                            <i class="fas fa-crosshairs"></i> <span data-i18n="lenia.place">Colocar</span>
+                                            <i class="fas fa-crosshairs"></i> <span
+                                                data-i18n="lenia.place">Colocar</span>
                                         </button>
-                                        <button class="btn-control btn-option" data-i18n="lenia3d.add.title" data-i18n-attr="title"
+                                        <button class="btn-control btn-option" data-i18n="lenia3d.add.title"
+                                                data-i18n-attr="title"
                                                 id="lenia3dAddBtn" title="Sumar otra criatura en un lugar al azar">
                                             <i class="fas fa-plus"></i> <span data-i18n="lenia3d.add">Sumar</span>
                                         </button>
@@ -556,7 +578,8 @@
                                     </div>
                                     <div class="config-group" id="lenia3dDensityGroup">
                                         <label for="lenia3dDensity">
-                                            <i class="fas fa-smog"></i> <span data-i18n="lenia3d.density">Densidad:</span>
+                                            <i class="fas fa-smog"></i> <span
+                                                data-i18n="lenia3d.density">Densidad:</span>
                                             <span class="value-display" id="lenia3dDensityValue">25%</span>
                                         </label>
                                         <input id="lenia3dDensity" max="100" min="2" step="1" type="range" value="25">
@@ -613,7 +636,8 @@
                                         <select class="limit-select" id="ca3dCell">
                                             <option data-i18n="ca3d.cell.cube" value="cube">Cúbica</option>
                                             <option data-i18n="ca3d.cell.pyramid" value="pyramid">Piramidal</option>
-                                            <option data-i18n="ca3d.cell.rhombic" value="rhombic">Dodecaedro rómbico</option>
+                                            <option data-i18n="ca3d.cell.rhombic" value="rhombic">Dodecaedro rómbico
+                                            </option>
                                         </select>
                                     </div>
                                     <div class="config-group">
@@ -625,7 +649,8 @@
                                     <div class="custom-rule-group">
                                         <div class="config-group">
                                             <label for="ca3dRule">
-                                                <i class="fas fa-code"></i> <span data-i18n="ca3d.rule" id="ca3dRuleLabel">Regla S/B/C/N:</span>
+                                                <i class="fas fa-code"></i> <span data-i18n="ca3d.rule"
+                                                                                  id="ca3dRuleLabel">Regla S/B/C/N:</span>
                                             </label>
                                             <input id="ca3dRule" placeholder="4/4/5/M" spellcheck="false" type="text"
                                                    value="4/4/5/M">
@@ -638,8 +663,10 @@
                                             <button class="btn-control btn-apply-rule" id="applyCA3DRuleBtn">
                                                 <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                             </button>
-                                            <button class="btn-control btn-option btn-random-rule" data-i18n="config.rule.random.title"
-                                                    data-i18n-attr="title" id="randomCA3DRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-control btn-option btn-random-rule"
+                                                    data-i18n="config.rule.random.title"
+                                                    data-i18n-attr="title" id="randomCA3DRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -659,12 +686,14 @@
                                     </div>
                                     <div class="config-group" hidden id="ca3dSeedKindGroup">
                                         <label for="ca3dSeedKind">
-                                            <i class="fas fa-seedling"></i> <span data-i18n="ca3d.seedKind">Siembra:</span>
+                                            <i class="fas fa-seedling"></i> <span
+                                                data-i18n="ca3d.seedKind">Siembra:</span>
                                         </label>
                                         <select class="limit-select" id="ca3dSeedKind">
                                             <option data-i18n="ca3d.seedKind.random" value="random">Al azar</option>
                                             <option data-i18n="ca3d.seedKind.ship" value="ship">Una nave</option>
-                                            <option data-i18n="ca3d.seedKind.fleet" value="fleet">Flota de naves</option>
+                                            <option data-i18n="ca3d.seedKind.fleet" value="fleet">Flota de naves
+                                            </option>
                                         </select>
                                     </div>
                                     <div class="config-group" id="ca3dRadiusGroup">
@@ -690,13 +719,15 @@
                                         </label>
                                         <select class="limit-select" id="ca3dScheme">
                                             <option data-i18n="ca3d.scheme.state" value="0">Por estado</option>
-                                            <option data-i18n="ca3d.scheme.distance" value="1">Distancia al centro</option>
+                                            <option data-i18n="ca3d.scheme.distance" value="1">Distancia al centro
+                                            </option>
                                             <option data-i18n="ca3d.scheme.neighbors" value="2">Vecinos vivos</option>
                                         </select>
                                     </div>
                                     <div class="config-group">
                                         <label for="ca3dOcclusion">
-                                            <i class="fas fa-adjust"></i> <span data-i18n="ca3d.occlusion">Oclusión:</span>
+                                            <i class="fas fa-adjust"></i> <span
+                                                data-i18n="ca3d.occlusion">Oclusión:</span>
                                             <span class="value-display" id="ca3dOcclusionValue">55%</span>
                                         </label>
                                         <input id="ca3dOcclusion" max="100" min="0" step="5" type="range" value="55">
@@ -795,8 +826,10 @@
                                             <button class="btn-control btn-apply-rule" id="applyCustomRuleBtn">
                                                 <i class="fas fa-check"></i> <span data-i18n="config.rule.custom.apply">Aplicar Regla</span>
                                             </button>
-                                            <button class="btn-control btn-option btn-random-rule" data-i18n="config.rule.random.title"
-                                                    data-i18n-attr="title" id="randomCustomRuleBtn" title="Generar una regla al azar y aplicarla">
+                                            <button class="btn-control btn-option btn-random-rule"
+                                                    data-i18n="config.rule.random.title"
+                                                    data-i18n-attr="title" id="randomCustomRuleBtn"
+                                                    title="Generar una regla al azar y aplicarla">
                                                 <i class="fas fa-dice"></i> <span data-i18n="config.rule.random">Aleatoria</span>
                                             </button>
                                         </div>
@@ -807,14 +840,15 @@
                     </div>
 
                     <!-- Acordeón: Vecindad -->
-                    <div data-hide-in="wolfram" class="accordion-group only-2d">
+                    <div class="accordion-group only-2d" data-hide-in="wolfram">
                         <button class="accordion-header" data-accordion="neighborhood">
                             <i class="fas fa-project-diagram"></i>
                             <span data-i18n="config.neighborhood.title">Vecindad</span>
                             <i class="fas fa-chevron-down accordion-icon"></i>
                         </button>
                         <div class="accordion-content">
-                            <div data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d" class="config-group">
+                            <div class="config-group"
+                                 data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d">
                                 <label for="neighborhoodType">
                                     <i class="fas fa-project-diagram"></i> <span data-i18n="config.neighborhood">Vecindad:</span>
                                 </label>
@@ -830,7 +864,8 @@
                             </div>
 
                             <!-- Grilla visual de vecindad personalizada -->
-                            <div data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d" class="config-group" id="neighborhoodGridGroup">
+                            <div class="config-group"
+                                 data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d" id="neighborhoodGridGroup">
                                 <label>
                                     <i class="fas fa-th"></i>
                                     <span data-i18n="config.neighborhood.grid.label">Vecinos activos:</span>
@@ -842,7 +877,8 @@
                                 </div>
                             </div>
 
-                            <div data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d" class="config-group">
+                            <div class="config-group"
+                                 data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d">
                                 <label for="neighborhoodRadius">
                                     <i class="fas fa-expand-arrows-alt"></i> <span
                                         data-i18n="config.radius">Radio:</span>
@@ -880,7 +916,7 @@
                         </button>
                         <div class="accordion-content">
                             <!-- ── Cabecera del bloque de tamaño ─────────────────────────────────────── -->
-                            <div data-hide-in="lenia lenia3d" class="config-group only-2d">
+                            <div class="config-group only-2d" data-hide-in="lenia lenia3d">
                                 <div class="grid-size-header">
                                     <label>
                                         <i class="fa-solid fa-table-cells"></i>
@@ -983,7 +1019,8 @@
                                 </div>
                             </div>
 
-                            <div data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d" class="config-group only-2d">
+                            <div class="config-group only-2d"
+                                 data-hide-in="generations wolfram rd2d triangle hexagonal ulam-warburton langton wireworld lenia lenia3d">
                                 <div class="toggle-switch">
                                     <input class="toggle-checkbox" id="workerToggle" type="checkbox">
                                     <label class="toggle-label" for="workerToggle">
@@ -1003,7 +1040,8 @@
                             <i class="fas fa-chevron-down accordion-icon"></i>
                         </button>
                         <div class="accordion-content">
-                            <div data-hide-in="wolfram rd2d triangle hexagonal langton lenia lenia3d" class="config-group only-2d">
+                            <div class="config-group only-2d"
+                                 data-hide-in="wolfram rd2d triangle hexagonal langton lenia lenia3d">
                                 <div class="toggle-switch">
                                     <input checked class="toggle-checkbox" id="influenceToggle" type="checkbox">
                                     <label class="toggle-label" for="influenceToggle">
@@ -1013,7 +1051,7 @@
                                 </div>
                             </div>
 
-                            <div data-hide-in="wireworld generations lenia lenia3d" class="config-group">
+                            <div class="config-group" data-hide-in="wireworld generations lenia lenia3d">
                                 <div class="toggle-switch">
                                     <input checked class="toggle-checkbox" id="activityEffectToggle" type="checkbox">
                                     <label class="toggle-label" for="activityEffectToggle">
@@ -1024,13 +1062,14 @@
                             </div>
 
                             <!-- Selectores de color por estado -->
-                            <div data-hide-in="lenia lenia3d" class="config-group activity-colors" id="activityColors">
+                            <div class="config-group activity-colors" data-hide-in="lenia lenia3d" id="activityColors">
                                 <label>
                                     <i class="fas fa-swatchbook"></i>
                                     <span data-i18n="config.activity.colors">Colores por estado</span>
                                 </label>
                                 <!-- Paletas predefinidas (config/palettes.js): las llena EffectsController -->
-                                <select aria-label="Paleta" class="limit-select palette-select" data-i18n="config.palette"
+                                <select aria-label="Paleta" class="limit-select palette-select"
+                                        data-i18n="config.palette"
                                         data-i18n-attr="aria-label" id="paletteSelect"></select>
                                 <div class="activity-color-swatches">
                                     <div class="activity-swatch-item">
@@ -1040,21 +1079,21 @@
                                             <input id="colorDead" type="color" value="#0f172a">
                                         </div>
                                     </div>
-                                    <div data-hide-in="wireworld" class="activity-swatch-item">
+                                    <div class="activity-swatch-item" data-hide-in="wireworld">
                                         <div class="activity-swatch" data-state="born" id="swatchBorn"
                                              style="--swatch-color:#b9b610" title="Naciendo (0→1)">
                                             <span class="activity-swatch-label">+1</span>
                                             <input id="colorBorn" type="color" value="#b9b610">
                                         </div>
                                     </div>
-                                    <div data-hide-in="wireworld rd2d" class="activity-swatch-item">
+                                    <div class="activity-swatch-item" data-hide-in="wireworld rd2d">
                                         <div class="activity-swatch" data-state="alive" id="swatchAlive"
                                              style="--swatch-color:#059669" title="Vivo (1→1)">
                                             <span class="activity-swatch-label">1</span>
                                             <input id="colorAlive" type="color" value="#059669">
                                         </div>
                                     </div>
-                                    <div data-hide-in="wireworld wolfram ulam-warburton" class="activity-swatch-item">
+                                    <div class="activity-swatch-item" data-hide-in="wireworld wolfram ulam-warburton">
                                         <div class="activity-swatch" data-state="dying" id="swatchDying"
                                              style="--swatch-color:#ef4444" title="Muriendo (1→0)">
                                             <span class="activity-swatch-label">−1</span>
@@ -1207,7 +1246,8 @@
                         <span data-i18n="controls.step">Paso</span>
                     </button>
 
-                    <button data-hide-in="lenia lenia3d" class="btn-control btn-step-back only-2d" data-i18n="controls.undo" data-i18n-attr="title" id="stepBackBtn">
+                    <button class="btn-control btn-step-back only-2d" data-hide-in="lenia lenia3d"
+                            data-i18n="controls.undo" data-i18n-attr="title" id="stepBackBtn">
                         <i class="fas fa-step-backward"></i>
                         <span data-i18n="controls.undo">Atrás</span>
                     </button>
@@ -1224,12 +1264,14 @@
                         </button>
                     </div>
 
-                    <button class="btn-control btn-clear" data-i18n="controls.clear" data-i18n-attr="title" id="clearBtn">
+                    <button class="btn-control btn-clear" data-i18n="controls.clear" data-i18n-attr="title"
+                            id="clearBtn">
                         <i class="fas fa-broom"></i>
                         <span data-i18n="controls.clear">Limpiar</span>
                     </button>
 
-                    <button class="btn-control btn-cancel only-2d" data-i18n="controls.cancel" data-i18n-attr="title" id="cancelPatternBtn">
+                    <button class="btn-control btn-cancel only-2d" data-i18n="controls.cancel" data-i18n-attr="title"
+                            id="cancelPatternBtn">
                         <i class="fas fa-times"></i>
                         <span data-i18n="controls.cancel">Cancelar</span>
                     </button>
@@ -1242,25 +1284,30 @@
             </div>
 
             <div class="patterns-controls only-2d-slot">
-                <button data-hide-in="lenia lenia3d ca3d" class="btn-toggle" data-i18n="tooltip.bucket" data-i18n-attr="title"
+                <button class="btn-toggle" data-hide-in="lenia lenia3d ca3d" data-i18n="tooltip.bucket"
+                        data-i18n-attr="title"
                         id="bucketToolBtn" title="Bote de pintura (Ctrl: limpiar)">
                     <i class="fas fa-fill-drip"></i>
                 </button>
-                <button data-hide-in="wolfram rd2d triangle hexagonal langton lenia lenia3d ca3d" class="btn-toggle active" data-i18n="tooltip.influence" data-i18n-attr="title"
+                <button class="btn-toggle active"
+                        data-hide-in="wolfram rd2d triangle hexagonal langton lenia lenia3d ca3d" data-i18n="tooltip.influence" data-i18n-attr="title"
                         id="quickInfluenceToggle" style="color: var(--secondary);" title="Área de Influencia">
                     <i class="fas fa-bullseye"></i>
                 </button>
-                <div data-hide-in="lenia lenia3d" class="patterns-controls-divider"></div>
-                <button data-hide-in="lenia lenia3d" class="btn-toggle" data-i18n="tooltip.export" data-i18n-attr="title" id="exportBtn"
+                <div class="patterns-controls-divider" data-hide-in="lenia lenia3d"></div>
+                <button class="btn-toggle" data-hide-in="lenia lenia3d" data-i18n="tooltip.export"
+                        data-i18n-attr="title" id="exportBtn"
                         title="Exportar Patrón">
                     <i class="fas fa-download"></i>
                 </button>
-                <button data-hide-in="lenia lenia3d" class="btn-toggle" data-i18n="tooltip.import" data-i18n-attr="title" id="importBtn"
+                <button class="btn-toggle" data-hide-in="lenia lenia3d" data-i18n="tooltip.import"
+                        data-i18n-attr="title" id="importBtn"
                         title="Importar Patrón">
                     <i class="fas fa-upload"></i>
                 </button>
-                <div data-hide-in="lenia lenia3d" class="patterns-controls-divider"></div>
-                <button data-hide-in="lenia lenia3d" class="btn-toggle" data-i18n="tooltip.patterns.showAll" data-i18n-attr="title"
+                <div class="patterns-controls-divider" data-hide-in="lenia lenia3d"></div>
+                <button class="btn-toggle" data-hide-in="lenia lenia3d" data-i18n="tooltip.patterns.showAll"
+                        data-i18n-attr="title"
                         id="patternsShowAll" title="Mostrar todos los patrones">
                     <i class="fas fa-layer-group"></i>
                 </button>
@@ -1409,11 +1456,14 @@
                         <li><strong data-i18n="instructions.lenia.key.ctrl">Ctrl + clic</strong> - <span
                                 data-i18n="instructions.lenia.ctrl">Borrar</span></li>
                         <li><strong data-i18n="instructions.lenia.key.place">Clic con una especie</strong> - <span
-                                data-i18n="instructions.lenia.place">Colocarla con su regla (barra de patrones; R rota)</span></li>
-                        <li><strong>A</strong> - <span data-i18n="instructions.lenia.a">Sopa aleatoria en el centro</span></li>
+                                data-i18n="instructions.lenia.place">Colocarla con su regla (barra de patrones; R rota)</span>
+                        </li>
+                        <li><strong>A</strong> - <span
+                                data-i18n="instructions.lenia.a">Sopa aleatoria en el centro</span></li>
                         <li><strong>C</strong> - <span data-i18n="instructions.lenia.c">Vaciar el mundo</span></li>
                         <li><strong data-i18n="instructions.lenia.key.3d">En 3D</strong> - <span
-                                data-i18n="instructions.lenia.3d">La cámara se mueve como en el modo 3D; no se dibuja con el puntero</span></li>
+                                data-i18n="instructions.lenia.3d">La cámara se mueve como en el modo 3D; no se dibuja con el puntero</span>
+                        </li>
                     </ul>
                 </div>
             </div>

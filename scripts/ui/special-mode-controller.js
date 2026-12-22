@@ -9,7 +9,12 @@ import {CA3DController} from './ca3d-controller.js';
 import {LeniaController} from './lenia-controller.js';
 import {Lenia3DController} from './lenia3d-controller.js';
 import {
-    getModePalette, langtonColors, leniaColors, MODE_PALETTES, PaletteMode, setModePalette
+    getModePalette,
+    langtonColors,
+    leniaColors,
+    MODE_PALETTES,
+    PaletteMode,
+    setModePalette
 } from '../config/mode-palettes.js';
 import {getActivePalette} from '../config/palettes.js';
 import {randomElementaryRule, randomHexRule, randomLangtonRule} from '../config/random-rules.js';

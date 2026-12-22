@@ -3,8 +3,15 @@ import {AppConfig} from '../utils/config.js';
 import {eventBus, Events} from '../infrastructure/event-bus.js';
 import {SpecialEngineManager} from '../core/engines/special-engine-manager.js';
 import {
-    aspectShiftFor, decodeLeniaCells, formatLeniaRule, formatWorld, LeniaRuleError, normalizeParams,
-    parseLeniaRule, worldDims, worldFor
+    aspectShiftFor,
+    decodeLeniaCells,
+    formatLeniaRule,
+    formatWorld,
+    LeniaRuleError,
+    normalizeParams,
+    parseLeniaRule,
+    worldDims,
+    worldFor
 } from '../config/lenia-rules.js';
 import {measureCanvasArea} from './grid-fit.js';
 import {WrapMode} from '../core/neighborhood-calculator.js';

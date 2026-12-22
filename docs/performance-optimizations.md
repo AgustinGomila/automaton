@@ -949,6 +949,7 @@ radio R: de 9 vecinos (patrones de Life, R=2) a ~4000 (R=36). Nació de un proto
 **FFT real** (`fft-convolution.js`): la convolución toroidal se hace en el espectro, con costo
 O(n² log n) independiente de R. Frente a una FFT 2D compleja radix-2 (filas en el lugar,
 columnas copiadas una por una):
+
 - Filas: dos filas reales por FFT compleja (z = a + i·b) y separación por simetría hermítica;
   se guardan n/2+1 columnas del espectro.
 - Columnas: la FFT a lo largo de y se aplica a filas enteras a la vez (mariposas entre filas,
@@ -987,6 +988,7 @@ se pinta con la paleta de 256 tonos por el path de paleta en WASM: 0,56–0,97 m
 ### 2026-12 (XV) — Lenia: FFT radix-4 sin reordenar, pincel y vista previa
 
 **FFT** (`fft-convolution.js`): dos cambios sobre la real de (XIV).
+
 - Radix-4 (con una etapa radix-2 si el tamaño no es potencia de 4): menos
   multiplicaciones y la mitad de recorridos sobre la memoria.
 - Sin reordenar por bits invertidos: la directa (decimación en frecuencia) entrega el
@@ -1047,7 +1049,8 @@ superficie, velocidad máxima), medido con el prototipo:
 Por eso 64³ es el valor por defecto. Integrado en la app, en Chrome headless con la misma
 especie a 64³: 145 gen/s contra 148 del prototipo, con el mismo estado bit a bit tras 20
 pasos (5 especies). En el navegador del usuario (Opera / Chrome 159, 1496 × 637, Diguttome
-saliens, velocidad 10): 159 gen/s a 60 fps, GPU 1,1 ms. En el overlay, *step* es el cómputo del frame entero (unos 2 pasos más
+saliens, velocidad 10): 159 gen/s a 60 fps, GPU 1,1 ms. En el overlay, *step* es el cómputo del frame entero (unos 2
+pasos más
 la cuantización), no el de un paso.
 
 ### 2026-12 (XVII) — 3D piramidal: paso por tabla y salteo de filas vacías

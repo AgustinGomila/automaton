@@ -51,6 +51,11 @@ class Lenia3DEngine {
 
     // ─── Mundo ────────────────────────────────────────────────────────────
 
+    /** Celdas del cubo (densidad = masa / celdas). */
+    get cellCount() {
+        return this.n ** 3;
+    }
+
     /**
      * Mundo nuevo de lado `size` con la regla dada: vacío, o con el patrón centrado.
      * @param {{size: number, params: Object, cells?: Object|null}} options
@@ -87,12 +92,12 @@ class Lenia3DEngine {
         this._post({type: 'clear'});
     }
 
+    // ─── Pasos ────────────────────────────────────────────────────────────
+
     /** El núcleo (2R + 1) entra en un cubo de lado `size`. */
     fits(R, size = this.n) {
         return 2 * R + 1 <= size;
     }
-
-    // ─── Pasos ────────────────────────────────────────────────────────────
 
     /**
      * Pasos que le tocan a este frame (reemplaza lo que quedaba del anterior). El
@@ -123,6 +128,8 @@ class Lenia3DEngine {
         this._quota = 0;
     }
 
+    // ─── Consulta ─────────────────────────────────────────────────────────
+
     /** Un paso suelto. @returns {boolean} si se envió */
     stepOnce() {
         if (this._pending >= MAX_QUEUED_STEPS) return false;
@@ -131,15 +138,8 @@ class Lenia3DEngine {
         return true;
     }
 
-    // ─── Consulta ─────────────────────────────────────────────────────────
-
     getPopulation() {
         return Math.round(this.mass);
-    }
-
-    /** Celdas del cubo (densidad = masa / celdas). */
-    get cellCount() {
-        return this.n ** 3;
     }
 
     getInfo() {

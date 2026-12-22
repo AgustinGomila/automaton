@@ -52,19 +52,22 @@ completa del grid e internacionalización ES/EN.
   (Moore de 26 vecinos o von Neumann de 6), bordes toroidales o cerrados, 19 ejemplos de Softology y TanTanDev con su
   siembra, regla editable en caliente y siembra por radio y densidad. Se ve con una cámara orbital (rotar, desplazar,
   acercar, autorrotación), color por estado, por distancia al centro o por vecinos vivos, oclusión ajustable, corte
-  para ver el interior y borde de las celdas opcional (apagado por defecto). Respeta la cosmética del panel Efectos: paleta, colores y efecto de
+  para ver el interior y borde de las celdas opcional (apagado por defecto). Respeta la cosmética del panel Efectos:
+  paleta, colores y efecto de
   actividad
 - **3D piramidal** — Opción Celda del modo 3D: cada cubo se divide en 6 pirámides con la punta en su centro, y cada una
   tiene 5 vecinas por cara. Reglas `B135/S02` o por número (0 a 4095), con 12 ejemplos: cristales y copos que crecen
   desde un cubo (reglas con B1) y bloques de osciladores (sin B1 nada sale de lo sembrado)
-- **3D de dodecaedros rómbicos** — La tercera opción de Celda: celdas de 12 caras que llenan el espacio (la red de esferas
+- **3D de dodecaedros rómbicos** — La tercera opción de Celda: celdas de 12 caras que llenan el espacio (la red de
+  esferas
   apiladas de forma compacta), con 12 vecinas y reglas `S/B/C` con decaimiento. Tiene naves: 14 ejemplos con cinco
   naves distintas, entre ellas una de "Life 3333" de Carter Bays, colonias que largan naves y cristales. Siembra al
   azar, de una nave o de una flota
 - **Lenia** — Autómata continuo de Bert Chan: estados de 0 a 1, núcleo radial de radio R (hasta miles de vecinos) y
   función de crecimiento con centro y ancho. 51 especies de [Chakazul/Lenia](https://github.com/Chakazul/Lenia)
   (una por grupo taxonómico, más Orbium, Gyrorbium y patrones de Life) que se descargan al activar el modo, en el
-  selector del panel y en la barra de patrones (clic en el canvas: la coloca ahí, rotada o espejada, con su regla); regla
+  selector del panel y en la barra de patrones (clic en el canvas: la coloca ahí, rotada o espejada, con su regla);
+  regla
   editable en caliente (`R=13;T=10;b=1;m=0.15;s=0.015;kn=1;gn=1`), mundo con la proporción 1:1, 2:1 o 4:1 más
   cercana a la pantalla y lado mayor hasta 1024 (Auto según la especie), con los bordes del selector Bordes:
   toroidal, cilíndrico o plano (fuera del borde, vacío). La FFT exige lados potencia de 2 en los ejes que dan la
@@ -107,7 +110,8 @@ completa del grid e internacionalización ES/EN.
   path vectorial por celda
 - **Lenia por FFT real** (`fft-convolution.js`): la convolución con el núcleo se calcula en el espectro, con costo
   independiente del radio; dos filas reales por FFT compleja y columnas transformadas de a filas enteras (sin copiar
-  columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta el
+  columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta
+  el
   redondeo. El estado se cuantiza a 256 tonos una vez por frame y se pinta por el path de paleta en WASM
 - **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta 5,7 ms por paso a 64³ y 53 ms a 128³, así
   que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin copias.
@@ -153,7 +157,8 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 - Internacionalización ES/EN con cambio en caliente
 - Notificaciones temporales no bloqueantes
 - Fila de modos bajo la cabecera para elegir el tipo de autómata (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
-  Ulam-Warburton, Langton, WireWorld, Lenia | 3D); en pantallas angostas quedan solo los íconos. El panel izquierdo abre con
+  Ulam-Warburton, Langton, WireWorld, Lenia | 3D); en pantallas angostas quedan solo los íconos. El panel izquierdo abre
+  con
   las opciones del modo elegido: Reglas en Life-like 2D, o el panel propio de cada modo especial
 - Indicador de modo activo con detalles de regla
 - El panel izquierdo oculta lo que no tiene efecto en el modo activo: vecindad y radio fuera de Life-like, worker en
@@ -195,29 +200,29 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 
 En el modo 3D el puntero mueve la cámara y el volumen no se edita celda a celda (se siembra):
 
-| Acción                              | Resultado                       |
-|-------------------------------------|---------------------------------|
-| Arrastrar                           | Rota la cámara                  |
-| Clic derecho o Shift + Arrastrar    | Desplaza la cámara              |
-| Rueda / Pellizco                    | Acerca o aleja                  |
-| Doble clic                          | Vuelve al encuadre inicial      |
-| A                                   | Siembra de nuevo                |
-| G                                   | Bordes de las celdas (opción del panel 3D)|
+| Acción                           | Resultado                                  |
+|----------------------------------|--------------------------------------------|
+| Arrastrar                        | Rota la cámara                             |
+| Clic derecho o Shift + Arrastrar | Desplaza la cámara                         |
+| Rueda / Pellizco                 | Acerca o aleja                             |
+| Doble clic                       | Vuelve al encuadre inicial                 |
+| A                                | Siembra de nuevo                           |
+| G                                | Bordes de las celdas (opción del panel 3D) |
 
 Lenia 3D usa los mismos controles de cámara; **A** siembra una sopa y **C** vacía el mundo.
 
 En Lenia el pincel deposita una campana suave del radio del panel y la barra de patrones muestra las especies; no
 hay balde, selección ni deshacer:
 
-| Acción                                | Resultado                                          |
-|---------------------------------------|----------------------------------------------------|
-| Clic / Arrastrar                      | Pincel suave                                       |
-| Ctrl + Clic / Arrastrar               | Borra                                              |
-| Clic con una especie de la barra      | La coloca ahí, sin vaciar el mundo, con su regla   |
-| R / Clic derecho (Alt: espejo)        | Rota o espeja la especie elegida                   |
-| Alt + Arrastrar                       | Desplaza el mundo (toroidal)                       |
-| A                                     | Sopa aleatoria en el centro                        |
-| C                                     | Vacía el mundo                                     |
+| Acción                           | Resultado                                        |
+|----------------------------------|--------------------------------------------------|
+| Clic / Arrastrar                 | Pincel suave                                     |
+| Ctrl + Clic / Arrastrar          | Borra                                            |
+| Clic con una especie de la barra | La coloca ahí, sin vaciar el mundo, con su regla |
+| R / Clic derecho (Alt: espejo)   | Rota o espeja la especie elegida                 |
+| Alt + Arrastrar                  | Desplaza el mundo (toroidal)                     |
+| A                                | Sopa aleatoria en el centro                      |
+| C                                | Vacía el mundo                                   |
 
 ### Atajos Globales
 
@@ -316,9 +321,11 @@ sincronizado con el grid binario y colorean vía `renderer.setColorProvider(fn, 
 Hexagonal tienen geometría propia: traen su grid manager y su renderer, que reemplaza al del autómata mientras el modo
 está activo; resize, zoom, coordenadas del mouse y dibujo se delegan al grid manager. El modo 3D también reemplaza el
 renderer: un canvas WebGL2 cubre el área del canvas y recibe el mouse para la cámara, el volumen vive en su propio
-motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`); Lenia 3D hace lo mismo y comparte
+motor y las herramientas que solo operan sobre el grid 2D se ocultan (clase `mode-3d` en `body`); Lenia 3D hace lo mismo
+y comparte
 con él la base de su renderer (`VolumeRendererBase`). Lenia 2D dibuja sobre
-el grid rectangular sin usar `grid[][]`: su estado continuo vive en el motor, el grid de la app pasa al tamaño del mundo (y vuelve
+el grid rectangular sin usar `grid[][]`: su estado continuo vive en el motor, el grid de la app pasa al tamaño del
+mundo (y vuelve
 a su tamaño al salir) y el renderer lee el estado cuantizado como fuente de paleta.
 
 ### Bus de Eventos
