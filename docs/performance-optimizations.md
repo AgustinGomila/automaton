@@ -984,9 +984,53 @@ supera el presupuesto). Render 0,5 / 0,9 / 1,3 ms.
 se pinta con la paleta de 256 tonos por el path de paleta en WASM: 0,56–0,97 ms por frame
 (128² a zoom 4 hasta 512² a zoom 1).
 
+### 2026-12 (XV) — Lenia: FFT radix-4 sin reordenar, pincel y vista previa
+
+**FFT** (`fft-convolution.js`): dos cambios sobre la real de (XIV).
+- Radix-4 (con una etapa radix-2 si el tamaño no es potencia de 4): menos
+  multiplicaciones y la mitad de recorridos sobre la memoria.
+- Sin reordenar por bits invertidos: la directa (decimación en frecuencia) entrega el
+  espectro en ese orden y la inversa (decimación en tiempo) lo toma así. El núcleo queda en
+  el mismo orden, y ya lleva la escala de la inversa.
+
+**Paridad:** convolución con diferencia relativa ≤ 6,3e-16; contra la directa, ≤ 3,1e-15.
+Las 51 especies tras 100 pasos: mediana 2,6e-14 y peor caso 9,7e-10 (una caótica, con la
+misma masa hasta 3e-11). Orbium tras 300 pasos, 3,2e-12. Bordes cerrados contra la
+referencia celda a celda, ≤ 1e-13.
+
+| Node, ms por paso | Radix-2 | **Radix-4** |
+|-------------------|---------|-------------|
+| 128 × 128         | 0.45    | **0.26**    |
+| 256 × 128         | 0.93    | **0.54**    |
+| 256 × 256         | 1.96    | **1.10**    |
+| 512 × 256         | 4.05    | **2.31**    |
+| 512 × 512         | 8.39    | **4.94**    |
+| 1024 × 512        | 17.8    | **9.62**    |
+
+En la app (Chrome headless, velocidad 10, dos corridas intercaladas, gen/s): 256 × 128
+585–595 → 950–958 (techo de 16 pasos por frame); 512 × 256 117–118 → 237–240; 1024 × 512
+36–39 → 60. En el navegador del usuario (Opera / Chrome 159, velocidad 10), ya con radix-4:
+512 × 256 244 gen/s (4 por frame, 2,4 ms/paso, render 1,5 ms) y 1024 × 512 61 gen/s (1 por
+frame, 10,5 ms/paso, render 2,7 ms), los dos a 61 fps.
+
+**Pincel:** la masa se actualiza por diferencia en lugar de sumar el mundo en cada punto del
+trazo: a 1024 × 512, de 0,16–0,38 a 0,003–0,016 ms por punto.
+
+**Vista previa de patrones** (`patterns.js`, todos los modos): el patrón se arma una vez en
+un canvas de 1 px por celda y el puntero solo lo estampa. Con la especie más grande (7600
+celdas), de 1,06 a 0,10 ms por movimiento (headless, con `getImageData` al final de cada
+tanda); el alfa difiere en 1/255 como máximo. Con patrones chicos cuesta más, 0,09 ms
+contra 0,005: irrelevante a un evento por frame.
+
 ---
 
 ## Evaluadas y descartadas
+
+### 2026-12 — Lenia: columnas de la FFT por franjas
+
+Transformar, multiplicar y antitransformar las columnas del espectro en franjas de 8 a 64
+(para que cada una quede en caché) no mejora al recorrido entero: 512 × 512 4,63–4,93 ms
+contra 4,40; 1024 × 1024 20,2–24,7 contra 18,4. Ver 2026-12 (XV).
 
 ### 2026-12 — Lenia: FFT 2D compleja y convolución directa
 

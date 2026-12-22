@@ -96,7 +96,7 @@ completa del grid e internacionalización ES/EN.
   path vectorial por celda
 - **Lenia por FFT real** (`fft-convolution.js`): la convolución con el núcleo se calcula en el espectro, con costo
   independiente del radio; dos filas reales por FFT compleja y columnas transformadas de a filas enteras (sin copiar
-  columnas). 3,2× más rápida que la FFT compleja a 512² (10,8 frente a 34,7 ms), con la misma evolución hasta el
+  columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta el
   redondeo. El estado se cuantiza a 256 tonos una vez por frame y se pinta por el path de paleta en WASM
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea de a 4 celdas el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre

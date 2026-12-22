@@ -500,29 +500,36 @@ class PatternManager {
         const {ctx, w, h, cs: cellSize} = this._getOverlayCtx('patternPreview', 3);
         if (!ctx) return;
 
-        const gw = this.automaton.gridWidth;
-        const gh = this.automaton.gridHeight;
-        const patternOffX = Math.floor(patternData[0].length / 2);
-        const patternOffY = Math.floor(patternData.length / 2);
-
+        // Recorta en los bordes el propio canvas, que mide lo que el grid
+        const sprite = this._previewSprite(patternData);
+        const left = x - Math.floor(patternData[0].length / 2);
+        const top = y - Math.floor(sprite.height / 2);
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.7)';
-
-        for (let row = 0; row < patternData.length; row++) {
-            for (let col = 0; col < patternData[row].length; col++) {
-                const v = patternData[row][col];
-                if (!v) continue;
-                const gx = x - patternOffX + col;
-                const gy = y - patternOffY + row;
-                if (gx >= 0 && gx < gw && gy >= 0 && gy < gh) {
-                    // Lenia: el valor 0..1 de la celda como opacidad
-                    ctx.globalAlpha = v < 1 ? 0.15 + 0.85 * v : 1;
-                    ctx.fillRect(gx * cellSize, gy * cellSize, cellSize, cellSize);
-                }
-            }
-        }
-        ctx.globalAlpha = 1;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(sprite, left * cellSize, top * cellSize, sprite.width * cellSize, sprite.height * cellSize);
         this.isPreviewVisible = true;
+    }
+
+    /**
+     * Patrón a 1 px por celda, armado una vez por matriz (rotar o espejar crea otra):
+     * mover el puntero solo lo estampa, en lugar de pintar celda por celda.
+     */
+    _previewSprite(patternData) {
+        if (this._sprite?.data === patternData) return this._sprite.canvas;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(...patternData.map(row => row.length));
+        canvas.height = patternData.length;
+        const ctx = canvas.getContext('2d');
+        const image = ctx.createImageData(canvas.width, canvas.height);
+        patternData.forEach((row, r) => row.forEach((v, c) => {
+            if (!v) return;
+            // Lenia: el valor 0..1 de la celda como opacidad
+            const alpha = v < 1 ? 0.15 + 0.85 * v : 1;
+            image.data.set([59, 130, 246, 0.7 * alpha * 255], (r * canvas.width + c) * 4);
+        }));
+        ctx.putImageData(image, 0, 0);
+        this._sprite = {data: patternData, canvas};
+        return canvas;
     }
 
     hidePatternPreview() {

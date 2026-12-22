@@ -8,8 +8,7 @@
  * el de la app), porque la convolución con un núcleo radial es simétrica en los
  * dos ejes.
  *
- * Frente a una FFT 2D compleja con columnas copiadas una por una (medido en el
- * prototipo: 2,3× a 128², 3,2× a 512², con paridad hasta el redondeo):
+ * Estructura (medida contra las versiones anteriores en docs/performance-optimizations.md):
  *   - Filas: dos filas reales por FFT compleja (z = a + i·b) y separación por
  *     simetría: Xa[k] = (Z[k] + Z̄[n−k]) / 2, Xb[k] = (Z[k] − Z̄[n−k]) / 2i.
  *     Solo se guardan k = 0..n/2 (el resto es el conjugado): espectro rows × (n/2+1).
@@ -17,7 +16,11 @@
  *     (mariposas entre filas, bucle interno contiguo), sin copiar columnas.
  *   - Inversa: columnas igual; filas de a pares, reconstruyendo el espectro
  *     completo por simetría hermítica: IFFT(Xa + i·Xb) = a + i·b.
- * Mitad de FFTs de fila y n/2+1 columnas en lugar de n.
+ *   - Radix-4 (con una etapa radix-2 si el tamaño no es potencia de 4) y sin
+ *     reordenar: la directa (decimación en frecuencia) deja la salida en orden de
+ *     bits invertidos y la inversa (decimación en tiempo) la toma así. Entre
+ *     filas ese orden no importa, porque el núcleo queda en el mismo; a lo largo
+ *     de la fila se resuelve con índices al separar y juntar los pares.
  */
 
 export class RealConv2D {
@@ -44,48 +47,48 @@ export class RealConv2D {
         this.Si = new Float64Array(rows * this.w);
     }
 
-    /** Bit-reversal y twiddles de una FFT de `size` puntos. */
+    /** Bit-reversal y twiddles de una FFT de `size` puntos (radix-4 usa hasta 3/4 de vuelta). */
     static _tables(size) {
         const bits = Math.log2(size);
         const rev = new Uint32Array(size);
+        const cos = new Float64Array(size), sin = new Float64Array(size);
         for (let i = 0; i < size; i++) {
-            let r = 0;
-            for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
-            rev[i] = r;
+            rev[i] = (rev[i >> 1] >> 1) | ((i & 1) << (bits - 1));
+            cos[i] = Math.cos(2 * Math.PI * i / size);
+            sin[i] = Math.sin(2 * Math.PI * i / size);
         }
-        const half = size >> 1;
-        const cos = new Float64Array(half), sin = new Float64Array(half);
-        for (let k = 0; k < half; k++) {
-            cos[k] = Math.cos(2 * Math.PI * k / size);
-            sin[k] = Math.sin(2 * Math.PI * k / size);
-        }
-        return {size, rev, cos, sin};
+        return {size, rev, cos, sin, oddBits: (bits & 1) === 1};
     }
 
     /**
-     * Espectro de un núcleo real y par: se guarda solo la parte real (la
-     * imaginaria es redondeo), en el layout rows × (n/2+1) de este módulo.
+     * Espectro de un núcleo real y par: se guarda solo la parte real (la imaginaria
+     * es redondeo), ya con la escala 1/(n·rows) de la inversa y en el orden interno
+     * de este módulo (filas en bits invertidos): solo sirve para convolve().
      * @param {Float64Array} k — rows × n, centrado en el origen con wrap
      */
     kernelSpectrum(k) {
-        this.forward(k);
-        return Float64Array.from(this.Sr);
+        this._forward(k);
+        const scale = 1 / (this.n * this.rows);
+        const Kr = new Float64Array(this.Sr.length);
+        for (let i = 0; i < Kr.length; i++) Kr[i] = this.Sr[i] * scale;
+        return Kr;
     }
 
     /** out = K ∗ A (toroidal), con K dado por kernelSpectrum. */
     convolve(A, Kr, out) {
-        this.forward(A);
+        this._forward(A);
         const Sr = this.Sr, Si = this.Si;
         for (let i = 0; i < Sr.length; i++) {
             const k = Kr[i];
             Sr[i] *= k;
             Si[i] *= k;
         }
-        this.inverse(out);
+        this._inverse(out);
     }
 
-    forward(A) {
+    _forward(A) {
         const {n, rows, h, w, zr, zi, Sr, Si} = this;
+        const rev = this._row.rev;
         const mask = n - 1;
         for (let y = 0; y < rows; y += 2) {
             const oa = y * n, ob = oa + n;
@@ -93,110 +96,214 @@ export class RealConv2D {
                 zr[x] = A[oa + x];
                 zi[x] = A[ob + x];
             }
-            this._fft(zr, zi, false);
+            this._rowForward(zr, zi);
             const sa = y * w, sb = sa + w;
             for (let k = 0; k <= h; k++) {
-                const j = (n - k) & mask;
-                const Zr = zr[k], Zi = zi[k], Cr = zr[j], Ci = -zi[j];
+                const p = rev[k], j = rev[(n - k) & mask];
+                const Zr = zr[p], Zi = zi[p], Cr = zr[j], Ci = -zi[j];
                 Sr[sa + k] = (Zr + Cr) * 0.5;
                 Si[sa + k] = (Zi + Ci) * 0.5;
                 // Xb = −i·(Z − Z̄[n−k]) / 2
                 Sr[sb + k] = (Zi - Ci) * 0.5;
-                Si[sb + k] = -(Zr - Cr) * 0.5;
+                Si[sb + k] = (Cr - Zr) * 0.5;
             }
         }
-        this._columns(false);
+        this._columnsForward();
     }
 
-    inverse(out) {
+    _inverse(out) {
         const {n, rows, h, w, zr, zi, Sr, Si} = this;
-        this._columns(true);
-        const scale = 1 / (n * rows);
+        const rev = this._row.rev;
+        this._columnsInverse();
         for (let y = 0; y < rows; y += 2) {
             const sa = y * w, sb = sa + w;
-            for (let k = 0; k < n; k++) {
-                let aR, aI, bR, bI;
-                if (k <= h) {
-                    aR = Sr[sa + k]; aI = Si[sa + k];
-                    bR = Sr[sb + k]; bI = Si[sb + k];
-                } else {
-                    const j = n - k;
-                    aR = Sr[sa + j]; aI = -Si[sa + j];
-                    bR = Sr[sb + j]; bI = -Si[sb + j];
+            for (let k = 0; k <= h; k++) {
+                const aR = Sr[sa + k], aI = Si[sa + k];
+                const bR = Sr[sb + k], bI = Si[sb + k];
+                // Z = a + i·b; en n−k, con los conjugados de a y b
+                const p = rev[k];
+                zr[p] = aR - bI;
+                zi[p] = aI + bR;
+                if (k > 0 && k < h) {
+                    const j = rev[n - k];
+                    zr[j] = aR + bI;
+                    zi[j] = bR - aI;
                 }
-                // Z = a + i·b
-                zr[k] = aR - bI;
-                zi[k] = aI + bR;
             }
-            this._fft(zr, zi, true);
+            this._rowInverse(zr, zi);
             const oa = y * n, ob = oa + n;
             for (let x = 0; x < n; x++) {
-                out[oa + x] = zr[x] * scale;
-                out[ob + x] = zi[x] * scale;
+                out[oa + x] = zr[x];
+                out[ob + x] = zi[x];
             }
         }
     }
 
-    /** FFT entre filas sobre las w columnas del espectro a la vez (mariposas entre filas). */
-    _columns(inv) {
-        const {w, Sr, Si} = this;
-        const {size: n, rev, cos, sin} = this._col;
-        for (let i = 0; i < n; i++) {
-            const j = rev[i];
-            if (j <= i) continue;
-            const a = i * w, b = j * w;
-            for (let c = 0; c < w; c++) {
-                let t = Sr[a + c]; Sr[a + c] = Sr[b + c]; Sr[b + c] = t;
-                t = Si[a + c]; Si[a + c] = Si[b + c]; Si[b + c] = t;
+    // ─── FFT de una fila (n puntos, contiguos) ────────────────────────────
+
+    /** Directa, decimación en frecuencia: entrada en orden, salida en bits invertidos. */
+    _rowForward(re, im) {
+        const {size: n, cos, sin} = this._row;
+        let N = n;
+        for (; N >= 4; N >>= 2) {
+            const q = N >> 2, step = n / N;
+            for (let j = 0, t = 0; j < q; j++, t += step) {
+                const c1 = cos[t], s1 = sin[t];
+                const c2 = cos[2 * t], s2 = sin[2 * t];
+                const c3 = cos[3 * t], s3 = sin[3 * t];
+                for (let a = j; a < n; a += N) {
+                    const b = a + q, c = b + q, d = c + q;
+                    const ar = re[a], ai = im[a], br = re[b], bi = im[b];
+                    const cr = re[c], ci = im[c], dr = re[d], di = im[d];
+                    const pr = ar + cr, pi = ai + ci, qr = br + dr, qi = bi + di;
+                    const rr = ar - cr, ri = ai - ci, tr = br - dr, ti = bi - di;
+                    re[a] = pr + qr;
+                    im[a] = pi + qi;
+                    let xr = pr - qr, xi = pi - qi;
+                    re[b] = xr * c2 + xi * s2;
+                    im[b] = xi * c2 - xr * s2;
+                    xr = rr + ti;
+                    xi = ri - tr;
+                    re[c] = xr * c1 + xi * s1;
+                    im[c] = xi * c1 - xr * s1;
+                    xr = rr - ti;
+                    xi = ri + tr;
+                    re[d] = xr * c3 + xi * s3;
+                    im[d] = xi * c3 - xr * s3;
+                }
             }
         }
-        const sgn = inv ? 1 : -1;
-        for (let size = 2; size <= n; size <<= 1) {
-            const half = size >> 1, step = n / size;
-            for (let i = 0; i < n; i += size) {
-                for (let j = 0, k = 0; j < half; j++, k += step) {
-                    const wr = cos[k], wi = sgn * sin[k];
-                    const a = (i + j) * w, b = (i + j + half) * w;
-                    for (let c = 0; c < w; c++) {
-                        const br = Sr[b + c], bi = Si[b + c];
-                        const tr = wr * br - wi * bi;
-                        const ti = wr * bi + wi * br;
-                        const ar = Sr[a + c], ai = Si[a + c];
-                        Sr[b + c] = ar - tr;
-                        Si[b + c] = ai - ti;
-                        Sr[a + c] = ar + tr;
-                        Si[a + c] = ai + ti;
+        if (N === 2) this._rowPairs(re, im);
+    }
+
+    /** Inversa (sin escalar), decimación en tiempo: entrada en bits invertidos, salida en orden. */
+    _rowInverse(re, im) {
+        const {size: n, cos, sin, oddBits} = this._row;
+        if (oddBits) this._rowPairs(re, im);
+        for (let N = oddBits ? 8 : 4; N <= n; N <<= 2) {
+            const q = N >> 2, step = n / N;
+            for (let j = 0, t = 0; j < q; j++, t += step) {
+                const c1 = cos[t], s1 = sin[t];
+                const c2 = cos[2 * t], s2 = sin[2 * t];
+                const c3 = cos[3 * t], s3 = sin[3 * t];
+                for (let a = j; a < n; a += N) {
+                    const b = a + q, c = b + q, d = c + q;
+                    const ar = re[a], ai = im[a];
+                    const br = re[b] * c2 - im[b] * s2, bi = re[b] * s2 + im[b] * c2;
+                    const cr = re[c] * c1 - im[c] * s1, ci = re[c] * s1 + im[c] * c1;
+                    const dr = re[d] * c3 - im[d] * s3, di = re[d] * s3 + im[d] * c3;
+                    const pr = ar + br, pi = ai + bi, qr = ar - br, qi = ai - bi;
+                    const rr = cr + dr, ri = ci + di, tr = di - ci, ti = cr - dr;
+                    re[a] = pr + rr;
+                    im[a] = pi + ri;
+                    re[b] = qr + tr;
+                    im[b] = qi + ti;
+                    re[c] = pr - rr;
+                    im[c] = pi - ri;
+                    re[d] = qr - tr;
+                    im[d] = qi - ti;
+                }
+            }
+        }
+    }
+
+    /** Etapa radix-2 entre vecinos (sin twiddles). */
+    _rowPairs(re, im) {
+        for (let a = 0; a < re.length; a += 2) {
+            const ar = re[a], ai = im[a], br = re[a + 1], bi = im[a + 1];
+            re[a] = ar + br;
+            im[a] = ai + bi;
+            re[a + 1] = ar - br;
+            im[a + 1] = ai - bi;
+        }
+    }
+
+    // ─── FFT entre filas (rows puntos), sobre las w columnas del espectro ──
+
+    /** Las mismas mariposas que _rowForward, cada una sobre cuatro filas enteras. */
+    _columnsForward() {
+        const {w, Sr, Si} = this;
+        const {size: n, cos, sin} = this._col;
+        let N = n;
+        for (; N >= 4; N >>= 2) {
+            const q = N >> 2, step = n / N, qw = q * w;
+            for (let base = 0; base < n; base += N) {
+                for (let j = 0, t = 0; j < q; j++, t += step) {
+                    const c1 = cos[t], s1 = sin[t];
+                    const c2 = cos[2 * t], s2 = sin[2 * t];
+                    const c3 = cos[3 * t], s3 = sin[3 * t];
+                    const from = (base + j) * w, to = from + w;
+                    for (let a = from; a < to; a++) {
+                        const b = a + qw, c = b + qw, d = c + qw;
+                        const ar = Sr[a], ai = Si[a], br = Sr[b], bi = Si[b];
+                        const cr = Sr[c], ci = Si[c], dr = Sr[d], di = Si[d];
+                        const pr = ar + cr, pi = ai + ci, qr = br + dr, qi = bi + di;
+                        const rr = ar - cr, ri = ai - ci, tr = br - dr, ti = bi - di;
+                        Sr[a] = pr + qr;
+                        Si[a] = pi + qi;
+                        const xr = pr - qr, xi = pi - qi;
+                        Sr[b] = xr * c2 + xi * s2;
+                        Si[b] = xi * c2 - xr * s2;
+                        const yr = rr + ti, yi = ri - tr;
+                        Sr[c] = yr * c1 + yi * s1;
+                        Si[c] = yi * c1 - yr * s1;
+                        const vr = rr - ti, vi = ri + tr;
+                        Sr[d] = vr * c3 + vi * s3;
+                        Si[d] = vi * c3 - vr * s3;
+                    }
+                }
+            }
+        }
+        if (N === 2) this._columnPairs();
+    }
+
+    /** Las mismas mariposas que _rowInverse, cada una sobre cuatro filas enteras. */
+    _columnsInverse() {
+        const {w, Sr, Si} = this;
+        const {size: n, cos, sin, oddBits} = this._col;
+        if (oddBits) this._columnPairs();
+        for (let N = oddBits ? 8 : 4; N <= n; N <<= 2) {
+            const q = N >> 2, step = n / N, qw = q * w;
+            for (let base = 0; base < n; base += N) {
+                for (let j = 0, t = 0; j < q; j++, t += step) {
+                    const c1 = cos[t], s1 = sin[t];
+                    const c2 = cos[2 * t], s2 = sin[2 * t];
+                    const c3 = cos[3 * t], s3 = sin[3 * t];
+                    const from = (base + j) * w, to = from + w;
+                    for (let a = from; a < to; a++) {
+                        const b = a + qw, c = b + qw, d = c + qw;
+                        const ar = Sr[a], ai = Si[a];
+                        const br = Sr[b] * c2 - Si[b] * s2, bi = Sr[b] * s2 + Si[b] * c2;
+                        const cr = Sr[c] * c1 - Si[c] * s1, ci = Sr[c] * s1 + Si[c] * c1;
+                        const dr = Sr[d] * c3 - Si[d] * s3, di = Sr[d] * s3 + Si[d] * c3;
+                        const pr = ar + br, pi = ai + bi, qr = ar - br, qi = ai - bi;
+                        const rr = cr + dr, ri = ci + di, tr = di - ci, ti = cr - dr;
+                        Sr[a] = pr + rr;
+                        Si[a] = pi + ri;
+                        Sr[b] = qr + tr;
+                        Si[b] = qi + ti;
+                        Sr[c] = pr - rr;
+                        Si[c] = pi - ri;
+                        Sr[d] = qr - tr;
+                        Si[d] = qi - ti;
                     }
                 }
             }
         }
     }
 
-    /** FFT 1D compleja in-place de n puntos (sin escalar). */
-    _fft(re, im, inv) {
-        const {size: n, rev, cos, sin} = this._row;
-        for (let i = 0; i < n; i++) {
-            const j = rev[i];
-            if (j > i) {
-                let t = re[i]; re[i] = re[j]; re[j] = t;
-                t = im[i]; im[i] = im[j]; im[j] = t;
-            }
-        }
-        const sgn = inv ? 1 : -1;
-        for (let size = 2; size <= n; size <<= 1) {
-            const half = size >> 1, step = n / size;
-            for (let i = 0; i < n; i += size) {
-                for (let j = 0, k = 0; j < half; j++, k += step) {
-                    const wr = cos[k], wi = sgn * sin[k];
-                    const a = i + j, b = a + half;
-                    const br = re[b], bi = im[b];
-                    const tr = wr * br - wi * bi;
-                    const ti = wr * bi + wi * br;
-                    re[b] = re[a] - tr;
-                    im[b] = im[a] - ti;
-                    re[a] += tr;
-                    im[a] += ti;
-                }
+    /** Etapa radix-2 entre filas vecinas (sin twiddles). */
+    _columnPairs() {
+        const {w, rows, Sr, Si} = this;
+        for (let r = 0; r < rows; r += 2) {
+            const from = r * w, to = from + w;
+            for (let a = from; a < to; a++) {
+                const b = a + w;
+                const ar = Sr[a], ai = Si[a], br = Sr[b], bi = Si[b];
+                Sr[a] = ar + br;
+                Si[a] = ai + bi;
+                Sr[b] = ar - br;
+                Si[b] = ai - bi;
             }
         }
     }

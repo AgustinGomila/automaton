@@ -92,7 +92,7 @@ internationalization.
   of one vector path per cell
 - **Lenia via real FFT** (`fft-convolution.js`): the kernel convolution is computed in the spectrum, at a cost
   independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
-  copies). 3.2× faster than the complex FFT at 512² (10.8 vs 34.7 ms), with the same evolution up to rounding. The
+  copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same evolution up to rounding. The
   state is quantized to 256 tones once per frame and painted through the WASM palette path
 - **3D mode**: incremental step (neighbor counts persist and are corrected only around cells that are born or die)
   that skips empty space without live neighbors 4 cells at a time; WebGL2 ray marching (DDA) over an `R8UI` 3D

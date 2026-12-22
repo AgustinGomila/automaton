@@ -31,7 +31,7 @@
  *
  * ─── Costo ─────────────────────────────────────────────────────────────
  * Convolución por FFT real (core/fft-convolution.js): no depende de R. En el
- * prototipo: 0,5 ms/paso a 128², 2,2 ms a 256², 12,5 ms a 512² (Chrome).
+ * navegador: 0,6 ms/paso a 256 × 128, 2,5 ms a 512 × 256, 11 ms a 1024 × 512.
  */
 
 import {RealConv2D} from '../fft-convolution.js';
@@ -151,7 +151,6 @@ class LeniaEngine {
 
     clear() {
         this.A.fill(0);
-        this.mass = 0;
         this.generation = 0;
         this._edited();
     }
@@ -226,7 +225,7 @@ class LeniaEngine {
      */
     paint(cx, cy, radius, erase = false) {
         const W = this.width, H = this.height, A = this.A;
-        let changed = false;
+        let changed = false, delta = 0;
         for (let dx = -radius; dx <= radius; dx++) {
             const x = this._wrapIndex(cx + dx, W, this.wrapX);
             if (x < 0) continue;
@@ -238,12 +237,15 @@ class LeniaEngine {
                 const i = x * H + y;
                 const v = erase ? 0 : Math.max(A[i], 1 - d * d);
                 if (v !== A[i]) {
+                    delta += v - A[i];
                     A[i] = v;
                     changed = true;
                 }
             }
         }
-        if (changed) this._edited();
+        // Masa por diferencia: un trazo pinta decenas de puntos por evento, y sumar el
+        // mundo entero en cada uno costaba más que pintarlo
+        if (changed) this._edited(Math.max(0, this.mass + delta));
         return changed;
     }
 
@@ -402,12 +404,16 @@ class LeniaEngine {
     }
 
     /** Tras editar A fuera del paso: masa y render al día. */
-    _edited() {
-        let mass = 0;
-        for (let i = 0; i < this.A.length; i++) mass += this.A[i];
+    _edited(mass = this._totalMass()) {
         this.mass = mass;
         this._dirty = true;
         this._ctx.renderer?.markAllDirty();
+    }
+
+    _totalMass() {
+        let mass = 0;
+        for (let i = 0; i < this.A.length; i++) mass += this.A[i];
+        return mass;
     }
 
     /** Estado cuantizado a 0..255 (al día con A). */

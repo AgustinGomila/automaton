@@ -72,11 +72,12 @@ class Automaton3DEngine {
         this.sz = sz;
         const n = sx * sy * sz;
         this.n = n;
-        this.state = new Uint8Array(n);
-        this.neighbors = new Uint8Array(n);
-        // Vistas de 32 bits para el salteo (la cola n % 4 se recorre aparte)
-        this._state32 = new Uint32Array(this.state.buffer, 0, n >>> 2);
-        this._neighbors32 = new Uint32Array(this.neighbors.buffer, 0, n >>> 2);
+        // Vistas de 32 bits para el salteo: buffers redondeados a palabras enteras
+        const words = (n + 3) >>> 2;
+        this._state32 = new Uint32Array(words);
+        this._neighbors32 = new Uint32Array(words);
+        this.state = new Uint8Array(this._state32.buffer, 0, n);
+        this.neighbors = new Uint8Array(this._neighbors32.buffer, 0, n);
         // Nacidas desde el principio, muertas desde el final: entre las dos nunca
         // superan n, así un solo buffer alcanza para el peor caso
         this._changes = new Int32Array(n);
@@ -200,14 +201,14 @@ class Automaton3DEngine {
         const skip = this.skipEmpty && birth[0] === 0;
         const st32 = this._state32;
         const nb32 = this._neighbors32;
-        const words = n >>> 2;
+        const words = st32.length;
         let born = 0;
         let diedFrom = n;
         let pop = this.population;
 
         for (let w = 0; w < words; w++) {
             if (skip && (st32[w] | nb32[w]) === 0) continue;
-            const end = (w << 2) + 4;
+            const end = Math.min((w << 2) + 4, n);
             for (let i = w << 2; i < end; i++) {
                 const s = st[i];
                 if (s === 0) {
@@ -230,31 +231,6 @@ class Automaton3DEngine {
                     } else {
                         st[i] = t;
                     }
-                }
-            }
-        }
-        // Cola (n no múltiplo de 4): misma lógica, sin salteo
-        for (let i = words << 2; i < n; i++) {
-            const s = st[i];
-            if (s === 0) {
-                if (birth[nb[i]] !== 0) {
-                    st[i] = 1;
-                    ch[born++] = i;
-                    pop++;
-                }
-            } else if (s === 1) {
-                if (survive[nb[i]] === 0) {
-                    st[i] = dieTo;
-                    ch[--diedFrom] = i;
-                    if (dieTo === 0) pop--;
-                }
-            } else {
-                const t = s + 1;
-                if (t === C) {
-                    st[i] = 0;
-                    pop--;
-                } else {
-                    st[i] = t;
                 }
             }
         }
