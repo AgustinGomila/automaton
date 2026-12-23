@@ -505,7 +505,7 @@ select::-webkit-scrollbar-thumb:hover {
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
-    color: var(--text-secondary);
+    color: var(--gray-text);
 }
 
 /* ============================================================
