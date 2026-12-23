@@ -1,0 +1,7 @@
+<!-- Inspecciones de fábrica de IDEA sin ortografía ni gramática: revisan español con diccionario inglés (15.000 avisos). -->
+<profile version="1.0">
+    <option name="myName" value="inspeccionar"/>
+    <inspection_tool class="SpellCheckingInspection" enabled="false" level="TYPO" enabled_by_default="false"/>
+    <inspection_tool class="GrazieInspection" enabled="false" level="GRAMMAR_ERROR" enabled_by_default="false"/>
+    <inspection_tool class="GrazieStyle" enabled="false" level="STYLE_SUGGESTION" enabled_by_default="false"/>
+</profile>

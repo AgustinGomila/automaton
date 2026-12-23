@@ -22,6 +22,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
 - **Pruebas en el navegador:** `node .claude/skills/probar-app/probar.mjs [prueba…]` compara la copia de trabajo con
   `HEAD` en Chrome headless (skill `probar-app`). No hay tests unitarios; `tests/` está en `.gitignore` y contiene
   harnesses locales.
+- **Inspección de IntelliJ IDEA:** `node .claude/skills/inspeccionar/inspeccionar.mjs` (skill `inspeccionar`) busca
+  código sin uso y defectos de CSS; con `--contra HEAD` muestra solo los avisos nuevos.
 - **Revisión antes de commitear:** `.claude/hooks/check-commit.mjs` frena los `git commit` de Claude si fallan la
   sintaxis, las claves i18n, el árbol de los README, la lista de `sw.js`, el mensaje o aparece un `package.json`.
 - **Copias y espejos:** el subagente `revisor-sincronia` revisa lo que el hook no ve (core y worker, WAT y base64,
