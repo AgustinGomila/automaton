@@ -318,10 +318,6 @@ class LangtonEngine {
         }
     }
 
-    removeLastAnt() {
-        if (this.ants.length > 1) this.ants.pop();
-    }
-
     /**
      * Borra la hormiga en (x, y) y limpia su celda.
      * Usado por el borrador Ctrl+clic en modo Langton.

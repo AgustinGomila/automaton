@@ -8,18 +8,16 @@
  *   - Overlays visuales: borde de selección, preview de arrastre, badge de dimensiones
  *
  * Estado propio: isSelecting, selection, selectionContent, isDragging, isCopying, dragOffset.
- * No accede a CanvasController — recibe automaton y getters de estado de teclado.
+ * No accede a CanvasController — recibe automaton.
  */
 class SelectionManager {
 
     /**
      * @param {Object}   options
      * @param {Object}   options.automaton        — instancia de CellularAutomaton
-     * @param {Function} options.getIsCopying     — () => boolean (Ctrl+Shift durante drag)
      */
-    constructor({automaton, getIsCopying}) {
+    constructor({automaton}) {
         this.automaton = automaton;
-        this._getIsCopying = getIsCopying;
 
         // Estado de selección
         this.isSelecting = false;

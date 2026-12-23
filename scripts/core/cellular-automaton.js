@@ -253,14 +253,6 @@ class CellularAutomatonCore {
         };
     }
 
-    getNeighborhoodInfo(x, y) {
-        return {
-            coordinates: this.neighborhood.getNeighborCoordinates(x, y),
-            count: this.neighborhood.countNeighbors(x, y,
-                (nx, ny) => this.getCell(nx, ny))
-        };
-    }
-
     serialize() {
         return {
             grid: this.gridManager.serialize(),

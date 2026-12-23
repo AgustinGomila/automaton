@@ -177,7 +177,6 @@ class StableTiles {
  */
 function stepMooreTiled(tiles, grid, out, wrapX, wrapY, width, height, bLUT, sLUT, buf) {
     const {shift, tilesX, tilesY: th, mode, p1, p2, runs} = tiles;
-    const side = 1 << shift;
     p1.fill(0);
     p2.fill(0);
     let changedCount = 0, births = 0, deaths = 0;

@@ -6,39 +6,16 @@
  * El índice plano es x * height + y (column-major consistente).
  */
 
-import {formatRuleString, parseRuleString} from '../../config/rules.js';
+import {formatRuleString} from '../../config/rules.js';
 import {AppConfig} from '../../utils/config.js';
 import {StableTiles, stepMooreTiled} from '../stable-tiles.js';
 
 class RuleEngine {
-    static PRESETS = {
-        CONWAY: {birth: [3], survival: [2, 3], name: "Conway's Life"},
-        HIGH_LIFE: {birth: [3, 6], survival: [2, 3], name: "HighLife"},
-        DAY_NIGHT: {birth: [3, 6, 7, 8], survival: [3, 4, 6, 7, 8], name: "Day & Night"},
-        SEEDS: {birth: [2], survival: [], name: "Seeds"},
-        DIAMOEBA: {birth: [3, 5, 6, 7, 8], survival: [5, 6, 7, 8], name: "Diamoeba"},
-        ANNEAL: {birth: [4, 6, 7, 8], survival: [3, 5, 6, 7, 8], name: "Anneal"}
-    };
-
     /** Tamaño de las LUT de regla — cubre el máx. de vecinos Moore con radio 10. */
     static LUT_SIZE = 441;
 
     constructor(rule = {birth: [3], survival: [2, 3]}) {
         this.setRule(rule);
-    }
-
-    static fromString(ruleString) {
-        const {birth, survival} = parseRuleString(ruleString);
-        if (!birth.length && !survival.length) {
-            throw new Error(`Formato de regla inválido: ${ruleString}. Use B3/S23`);
-        }
-        return new RuleEngine({birth, survival});
-    }
-
-    static fromPreset(name) {
-        const preset = RuleEngine.PRESETS[name.toUpperCase()];
-        if (!preset) throw new Error(`Preset desconocido: ${name}`);
-        return new RuleEngine(preset);
     }
 
     setRule(rule) {
@@ -235,22 +212,6 @@ class RuleEngine {
             this._changedBuf = new Uint32Array(needed);
         }
         return this._changedBuf;
-    }
-
-    // =========================================
-    // UTILIDADES
-    // =========================================
-
-    equals(other) {
-        if (!(other instanceof RuleEngine)) return false;
-        return this.birth.length === other.birth.length &&
-            this.survival.length === other.survival.length &&
-            this.birth.every((v, i) => v === other.birth[i]) &&
-            this.survival.every((v, i) => v === other.survival[i]);
-    }
-
-    clone() {
-        return new RuleEngine({birth: [...this.birth], survival: [...this.survival]});
     }
 }
 

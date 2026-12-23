@@ -38,13 +38,10 @@ class CanvasController {
      * @param {Object} options
      * @param {CellularAutomaton} options.automaton
      * @param {Object}   options.patternState    - Referencia compartida { pattern, key, rotation }
-     * @param {Function} options.onUpdateDrawMode - () => void
      */
-    constructor({automaton, patternState, onUpdateDrawMode, getPatternManager, onZoom}) {
+    constructor({automaton, patternState, getPatternManager, onZoom}) {
         this.automaton = automaton;
         this._patternState = patternState;
-        this._onUpdateDrawMode = onUpdateDrawMode || (() => {
-        });
         this._getPatternManager = getPatternManager || (() => null);
         this._onZoom = onZoom || (() => false);
 
@@ -90,8 +87,7 @@ class CanvasController {
 
         // Gestión de selección rectangular y arrastre
         this._selectionManager = new SelectionManager({
-            automaton: this.automaton,
-            getIsCopying: () => this._ctrlPressed && this.shiftPressed
+            automaton: this.automaton
         });
 
         this._bindEvents();

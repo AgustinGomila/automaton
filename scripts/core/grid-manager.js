@@ -196,16 +196,6 @@ class GridManager {
     }
 
     /**
-     * Copia profunda del grid activo.
-     * @returns {Uint8Array[]}
-     */
-    clone() {
-        const cloned = this._createEmptyGrid(this.width, this.height);
-        for (let x = 0; x < this.width; x++) cloned[x].set(this.grid[x]);
-        return cloned;
-    }
-
-    /**
      * @returns {{ width, height, size, population, density }}
      */
     getStats() {

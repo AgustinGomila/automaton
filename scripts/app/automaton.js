@@ -72,8 +72,6 @@ class CellularAutomaton {
             showGrid: AppConfig.GRID.DEFAULT_SHOW_GRID ?? false,
             showActivityEffect: true,
             getCell: (x, y) => this.core.getCell(x, y),
-            getRD2DState: (x, y) => this.rd2dEngine?.stateGrid?.[x]?.[y],
-            isRD2DActive: () => this.specialMode === SpecialEngineManager.MODES.RD2D && this.rd2dEngine?.isActive,
             getGridWidth: () => this.gridWidth,
             getGridHeight: () => this.gridHeight,
             getGridColumns: () => this.core.gridManager.grid,

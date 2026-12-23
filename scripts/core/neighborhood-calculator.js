@@ -284,13 +284,13 @@ class NeighborhoodCalculator {
 
     /**
      * Cuenta los vecinos vivos de todas las celdas de una vez (paso sin el
-     * fastpath Moore r1). Reemplaza a countNeighbors() por celda — un callback,
+     * fastpath Moore r1). Reemplaza al conteo por celda — un callback,
      * un objeto por offset y dos módulos por vecino — con dos algoritmos:
      *   - Caja Moore de radio r (o custom que sea la caja completa): suma
      *     separable con ventanas deslizantes, O(N) para cualquier radio.
      *   - Resto (Von Neumann, custom): por offset suma la columna desplazada,
      *     O(N·K) sin ramas ni módulos en el bucle interno.
-     * Resultado idéntico a countNeighbors() celda a celda en los 4 modos de wrap.
+     * Resultado idéntico al conteo celda a celda en los 4 modos de wrap.
      *
      * @param {Uint8Array[]} grid — column-major
      * @param {number} width
@@ -315,36 +315,6 @@ class NeighborhoodCalculator {
             countByOffsets(grid, width, height, this._offsets, this.wrapX, this.wrapY, this._counts);
         }
         return this._counts;
-    }
-
-    countNeighbors(x, y, getCell) {
-        let count = 0;
-        const {gridWidth, gridHeight, wrapX, wrapY} = this;
-        for (const {dx, dy} of this._offsets) {
-            let nx = x + dx;
-            let ny = y + dy;
-            if (wrapX) nx = ((nx % gridWidth) + gridWidth) % gridWidth;
-            else if (nx < 0 || nx >= gridWidth) continue;
-            if (wrapY) ny = ((ny % gridHeight) + gridHeight) % gridHeight;
-            else if (ny < 0 || ny >= gridHeight) continue;
-            count += getCell(nx, ny);
-        }
-        return count;
-    }
-
-    getNeighborCoordinates(x, y) {
-        const neighbors = [];
-        const {gridWidth, gridHeight, wrapX, wrapY} = this;
-        for (const {dx, dy} of this._offsets) {
-            let nx = x + dx;
-            let ny = y + dy;
-            if (wrapX) nx = ((nx % gridWidth) + gridWidth) % gridWidth;
-            else if (nx < 0 || nx >= gridWidth) continue;
-            if (wrapY) ny = ((ny % gridHeight) + gridHeight) % gridHeight;
-            else if (ny < 0 || ny >= gridHeight) continue;
-            neighbors.push({x: nx, y: ny});
-        }
-        return neighbors;
     }
 
     /**

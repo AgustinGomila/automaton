@@ -140,10 +140,6 @@ class GridRenderer {
         return this.config.gridHeight;
     }
 
-    get hasDirtyCells() {
-        return this._fullDirtyPending || this._dirtyCells.size > 0;
-    }
-
     get dirtyCount() {
         return this._dirtyCells.size;
     }

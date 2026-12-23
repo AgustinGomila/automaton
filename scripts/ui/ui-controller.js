@@ -84,7 +84,6 @@ class UIController {
         this._canvasController = new CanvasController({
             automaton: this.automaton,
             patternState: this._patternState,
-            onUpdateDrawMode: () => this._displayController?.updateDrawModeIndicator(),
             getPatternManager: () => this._getPatternManager(),
             onZoom: (size) => this._gridController?.setCellSize(size) ?? false
         });

@@ -264,14 +264,6 @@ class DisplayController {
         densEl.textContent = `${stats.density || 0}%`;
     }
 
-    updateMouseCoords(x, y) {
-        const coords = document.getElementById('mouseCoords');
-        if (!coords) return;
-        coords.textContent = (typeof x === 'object' && x.q !== undefined)
-            ? `Q: ${x.q}, R: ${x.r}`
-            : t('header.coords', {x, y});
-    }
-
     // =========================================
     // MODO DE DIBUJO
     // =========================================

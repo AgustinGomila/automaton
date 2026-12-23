@@ -145,7 +145,6 @@ class WolframEngine {
         } else {
             const x = this.currentCol;
             const gh = this.gridHeight;
-            const gw = this.gridWidth;
             for (let y = 0; y < gh; y++) {
                 const top = y > 0 ? this.automaton.grid[x - 1][y - 1] : 0;
                 const center = this.automaton.grid[x - 1][y];
@@ -199,14 +198,6 @@ class WolframEngine {
         const table = new Uint8Array(8);
         for (let i = 0; i < 8; i++) table[i] = (number >> i) & 1;
         return table;
-    }
-
-    /**
-     * Calcula el nuevo estado de una celda dado su vecindario (left, center, right).
-     * No usado internamente (step() inlinea el cálculo), pero disponible como API.
-     */
-    _computeNextCell(left, center, right) {
-        return this.ruleTable[(left << 2) | (center << 1) | right];
     }
 
     /**

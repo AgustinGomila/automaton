@@ -1149,25 +1149,6 @@ class I18n {
     }
 
     /**
-     * Obtiene el idioma actual
-     * @returns {string}
-     */
-    getLocale() {
-        return this.currentLocale;
-    }
-
-    /**
-     * Lista de idiomas disponibles
-     * @returns {Array<{code: string, name: string}>}
-     */
-    getAvailableLocales() {
-        return [
-            {code: 'es', name: 'Español'},
-            {code: 'en', name: 'English'}
-        ];
-    }
-
-    /**
      * Traduce una clave con interpolación de variables
      * @param {string} key - Clave de traducción
      * @param {Object} vars - Variables para interpolación {varName: value}

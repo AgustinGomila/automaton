@@ -350,19 +350,6 @@ class GridController {
         this.onManualResize(w, h);
     }
 
-    /**
-     * Aplica un preset de dimensiones directamente (sin debounce).
-     */
-    applyGridPreset(w, h) {
-        const wSlider = document.getElementById('gridWidth');
-        const hSlider = document.getElementById('gridHeight');
-        if (wSlider) wSlider.value = w;
-        if (hSlider) hSlider.value = h;
-        this._updateRectDisplays();
-        this.automaton.resizeGrid(w, h);
-        this._followScreen = false;
-    }
-
     // =========================================
     // DISPLAYS
     // =========================================

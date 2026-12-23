@@ -9,7 +9,7 @@
  *
  * ─── Optimización step() ───────────────────────────────────────────────
  * El hot-loop inline los 4 accesos de vecinos directamente en lugar de
- * llamar _getState() 4 veces por celda. Beneficios:
+ * llamar a una función 4 veces por celda. Beneficios:
  *   - Elimina 4M calls/frame (1000×1000) con su overhead de V8 dispatch.
  *   - Cachea wrapEdges, gw, gh y el grid binario fuera del doble loop.
  *   - Espeja el grid binario de automaton (stats/WASM) y cuenta la población
@@ -42,15 +42,6 @@ class RD2DEngine {
         this._changedBuf = new Uint32Array(0);  // buffer pre-allocado, crece/recorta según necesidad
         this._changedCount = 0;
         this._population = 0;
-    }
-
-    /** Nombre legible del estado para debugging. */
-    static getStateName(state) {
-        const names = [
-            '∅', 'E', 'W', 'EW', 'S', 'SE', 'SW', 'SEW',
-            'N', 'NE', 'NW', 'NEW', 'NS', 'NSE', 'NSW', 'NSEW'
-        ];
-        return names[state] || '∅';
     }
 
     static countBorders(state) {
@@ -140,7 +131,7 @@ class RD2DEngine {
      * Avanza una generación.
      *
      * Hot-path: los 4 vecinos se acceden inline con ternarios (wrap)
-     * o bounds checks (bounded). Sin llamadas a _getState().
+     * o bounds checks (bounded). Sin llamadas a funciones.
      * Loop x-exterior/y-interior = column-major = cache-friendly para Uint8Array.
      */
     step() {
@@ -399,22 +390,6 @@ class RD2DEngine {
             }
         }
         return false;
-    }
-
-    /**
-     * Devuelve el estado de una celda con soporte toroidal o bounded.
-     * Solo se usa fuera del hot-loop (syncFromGrid, inferState).
-     */
-    _getState(x, y) {
-        const gw = this.gridWidth;
-        const gh = this.gridHeight;
-        if (this.automaton.wrapEdges) {
-            const wx = ((x % gw) + gw) % gw;
-            const wy = ((y % gh) + gh) % gh;
-            return this.stateGrid[wx]?.[wy] || 0;
-        }
-        if (x < 0 || x >= gw || y < 0 || y >= gh) return 0;
-        return this.stateGrid[x]?.[y] || 0;
     }
 
     _initializeDefaultSeed() {

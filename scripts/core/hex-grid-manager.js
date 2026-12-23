@@ -64,55 +64,6 @@ class HexGridManager {
     }
 
     /**
-     * Los 6 vecinos de (col, row) en coordenadas offset odd-r.
-     * Las filas impares (row & 1 === 1) tienen los vecinos NE/NW desplazados +1 en col.
-     * @returns {Array<[number,number]>} pares [col, row] válidos
-     */
-    getNeighbors(col, row) {
-        const isOdd = (row & 1) === 1;
-        const d = isOdd
-            ? [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]]   // filas impares
-            : [[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]]; // filas pares
-
-        const result = [];
-        for (const [dc, dr] of d) {
-            const nc = col + dc;
-            const nr = row + dr;
-            if (this.isValid(nc, nr)) result.push([nc, nr]);
-        }
-        return result;
-    }
-
-    /**
-     * Cuenta vecinos vivos de (col, row) — todos los 6 posibles con wrap toroidal opcional.
-     * @param {number}  col
-     * @param {number}  row
-     * @param {boolean} wrap
-     * @returns {number} 0–6
-     */
-    countLiveNeighbors(col, row, wrap) {
-        const w = this.width, h = this.height;
-        const isOdd = (row & 1) === 1;
-        const d = isOdd
-            ? [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]]
-            : [[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]];
-
-        let n = 0;
-        for (const [dc, dr] of d) {
-            let nc = col + dc;
-            let nr = row + dr;
-            if (wrap) {
-                nc = ((nc % w) + w) % w;
-                nr = ((nr % h) + h) % h;
-            } else if (nc < 0 || nc >= w || nr < 0 || nr >= h) {
-                continue;
-            }
-            n += this.grid[nc][nr];
-        }
-        return n;
-    }
-
-    /**
      * Convierte coordenadas de celda (col, row) a píxeles del canvas.
      * Pointy-top, odd-r offset.
      * @param {number} col

@@ -377,18 +377,6 @@ function getLexicographicSortKey(birth, survival) {
     return `B${bKey}|S${sKey}`;
 }
 
-/**
- * Compara dos reglas lexicográficamente.
- * @param   {{ birth: number[], survival: number[] }} ruleA
- * @param   {{ birth: number[], survival: number[] }} ruleB
- * @returns {number} — negativo si A < B, 0 si iguales, positivo si A > B
- */
-function compareRulesLexicographically(ruleA, ruleB) {
-    const keyA = getLexicographicSortKey(ruleA.birth, ruleA.survival);
-    const keyB = getLexicographicSortKey(ruleB.birth, ruleB.survival);
-    return keyA.localeCompare(keyB);
-}
-
 export {
     parseRuleString,
     parseCustomRule,
@@ -399,6 +387,5 @@ export {
     ruleCountLimit,
     usesDigitNotation,
     RuleFormatError,
-    getLexicographicSortKey,
-    compareRulesLexicographically
+    getLexicographicSortKey
 };

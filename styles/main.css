@@ -1447,42 +1447,6 @@ canvas {
 }
 
 /* ============================================================
-   SCROLL BUTTONS (navegación horizontal de patrones)
-   ============================================================ */
-.scroll-buttons {
-    position: absolute;
-    top: 50%;
-    left: 0;
-    right: 0;
-    transform: translateY(-50%);
-    display: flex;
-    justify-content: space-between;
-    pointer-events: none;
-    z-index: 2;
-}
-
-.scroll-btn {
-    pointer-events: all;
-    width: 30px;
-    height: 60px;
-    background: rgba(30, 41, 59, 0.8);
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    color: var(--light-text);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.2s ease;
-}
-
-.scroll-btn:hover {
-    background: var(--dark-card);
-    border-color: var(--primary);
-    transform: scale(1.1);
-}
-
-/* ============================================================
    MODAL DE INSTRUCCIONES
    ============================================================ */
 .modal-overlay {
@@ -2100,11 +2064,6 @@ body:not([data-mode="standard"]) .only-lifelike {
     font-weight: 600;
 }
 
-.rd2d-alive {
-    color: #f59e0b;
-    font-weight: 600;
-}
-
 .triangle-rule {
     color: #ec4899;
     font-weight: 600;
@@ -2126,87 +2085,8 @@ body:not([data-mode="standard"]) .only-lifelike {
 }
 
 /* ============================================================
-   INDICADOR DE MODO (esquina inferior derecha)
-   ============================================================ */
-.mode-indicator {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    padding: 8px 16px;
-    border-radius: 8px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    z-index: 100;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.mode-indicator.standard-mode {
-    background: rgba(16, 185, 129, 0.2);
-    border: 1px solid var(--primary);
-    color: var(--primary);
-}
-
-.mode-indicator.wolfram-mode {
-    background: rgba(139, 92, 246, 0.2);
-    border: 1px solid #8b5cf6;
-    color: #8b5cf6;
-}
-
-.mode-indicator.rd2d-mode {
-    background: rgba(236, 72, 153, 0.2);
-    border: 1px solid #ec4899;
-    color: #ec4899;
-}
-
-.mode-indicator.triangle-mode {
-    background: rgba(236, 72, 153, 0.2);
-    border: 1px solid #ec4899;
-    color: #ec4899;
-}
-
-.mode-indicator.wireworld-mode {
-    background: rgba(234, 179, 8, 0.15);
-    border: 1px solid #eab308;
-    color: #eab308;
-}
-
-.mode-indicator.generations-mode {
-    background: rgba(99, 102, 241, 0.15);
-    border: 1px solid #6366f1;
-    color: #6366f1;
-}
-
-.mode-indicator.langton-mode {
-    background: rgba(6, 102, 212, 0.15);
-    border: 1px solid #0666d4;
-    color: #0666d4;
-}
-
-.mode-indicator.uw-mode {
-    background: rgba(59, 130, 246, 0.15);
-    border: 1px solid var(--secondary);
-    color: var(--secondary);
-}
-
-/* ============================================================
    EFECTOS VARIOS
    ============================================================ */
-.limit-reached {
-    animation: pulse-limit 0.5s ease-in-out 3;
-    color: var(--danger) !important;
-}
-
-@keyframes pulse-limit {
-    0%, 100% {
-        transform: scale(1);
-    }
-    50% {
-        transform: scale(1.1);
-    }
-}
-
 /* Indicador de modo de dibujo (patrón seleccionado) */
 .pattern-mode-indicator {
     display: inline-block;
@@ -2778,13 +2658,6 @@ body:not([data-mode="standard"]) .only-lifelike {
 
     .population-chart-overlay {
         height: 64px;
-    }
-
-    .mode-indicator {
-        bottom: 10px;
-        right: 10px;
-        padding: 6px 12px;
-        font-size: 0.75rem;
     }
 
     .grid-presets {

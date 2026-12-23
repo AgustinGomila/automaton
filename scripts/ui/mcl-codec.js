@@ -81,7 +81,6 @@ class MCLCodec {
 
         const {minX, minY, maxX, maxY} = bounds;
         const width = maxX - minX + 1;
-        const height = maxY - minY + 1;
 
         const lines = [];
 

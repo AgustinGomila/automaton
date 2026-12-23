@@ -495,10 +495,6 @@ class SpecialModeController {
         }
     }
 
-    deactivateWolframMode() {
-        return this._returnToStandard();
-    }
-
     async activateRD2DMode() {
         try {
             await this._prepareEngine(SpecialEngineManager.MODES.RD2D);
@@ -512,10 +508,6 @@ class SpecialModeController {
             console.error('Error cargando RD2DEngine:', error);
             this._onShowNotification(t('notif.rd2d.error'), 'warning', 3000);
         }
-    }
-
-    deactivateRD2DMode() {
-        return this._returnToStandard();
     }
 
     /**
@@ -734,10 +726,6 @@ class SpecialModeController {
         }
     }
 
-    deactivateLangtonMode() {
-        return this._returnToStandard();
-    }
-
     async activateWireworldMode() {
         try {
             await this._prepareEngine(SpecialEngineManager.MODES.WIREWORLD);
@@ -751,10 +739,6 @@ class SpecialModeController {
             console.error('Error cargando WireWorldEngine:', error);
             this._onShowNotification(t('notif.wireworld.error'), 'warning', 3000);
         }
-    }
-
-    deactivateWireworldMode() {
-        return this._returnToStandard();
     }
 
     /**
@@ -826,10 +810,6 @@ class SpecialModeController {
             console.error('Error cargando UlamWarburtonEngine:', error);
             this._onShowNotification(t('notif.uw.error'), 'warning', 3000);
         }
-    }
-
-    deactivateUWMode() {
-        return this._returnToStandard();
     }
 
     // =========================================

@@ -39,20 +39,6 @@ class CircularArray {
         this.size = 0;
     }
 
-    /**
-     * Devuelve los elementos en orden de inserción como Array plano.
-     * Usado por StateManager.getPopulationHistory(), getPopulationTrend()
-     * y serializeFull().
-     * @returns {Array}
-     */
-    toArray() {
-        const result = new Array(this.size);
-        for (let i = 0; i < this.size; i++) {
-            result[i] = this.buffer[(this.head + i) % this.maxSize];
-        }
-        return result;
-    }
-
     * [Symbol.iterator]() {
         for (let i = 0; i < this.size; i++) {
             yield this.get(i);
