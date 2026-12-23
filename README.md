@@ -157,6 +157,8 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 ### UI
 
 - Diseño responsivo: funciona en móvil y escritorio
+- Instalable como app en celulares y escritorio, y funciona sin conexión después de la primera visita (ver
+  [Instalar en el celular](#instalar-en-el-celular))
 - Internacionalización ES/EN con cambio en caliente
 - Notificaciones temporales no bloqueantes
 - Fila de modos bajo la cabecera para elegir el tipo de autómata (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
@@ -245,6 +247,18 @@ hay balde, selección ni deshacer:
 | G                | Mostrar / Ocultar grilla    |
 | H                | Mostrar / Ocultar resaltado |
 | ?                | Ayuda                       |
+
+---
+
+## Instalar en el celular
+
+Abrir [la app](https://agustingomila.github.io/automaton/) en el navegador del teléfono:
+
+- **Android** (Chrome, Edge, Samsung Internet): botón "Instalar app" al final del panel de menú, o "Instalar app" en el
+  menú del navegador
+- **iPhone / iPad**: Compartir → "Agregar a inicio"
+
+Queda con su ícono, abre a pantalla completa y funciona sin conexión. Se actualiza sola al abrirla con conexión.
 
 ---
 
@@ -373,6 +387,8 @@ módulos (engine, grid manager y renderer).
 automaton/
 ├── index.html                          # Entrada principal, estructura UI
 ├── benchmark.html                      # Benchmark de motores: step, render, GPU y gen/s
+├── manifest.webmanifest                # App instalable: nombre, íconos y colores
+├── sw.js                               # Service worker: copia para usar sin conexión
 ├── assets/
 │   ├── rules.json                      # Reglas B/S predefinidas
 │   ├── patterns.json                   # Librería de patrones
@@ -380,7 +396,7 @@ automaton/
 │   └── lenia3d-species.json            # Especies de Lenia 3D (Chakazul/Lenia, MIT)
 ├── docs/
 │   └── performance-optimizations.md    # Registro de optimizaciones con mediciones
-├── images/                             # Favicon y animaciones de ejemplo
+├── images/                             # Favicon, íconos de la app y animaciones de ejemplo
 ├── styles/
 │   └── main.css                        # Estilos globales
 │
@@ -482,6 +498,7 @@ automaton/
         ├── rule-neighborhood-controller.js # Selector B/S y grilla visual de vecindad
         ├── effects-controller.js       # Colores, activity effect, área de influencia
         ├── responsive-controller.js    # Adaptación móvil/escritorio
+        ├── install-controller.js       # Botón "Instalar app" y registro del service worker
         ├── population-chart.js         # Overlay del gráfico de población (tecla P)
         ├── welcome-modal.js            # Modal de bienvenida
         ├── rle-codec.js                # Codec RLE (dos estados y multiestado)

@@ -151,6 +151,8 @@ Details of each optimization, with measurements and the discarded ones, are in
 ### UI
 
 - Responsive design: works on mobile and desktop
+- Installable as an app on phones and desktop, and works offline after the first visit (see
+  [Install on a Phone](#install-on-a-phone))
 - ES/EN internationalization with live switching
 - Non-blocking temporary notifications
 - Mode row below the header to pick the automaton type (Life-like 2D | Wolfram, RD-2D, Triangular, Hexagonal,
@@ -239,6 +241,18 @@ bucket, selection or undo:
 | G                | Show / Hide grid       |
 | H                | Show / Hide highlights |
 | ?                | Help                   |
+
+---
+
+## Install on a Phone
+
+Open [the app](https://agustingomila.github.io/automaton/) in the phone's browser:
+
+- **Android** (Chrome, Edge, Samsung Internet): "Install app" button at the end of the menu panel, or "Install app" in
+  the browser menu
+- **iPhone / iPad**: Share → "Add to Home Screen"
+
+It gets its own icon, opens full screen and works offline. It updates itself when opened with a connection.
 
 ---
 
@@ -367,6 +381,8 @@ Triangle, Hexagonal, 3D and Lenia 3D modes use `Promise.all([...])` to load all 
 automaton/
 ├── index.html                          # Main entry point, UI structure
 ├── benchmark.html                      # Engine benchmark: step, render, GPU and gen/s
+├── manifest.webmanifest                # Installable app: name, icons and colors
+├── sw.js                               # Service worker: copy for offline use
 ├── assets/
 │   ├── rules.json                      # Predefined B/S rules
 │   ├── patterns.json                   # Pattern library
@@ -374,7 +390,7 @@ automaton/
 │   └── lenia3d-species.json            # Lenia 3D species (Chakazul/Lenia, MIT)
 ├── docs/
 │   └── performance-optimizations.md    # Optimization log with measurements
-├── images/                             # Favicon and sample animations
+├── images/                             # Favicon, app icons and sample animations
 ├── styles/
 │   └── main.css                        # Global styles
 │
@@ -476,6 +492,7 @@ automaton/
         ├── rule-neighborhood-controller.js # B/S selector and neighborhood grid
         ├── effects-controller.js       # Colors, activity effect, influence area
         ├── responsive-controller.js    # Mobile/desktop adaptation
+        ├── install-controller.js       # "Install app" button and service worker registration
         ├── population-chart.js         # Population chart overlay (P key)
         ├── welcome-modal.js            # Welcome modal
         ├── rle-codec.js                # RLE codec (two-state and multistate)

@@ -17,6 +17,7 @@ import {UIController} from './ui/ui-controller.js';
 import {PatternManager} from './config/patterns.js';
 import {ResponsiveController} from './ui/responsive-controller.js';
 import {WelcomeModal} from './ui/welcome-modal.js';
+import {InstallController} from './ui/install-controller.js';
 
 class Application {
     constructor() {
@@ -96,6 +97,8 @@ class Application {
 
 // Inicialización única al cargar el DOM
 document.addEventListener('DOMContentLoaded', () => {
+    const installController = new InstallController();
+
     // Exponer window.app para compatibilidad con grid-autofit y herramientas de depuración
     window.app = new Application();
 
@@ -111,6 +114,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Mostrar cartel de bienvenida la primera vez
             new WelcomeModal().show();
+
+            installController.registerServiceWorker();
         });
     });
 });

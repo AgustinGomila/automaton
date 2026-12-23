@@ -6,6 +6,13 @@
     <title data-i18n="app.title">Autómata Celular</title>
     <link href="styles/main.css" rel="stylesheet">
     <link href="images/favicon.ico" rel="icon" type="image/x-icon">
+    <!-- App instalable: manifest (Android y escritorio) y equivalentes de iOS -->
+    <link href="manifest.webmanifest" rel="manifest">
+    <link href="images/apple-touch-icon.png" rel="apple-touch-icon">
+    <meta content="#0f172a" name="theme-color">
+    <meta content="yes" name="apple-mobile-web-app-capable">
+    <meta content="black" name="apple-mobile-web-app-status-bar-style">
+    <meta content="Autómata" name="apple-mobile-web-app-title">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css" rel="stylesheet">
 </head>
 <body data-engine="standard" data-mode="standard">
@@ -1175,6 +1182,14 @@
                             <option value="es">Español</option>
                             <option value="en">English</option>
                         </select>
+                    </div>
+
+                    <!-- Visible solo si el navegador permite instalar (InstallController) -->
+                    <div class="config-group install-group" hidden id="installGroup">
+                        <button class="btn-control" id="installBtn" type="button">
+                            <i class="fas fa-mobile-alt"></i> <span data-i18n="install.button">Instalar app</span>
+                        </button>
+                        <p class="install-steps" data-i18n="install.ios" hidden id="installSteps">En el navegador, tocá Compartir y después «Agregar a inicio».</p>
                     </div>
                 </div>
             </div>

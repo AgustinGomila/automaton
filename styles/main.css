@@ -382,6 +382,21 @@ h3 i {
     margin-bottom: 18px;
 }
 
+.install-group {
+    margin-top: 15px;
+}
+
+.install-group .btn-control {
+    width: 100%;
+    min-height: 44px;
+}
+
+.install-steps {
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: var(--gray-text);
+}
+
 .config-group label {
     font-size: 0.85rem;
     display: flex;
@@ -2299,6 +2314,7 @@ body:not([data-mode="standard"]) .only-lifelike {
     html, body {
         height: auto;
         min-height: 100%;
+        overscroll-behavior-y: none; /* sin "deslizar para recargar": borraría la simulación */
     }
 
     body {

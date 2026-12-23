@@ -570,6 +570,10 @@ class I18n {
                 'mobile.close': 'Cerrar',
                 'mobile.menu': 'Menú',
 
+                // Instalación de la app
+                'install.button': 'Instalar app',
+                'install.ios': 'En el navegador, tocá Compartir y después «Agregar a inicio».',
+
                 // Diálogos
                 'confirm.resize': 'Cambiar el tamaño detendrá la simulación. ¿Continuar?',
 
@@ -1084,6 +1088,10 @@ class I18n {
                 // Botones móviles
                 'mobile.close': 'Close',
                 'mobile.menu': 'Menu',
+
+                // Instalación de la app
+                'install.button': 'Install app',
+                'install.ios': 'In the browser, tap Share and then “Add to Home Screen”.',
 
                 // Diálogos
                 'confirm.resize': 'Changing the size will stop the simulation. Continue?',

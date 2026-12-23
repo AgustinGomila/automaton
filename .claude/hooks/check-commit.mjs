@@ -9,6 +9,7 @@
  *   - ningún package.json ni node_modules en el repo
  *   - claves i18n en los dos idiomas, y las de index.html, definidas
  *   - archivos nuevos presentes en el árbol de los dos README
+ *   - lista de archivos de sw.js al día con lo que carga la app
  *   - mensaje con prefijo del proyecto y sin Co-Authored-By
  *
  * Exit 2 + stderr: el commit no se hace y Claude recibe la lista. Un fallo del propio hook
@@ -71,6 +72,18 @@ function checkReadmes(files) {
     });
 }
 
+/** Un archivo que falte en la lista rompe la app sin conexión; uno que sobre, la copia entera. */
+function checkOffline(files) {
+    const block = /const FILES = \[([\s\S]*?)\];/.exec(read('sw.js'))?.[1] ?? '';
+    const listed = new Set([...block.matchAll(/'([^']+)'/g)].map(m => m[1]));
+    const missing = files.filter(f => /^(scripts|assets|styles)\/.*\.(js|css|json)$/.test(f) && !listed.has(f));
+    const stale = [...listed].filter(f => !existsSync(resolve(ROOT, f)));
+    return [
+        ...missing.length ? [`sw.js: faltan en FILES: ${missing.join(', ')}`] : [],
+        ...stale.length ? [`sw.js: FILES nombra archivos que no existen: ${stale.join(', ')}`] : [],
+    ];
+}
+
 function review(command) {
     const list = (...args) => git(...args).split('\0').filter(Boolean);
     const untracked = list('ls-files', '-z', '--others', '--exclude-standard');
@@ -80,7 +93,7 @@ function review(command) {
     const problems = changed.filter(f => /\.js$/.test(f)).map(f => syntaxError(resolve(ROOT, f))).filter(Boolean);
     const npm = all.filter(f => /(^|\/)(package(-lock)?\.json$|node_modules\/)/.test(f));
     if (npm.length) problems.push(`El repo no lleva package.json ni dependencias: ${npm.slice(0, 5).join(', ')}`);
-    problems.push(...checkI18n(), ...checkReadmes(all));
+    problems.push(...checkI18n(), ...checkReadmes(all), ...checkOffline(all));
 
     if (/co-authored-by/i.test(command.slice(commitStart(command)))) problems.push('El mensaje lleva Co-Authored-By: en este proyecto va sin esa línea');
     const subject = commitSubject(command);
