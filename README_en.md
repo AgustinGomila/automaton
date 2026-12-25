@@ -105,7 +105,8 @@ internationalization.
 - **Lenia via real FFT** (`fft-convolution.js`): the kernel convolution is computed in the spectrum, at a cost
   independent of the radius; two real rows per complex FFT and columns transformed whole rows at a time (no column
   copies), radix-4 and without reordering. 512² drops from 34.7 ms with the complex FFT to ~5 ms, with the same
-  evolution up to rounding. The state is quantized to 256 tones once per frame and painted through the WASM palette path.
+  evolution up to rounding. The state is quantized to 256 tones once per frame and painted through the WASM palette
+  path.
   It skips empty columns and those the creature does not reach: ~2× faster with a single one, same result
 - **Lenia 3D in a worker**: the real FFT convolution over three axes costs up to ~6.5 ms per step at 64³ and 55 ms at
   128³, so it does not share the frame with rendering: the worker runs the steps that fit in 14 ms and returns the state
@@ -150,7 +151,8 @@ Details of each optimization, with measurements and the discarded ones, are in
 
 ### UI
 
-- Responsive design: works on mobile and desktop
+- Responsive design: works on mobile and desktop; on touch screens, option menus are dropdown lists styled like the
+  app instead of the system picker
 - Installable as an app on phones and desktop, and works offline after the first visit (see
   [Install on a Phone](#install-on-a-phone))
 - ES/EN internationalization with live switching
@@ -492,6 +494,7 @@ automaton/
         ├── rule-neighborhood-controller.js # B/S selector and neighborhood grid
         ├── effects-controller.js       # Colors, activity effect, influence area
         ├── responsive-controller.js    # Mobile/desktop adaptation
+        ├── select-menu.js              # Option list for <select> elements on touch screens
         ├── install-controller.js       # "Install app" button and service worker registration
         ├── population-chart.js         # Population chart overlay (P key)
         ├── welcome-modal.js            # Welcome modal

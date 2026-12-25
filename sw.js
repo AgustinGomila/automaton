@@ -103,6 +103,7 @@ const FILES = [
     'scripts/ui/responsive-controller.js',
     'scripts/ui/rle-codec.js',
     'scripts/ui/rule-neighborhood-controller.js',
+    'scripts/ui/select-menu.js',
     'scripts/ui/selection-manager.js',
     'scripts/ui/special-mode-controller.js',
     'scripts/ui/special-mode-ui.js',
@@ -177,13 +178,16 @@ async function openPage(event, key) {
     const network = fetch(event.request);
     // Se registra antes de esperar: después de responder ya no se puede extender el evento
     event.waitUntil(network.then(response => key === INDEX_URL && response.ok && renewCopy(response.headers.get('Last-Modified')))
-        .catch(() => {}));
+        .catch(() => {
+        }));
 
     const copy = await saved(key);
     if (!copy) return network;
 
     let timer;
-    const timeout = new Promise(resolve => { timer = setTimeout(resolve, NAVIGATION_TIMEOUT_MS); });
+    const timeout = new Promise(resolve => {
+        timer = setTimeout(resolve, NAVIGATION_TIMEOUT_MS);
+    });
     const response = await Promise.race([network.catch(() => null), timeout]);
     clearTimeout(timer);
     if (response && response.status < 500) return response;

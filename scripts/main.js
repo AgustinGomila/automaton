@@ -18,6 +18,7 @@ import {PatternManager} from './config/patterns.js';
 import {ResponsiveController} from './ui/responsive-controller.js';
 import {WelcomeModal} from './ui/welcome-modal.js';
 import {InstallController} from './ui/install-controller.js';
+import {SelectMenu} from './ui/select-menu.js';
 
 class Application {
     constructor() {
@@ -98,6 +99,7 @@ class Application {
 // Inicialización única al cargar el DOM
 document.addEventListener('DOMContentLoaded', () => {
     const installController = new InstallController();
+    new SelectMenu();
 
     // Exponer window.app para compatibilidad con grid-autofit y herramientas de depuración
     window.app = new Application();

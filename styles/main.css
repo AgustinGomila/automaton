@@ -499,6 +499,77 @@ select::-webkit-scrollbar-thumb:hover {
     background-color: var(--dark-card);
 }
 
+/* Lista de opciones de los <select> en pantallas táctiles (ui/select-menu.js) */
+.select-menu {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: none;
+    background: none;
+    color: inherit;
+    overflow: hidden;
+}
+
+.select-menu::backdrop {
+    background: none;
+}
+
+.select-menu-list {
+    position: absolute;
+    padding: 4px;
+    background: var(--dark-bg);
+    border: 1px solid var(--primary);
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--primary) transparent;
+}
+
+.select-menu-group {
+    padding: 8px 10px 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gray-text);
+}
+
+.select-menu-option {
+    display: block;
+    width: 100%;
+    min-height: 40px; /* touch target */
+    padding: 8px 10px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--light-text);
+    font: inherit;
+    font-size: 0.9rem;
+    line-height: 1.3;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.select-menu-option:active,
+.select-menu-option:focus-visible {
+    outline: none;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.select-menu-option[aria-selected="true"] {
+    background: rgba(16, 185, 129, 0.15);
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.select-menu-option:disabled {
+    opacity: 0.4;
+}
+
 .config-label {
     font-size: 0.85rem;
     display: flex;

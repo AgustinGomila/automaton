@@ -113,9 +113,11 @@ completa del grid e internacionalización ES/EN.
   columnas), en radix-4 y sin reordenar. 512² baja de 34,7 ms con la FFT compleja a ~5 ms, con la misma evolución hasta
   el redondeo. El estado se cuantiza a 256 tonos una vez por frame y se pinta por el path de paleta en WASM.
   Saltea las columnas vacías y las que la criatura no alcanza: ~2× más rápido con una sola, mismo resultado
-- **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta hasta ~6,5 ms por paso a 64³ y 55 ms a 128³,
+- **Lenia 3D en un worker**: la convolución por FFT real en tres ejes cuesta hasta ~6,5 ms por paso a 64³ y 55 ms a
+  128³,
   así que no comparte el frame con el render: el worker hace los pasos que entran en 14 ms y devuelve el estado sin
-  copias. La FFT saltea las filas vacías y las que la criatura no alcanza (1,5× y ~3× más rápido con una sola). El shader saltea el vacío con el máximo de cada bloque de 8³
+  copias. La FFT saltea las filas vacías y las que la criatura no alcanza (1,5× y ~3× más rápido con una sola). El
+  shader saltea el vacío con el máximo de cada bloque de 8³
 - **Modo 3D**: paso incremental (los conteos de vecinos persisten y se corrigen solo alrededor de las celdas que
   nacen o mueren) que saltea por bloques el vacío sin vecinos vivos; render por ray marching (DDA) en WebGL2 sobre
   una textura 3D `R8UI` que se sube entera por generación, con los vecinos de la oclusión contados en el shader.
@@ -156,7 +158,8 @@ El detalle de cada optimización, con sus mediciones y las descartadas, está en
 
 ### UI
 
-- Diseño responsivo: funciona en móvil y escritorio
+- Diseño responsivo: funciona en móvil y escritorio; en pantallas táctiles los menús de opciones son listas
+  desplegables con el aspecto de la app, no el selector del sistema
 - Instalable como app en celulares y escritorio, y funciona sin conexión después de la primera visita (ver
   [Instalar en el celular](#instalar-en-el-celular))
 - Internacionalización ES/EN con cambio en caliente
@@ -498,6 +501,7 @@ automaton/
         ├── rule-neighborhood-controller.js # Selector B/S y grilla visual de vecindad
         ├── effects-controller.js       # Colores, activity effect, área de influencia
         ├── responsive-controller.js    # Adaptación móvil/escritorio
+        ├── select-menu.js              # Lista de opciones de los <select> en pantallas táctiles
         ├── install-controller.js       # Botón "Instalar app" y registro del service worker
         ├── population-chart.js         # Overlay del gráfico de población (tecla P)
         ├── welcome-modal.js            # Modal de bienvenida
