@@ -21,13 +21,13 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
-    statSync,
-    writeFileSync
+    statSync
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs, promisify} from 'node:util';
+import {buscarIdea, entornoAislado} from '../../hooks/idea.mjs';
 
 const AQUI = fileURLToPath(new URL('.', import.meta.url));
 const RAIZ = resolve(AQUI, '../../..');
@@ -45,21 +45,6 @@ const RUIDO = new Set([
     'CssInvalidPropertyValue', 'CssNonIntegerLengthInPixels', 'UndefinedParamsPresent', 'MarkdownIncorrectTableFormatting',
     'DuplicatedCode'
 ]);
-
-function buscarIdea() {
-    if (process.env.IDEA_PATH) {
-        if (!existsSync(process.env.IDEA_PATH)) throw new Error(`IDEA_PATH no existe: ${process.env.IDEA_PATH}`);
-        return process.env.IDEA_PATH;
-    }
-    const {LOCALAPPDATA = '', ProgramFiles = ''} = process.env;
-    const carpetas = [join(LOCALAPPDATA, 'Programs'), join(ProgramFiles, 'JetBrains'), join(LOCALAPPDATA, 'JetBrains/Toolbox/apps')];
-    const encontrados = carpetas.filter(c => existsSync(c))
-        .flatMap(c => readdirSync(c).map(n => join(c, n, 'bin', 'idea64.exe')))
-        .filter(r => existsSync(r))
-        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    if (!encontrados.length) throw new Error('No se encontró IntelliJ IDEA; indicar idea64.exe en IDEA_PATH');
-    return encontrados[0];
-}
 
 /** Archivos de la copia de trabajo: los versionados y los nuevos que git no ignora. */
 async function copiarTrabajo(destino) {
@@ -81,12 +66,12 @@ async function copiarRevision(rev, destino) {
 const listar = (p) => readdirSync(p, {recursive: true}).map(r => r.replaceAll('\\', '/')).filter(r => statSync(join(p, r)).isFile());
 
 /** Una pasada de IDEA: sus avisos y los archivos que dice haber analizado. */
-async function pasada(idea, proyecto, salida, propiedades) {
+async function pasada(idea, proyecto, salida, entorno) {
     mkdirSync(salida);
     const args = ['inspect', proyecto, join(AQUI, 'perfil.xml'), salida, '-v2', '-format', 'json'];
     const texto = await new Promise((bien, mal) => {
         const proceso = spawn(idea, args, {
-            env: {...process.env, IDEA_PROPERTIES: propiedades},
+            env: entorno,
             stdio: ['ignore', 'pipe', 'pipe']
         });
         let salidaTexto = '', errores = '';
@@ -134,14 +119,12 @@ async function inspeccionar(idea, base, copiar) {
     const archivos = listar(proyecto);
     if (existsSync(join(RAIZ, '.idea'))) cpSync(join(RAIZ, '.idea'), join(proyecto, '.idea'), {recursive: true});
 
-    const propiedades = join(base, 'idea.properties');
-    writeFileSync(propiedades, ['config', 'system', 'plugins', 'log']
-        .map(n => `idea.${n}.path=${join(base, n).replaceAll('\\', '/')}`).join('\n'));
+    const entorno = entornoAislado(base);
 
     const avisos = [];
     let faltan = new Set(archivos.filter(a => /\.(m?js|css|html)$/.test(a)));
     for (let vez = 1; vez <= PASADAS && faltan.size; vez++) {
-        const p = await pasada(idea, proyecto, join(base, `resultados${vez}`), propiedades);
+        const p = await pasada(idea, proyecto, join(base, `resultados${vez}`), entorno);
         avisos.push(...p.avisos.filter(a => vez === 1 ? !faltan.has(a.archivo) || p.analizados.has(a.archivo)
             : faltan.has(a.archivo) && p.analizados.has(a.archivo)));
         faltan = new Set([...faltan].filter(a => !p.analizados.has(a)));

@@ -26,6 +26,9 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
   código sin uso y defectos de CSS; con `--contra HEAD` muestra solo los avisos nuevos.
 - **Revisión antes de commitear:** `.claude/hooks/check-commit.mjs` frena los `git commit` de Claude si fallan la
   sintaxis, las claves i18n, el árbol de los README, la lista de `sw.js`, el mensaje o aparece un `package.json`.
+- **Formato:** todo archivo modificado pasa por el formateador de IntelliJ IDEA antes de commitearse. Lo corre ese mismo
+  hook: si cambia algo frena el commit para revisar el diff, repetir el `git add` y reintentar. A mano:
+  `node .claude/hooks/formatear.mjs` (funciona con el IDE abierto; no toca los JSON de `assets/`).
 - **Copias y espejos:** el subagente `revisor-sincronia` revisa lo que el hook no ve (core y worker, WAT y base64,
   atajos, README es/en). Su tabla de pares se actualiza al agregar o quitar una copia.
 - **Benchmark:** `benchmark.html` (abrir en el navegador servido) mide step avg/p95, render avg, GPU y gen/s por motor.
@@ -34,7 +37,8 @@ node --check scripts/infrastructure/workers/automaton-worker.js # workers (scrip
 - **WASM:** la fuente es `scripts/rendering/grid-fill.wat`; el binario va embebido como base64 en
   `WasmRenderer.WASM_BASE64` (`wasm-renderer.js`). Al cambiar el WAT: `wat2wasm grid-fill.wat -o grid-fill.wasm` y
   pegar el base64 nuevo. Igual los pasos de Triangle y 3D (`core/engines/`, usan SIMD: `wat2wasm --enable-simd`):
-  `triangle-step.wat` → `TriangleStepWasm.WASM_BASE64`, `automaton3d-step.wat` → `Automaton3DStepWasm.WASM_BASE64`. `wat2wasm` no está instalado: sirve el paquete npm `wabt` fuera del repo.
+  `triangle-step.wat` → `TriangleStepWasm.WASM_BASE64`, `automaton3d-step.wat` → `Automaton3DStepWasm.WASM_BASE64`.
+  `wat2wasm` no está instalado: sirve el paquete npm `wabt` fuera del repo.
 
 ## Arquitectura
 
@@ -97,8 +101,8 @@ con el porqué de cada valor.
   relativa al documento HTML, no al módulo.
 - **i18n:** todo texto de UI se agrega en ambos diccionarios de `ui/i18n.js` (es y en); en `index.html` se referencia
   con `data-i18n`.
-- **Sin conexión:** `sw.js` lista en `FILES` todo lo que la app carga; al agregar o quitar un `.js`, `.css` o `.json` hay
-  que actualizarla (lo controla `check-commit.mjs`). No hay versión que subir: con conexión manda la red.
+- **Sin conexión:** `sw.js` lista en `FILES` todo lo que la app carga; al agregar o quitar un `.js`, `.css` o `.json`
+  hay que actualizarla (lo controla `check-commit.mjs`). No hay versión que subir: con conexión manda la red.
 - **Documentación bilingüe:** `README.md` (es) y `README_en.md` (en) se mantienen en espejo — controles, atajos,
   características y árbol de estructura. Los atajos también figuran en el modal de ayuda de `index.html`.
 - **Rendimiento:** cada optimización se valida con paridad A/B (misma semilla, corridas intercaladas por el warm-up

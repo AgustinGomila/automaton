@@ -11,6 +11,8 @@
  *   - archivos nuevos presentes en el árbol de los dos README
  *   - lista de archivos de sw.js al día con lo que carga la app
  *   - mensaje con prefijo del proyecto y sin Co-Authored-By
+ *   - formato de IntelliJ IDEA (formatear.mjs), al final y solo si lo demás está bien. Si cambia
+ *     algún archivo el commit también se frena: hay que revisar el diff y volver a agregarlo
  *
  * Exit 2 + stderr: el commit no se hace y Claude recibe la lista. Un fallo del propio hook
  * no bloquea.
@@ -19,6 +21,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {basename, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {cambiados, formatear} from './formatear.mjs';
 import {syntaxError} from './sintaxis.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -84,10 +87,9 @@ function checkOffline(files) {
     ];
 }
 
-function review(command) {
+function review(command, changed) {
     const list = (...args) => git(...args).split('\0').filter(Boolean);
     const untracked = list('ls-files', '-z', '--others', '--exclude-standard');
-    const changed = [...new Set([...list('diff', '-z', '--name-only', '--diff-filter=d', 'HEAD'), ...untracked])];
     const all = [...new Set([...list('ls-files', '-z'), ...untracked])].filter(f => existsSync(resolve(ROOT, f)));
 
     const problems = changed.filter(f => /\.js$/.test(f)).map(f => syntaxError(resolve(ROOT, f))).filter(Boolean);
@@ -114,7 +116,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
     let problems;
     try {
-        problems = review(command);
+        const changed = cambiados();
+        problems = review(command, changed);
+        if (!problems.length) {
+            const formatted = formatear(changed);
+            if (formatted.length) {
+                problems.push('IntelliJ IDEA reformateó estos archivos; revisar el diff, volver a hacerles '
+                    + `git add y repetir el commit: ${formatted.join(', ')}`);
+            }
+        }
     } catch (error) {
         process.stderr.write(`check-commit.mjs no pudo revisar: ${error.message}\n`);
         process.exit(1);   // avisa sin bloquear
