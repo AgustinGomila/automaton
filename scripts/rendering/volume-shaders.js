@@ -39,7 +39,8 @@ uniform bool uMoore;
 uniform bool uWrap;              // bordes toroidales (si no, fuera del volumen está muerto)
 uniform float uOcclusion;
 uniform float uBorder;           // 0 = sin borde de cubo
-uniform vec3 uSunDir;
+uniform vec3 uSunDir;            // sol y cielo: fijos en la escena, no en el volumen
+uniform vec3 uSkyDir;
 uniform vec3 uBg;
 
 // Cuánto cae el punto sobre una arista de la caja (dos caras a la vez)
@@ -72,7 +73,7 @@ float borderAmount(float e, float width, float tHit) {
 // Luz, oclusión, borde y profundidad de una celda impactada
 vec3 shadeCell(vec3 base, vec3 n, float nb, float border, float depth, float entryEdge) {
     float sun = max(dot(n, uSunDir), 0.0);
-    float sky = 0.5 + 0.5 * n.y;
+    float sky = 0.5 + 0.5 * dot(n, uSkyDir);
     float light = 0.30 + 0.22 * sky + 0.62 * sun;
     float ao = 1.0 - uOcclusion * nb / uMaxNeighbors;
     vec3 col = base * light * ao;

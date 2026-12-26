@@ -19,6 +19,20 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 /** Aire alrededor del volumen en el encuadre inicial. */
 const FRAME_MARGIN = 1.05;
 
+/** Orientación del encuadre inicial, en radianes. */
+const HOME_YAW = 0.65;
+const HOME_PITCH = 0.42;
+
+/** Ejes de la vista para una orientación. */
+function viewAxes(yaw, pitch) {
+    const cp = Math.cos(pitch);
+    const fwd = [-cp * Math.sin(yaw), -Math.sin(pitch), -cp * Math.cos(yaw)];
+    const right = norm(cross(fwd, [0, 1, 0]));
+    return {fwd, right, up: cross(right, fwd)};
+}
+
+const HOME_AXES = viewAxes(HOME_YAW, HOME_PITCH);
+
 class OrbitCamera {
     /**
      * @param {HTMLElement} element — recibe los eventos de puntero
@@ -46,8 +60,8 @@ class OrbitCamera {
     reset() {
         const [sx, sy, sz] = this._bounds;
         this.target = [sx / 2, sy / 2, sz / 2];
-        this.yaw = 0.65;
-        this.pitch = 0.42;
+        this.yaw = HOME_YAW;
+        this.pitch = HOME_PITCH;
         this.distance = this._fitDistance();
         this._framed = true;
         this.onChange?.();
@@ -68,17 +82,25 @@ class OrbitCamera {
 
     /** Base de la cámara para armar rayos. */
     basis() {
-        const cp = Math.cos(this.pitch);
-        const dir = [cp * Math.sin(this.yaw), Math.sin(this.pitch), cp * Math.cos(this.yaw)];
-        const pos = [
-            this.target[0] + dir[0] * this.distance,
-            this.target[1] + dir[1] * this.distance,
-            this.target[2] + dir[2] * this.distance,
-        ];
-        const fwd = [-dir[0], -dir[1], -dir[2]];
-        const right = norm(cross(fwd, [0, 1, 0]));
-        const up = cross(right, fwd);
+        const {fwd, right, up} = viewAxes(this.yaw, this.pitch);
+        const pos = this.target.map((t, i) => t - fwd[i] * this.distance);
         return {pos, fwd, right, up, fov: this.fov};
+    }
+
+    /**
+     * Dirección fija en la escena, en los ejes del volumen. Al arrastrar parece girar el
+     * modelo, pero lo que orbita es la cámara: una dirección constante en los ejes del volumen
+     * giraría pegada a él. `v` es la dirección en el encuadre inicial, donde ambos coinciden.
+     */
+    sceneDirection(v) {
+        const now = viewAxes(this.yaw, this.pitch);
+        const out = [0, 0, 0];
+        for (const axis of ['fwd', 'right', 'up']) {
+            const home = HOME_AXES[axis];
+            const k = v[0] * home[0] + v[1] * home[1] + v[2] * home[2];
+            for (let i = 0; i < 3; i++) out[i] += k * now[axis][i];
+        }
+        return out;
     }
 
     destroy() {

@@ -37,7 +37,7 @@ uniform vec3 uCamPos, uFwd, uRight, uUp;
 uniform float uTanHalf, uAspect, uPixelAngle;
 uniform int uMode;           // 0 superficie, 1 niebla
 uniform float uIso, uDensity, uCut;
-uniform vec3 uSunDir, uBg;
+uniform vec3 uSunDir, uSkyDir, uBg;
 
 float vol(vec3 p) { return texture(uVol, (p + uOffset) / uN).r; }
 float blurred(vec3 p, float lod) { return textureLod(uVol, (p + uOffset) / uN, lod).r; }
@@ -70,7 +70,7 @@ vec3 shade(vec3 p, vec3 rd) {
     float around = blurred(p + n * 3.0, 2.0);
     float ao = 1.0 - 0.65 * clamp(around * 1.6, 0.0, 1.0);
     float sun = max(dot(n, uSunDir), 0.0);
-    float sky = 0.5 + 0.5 * n.y;
+    float sky = 0.5 + 0.5 * dot(n, uSkyDir);
     float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
     float spec = pow(max(dot(n, normalize(uSunDir - rd)), 0.0), 40.0);
     return base * (0.28 + 0.27 * sky + 0.65 * sun) * ao + (0.18 * rim + 0.22 * spec) * ao;

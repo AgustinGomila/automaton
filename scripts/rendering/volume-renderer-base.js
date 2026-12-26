@@ -30,6 +30,11 @@ void main() {
 /** Suavizado (EMA) de los tiempos de subida y de GPU. */
 const PERF_ALPHA = 0.15;
 
+/** Hacia el sol (unitario) y hacia el cielo, en el encuadre inicial de la cámara. */
+const SUN_LENGTH = Math.hypot(0.45, 0.8, 0.4);
+const SUN_DIR = [0.45 / SUN_LENGTH, 0.8 / SUN_LENGTH, 0.4 / SUN_LENGTH];
+const SKY_DIR = [0, 1, 0];
+
 class VolumeRendererBase {
     /**
      * @param {Object} options
@@ -272,7 +277,7 @@ class VolumeRendererBase {
         }
     }
 
-    /** Programa, viewport y uniforms de cámara, sol y fondo, comunes a los shaders. */
+    /** Programa, viewport y uniforms de cámara, luz y fondo, comunes a los shaders. */
     _beginDraw() {
         const gl = this.gl;
         const L = this._loc;
@@ -289,9 +294,9 @@ class VolumeRendererBase {
         gl.uniform1f(L.uTanHalf, tanHalf);
         gl.uniform1f(L.uAspect, width / height);
         gl.uniform1f(L.uPixelAngle, 2 * tanHalf / height);
-        const sun = [0.45, 0.8, 0.4];
-        const len = Math.hypot(...sun);
-        gl.uniform3f(L.uSunDir, sun[0] / len, sun[1] / len, sun[2] / len);
+        // Sol y cielo quietos en la escena: al rotar el modelo cambia la incidencia en cada cara
+        gl.uniform3fv(L.uSunDir, this.camera.sceneDirection(SUN_DIR));
+        gl.uniform3fv(L.uSkyDir, this.camera.sceneDirection(SKY_DIR));
         gl.uniform3fv(L.uBg, this._rgb(this.colorDead));
     }
 
